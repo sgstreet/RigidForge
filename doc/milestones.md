@@ -88,9 +88,9 @@ Open the app, import a STEP file, see the part tree and a 3D view, click a part 
 1. UI scaffold (`ui/`): `QT_API=pyside6`, main window, dock layout, `workspace.json` load/save. Core packages stay Qt-free. -> M1
 2. Background worker: process pool for STEP load/tessellate (BREP bytes in, numpy out), progress + cancel via `Signal`/`Slot`. -> 1
 3. Viewport (`viewport/`): `QtInteractor`, per-part actors from tessellation with `face_id` cell data, camera reset, axes. -> 2
-4. Project tree + selection model shared by tree and viewport. -> 1, 3
+4. Project tree + selection model shared by tree and viewport. Unassigned parts are grouped by source file and STEP assembly hierarchy; selecting a file or sub-assembly node selects all its parts (decided 2026-11-17). -> 1, 3
 5. Face picking: triangle pick -> `face_id` -> `TopoDS_Face`; highlight; report surface type (cylinder axis / plane normal) via `BRepAdaptor_Surface`. -> 3
-6. Command layer + `QUndoStack`: add/remove link, set joint, edit properties as model commands. -> 4
+6. Command layer + `QUndoStack`: add/remove link, set joint, edit properties as model commands. Includes assigning parts to links: "Make link from selection" (one new link holding the selected parts, so a multi-part STEP file becomes one rigid body) and moving parts between links or back to unassigned, all undoable. -> 4
 7. Joint creation by snapping: axis from picked cylinder, origin from face; store numeric frame, snap ref as hint only; joint frame gizmo. -> 5, 6
 8. Property panel: mass source (density x volume vs explicit), joint limits/type/axis, manual inertia override. -> 6
 9. Live physics/validation panel: recompute via cache (keyed by hash), show inertia ellipsoid/CoM marker, list validation errors, click error -> select item. -> 4, 8

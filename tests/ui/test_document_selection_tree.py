@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import QModelIndex
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core.model import Joint, JointType, Link
@@ -134,8 +135,9 @@ def test_tree_selection_drives_the_model_and_back(qtbot: QtBot, servo: LoadedSte
     assert selection.ids == frozenset()
     model = tree.model()
     unassigned = model.index(2, 0)
+    file_node = model.index(0, 0, unassigned)
     tree.selectionModel().select(
-        model.index(3, 0, unassigned), tree.selectionModel().SelectionFlag.Select
+        model.index(3, 0, file_node), tree.selectionModel().SelectionFlag.Select
     )
     assert selection.ids == {parts[3].id}
     group_flags = model.flags(unassigned)
@@ -151,3 +153,67 @@ def test_rebuild_keeps_selection_and_collapsed_groups(qtbot: QtBot, servo: Loade
     assert tree.selected_ids() == {target}
     assert not tree.isExpanded(tree.model().index(1, 0))
     assert tree.isExpanded(tree.model().index(2, 0))
+
+
+def _children(tree: ProjectTree, index: QModelIndex) -> list[str]:
+    model = tree.model()
+    return [model.index(r, 0, index).data() for r in range(model.rowCount(index))]
+
+
+def test_unassigned_parts_are_grouped_by_file_and_assembly(qtbot: QtBot, servo: LoadedStep) -> None:
+    doc, _, tree = _tree(qtbot, servo)
+    doc.add_step(load_step(HEXAPOD / "coxa-frame.step"), HEXAPOD / "coxa-frame.step")
+    model = tree.model()
+    unassigned = model.index(2, 0)
+    assert _children(tree, unassigned) == ["xl330-Body.step (16)", "coxa-frame.step (1)"]
+    servo_node = model.index(0, 0, unassigned)
+    rows = _children(tree, servo_node)
+    assert rows[:3] == [
+        "XL330_DC15_A01_CASE_M:1",
+        "XL330_DC15_A01_CASE_F:1",
+        "XL330_DC15_A01_CASE_B:1",
+    ]
+    assert rows[-2:] == ["XL330_B3B_EH:1 (4)", "XL330_B3B_EH:2 (4)"]
+    connector = model.index(len(rows) - 2, 0, servo_node)
+    assert _children(tree, connector) == ["shell:1", "pin:1", "pin:2", "pin:3"]
+    assert tree.isExpanded(servo_node) and not tree.isExpanded(connector)
+    coxa = model.index(1, 0, unassigned)
+    assert _children(tree, coxa) == [doc.model.parts[-1].name]  # single shape: no instance path
+
+
+def test_selecting_a_node_selects_all_its_parts(qtbot: QtBot, servo: LoadedStep) -> None:
+    doc, selection, tree = _tree(qtbot, servo)
+    model = tree.model()
+    servo_node = model.index(0, 0, model.index(2, 0))
+    flag = tree.selectionModel().SelectionFlag.ClearAndSelect
+    tree.selectionModel().select(servo_node, flag)
+    assert selection.ids == {p.id for p in doc.model.parts}
+    assert tree.selected_ids() == selection.ids  # shown as the 16 part rows
+    assert not tree.selectionModel().isSelected(servo_node)
+    connector = model.index(model.rowCount(servo_node) - 1, 0, servo_node)
+    tree.selectionModel().select(connector, flag)
+    assert selection.ids == {p.id for p in doc.model.parts[-4:]}
+    assert tree.isExpanded(connector)  # its parts are revealed
+
+
+def test_selection_from_the_view_reveals_collapsed_parts(qtbot: QtBot, servo: LoadedStep) -> None:
+    doc, selection, tree = _tree(qtbot, servo)
+    pin = doc.model.parts[-1]
+    selection.set({pin.id})
+    assert tree.selected_ids() == {pin.id}
+    (item,) = tree._items[pin.id]
+    assert tree.isExpanded(item.parent().index())
+
+
+def test_user_expansion_survives_rebuild(qtbot: QtBot, servo: LoadedStep) -> None:
+    doc, _, tree = _tree(qtbot, servo)
+    model = tree.model()
+    servo_node = model.index(0, 0, model.index(2, 0))
+    connector = model.index(model.rowCount(servo_node) - 1, 0, servo_node)
+    tree.expand(connector)
+    tree.collapse(servo_node)
+    doc.changed.emit()
+    servo_node = model.index(0, 0, model.index(2, 0))
+    connector = model.index(model.rowCount(servo_node) - 1, 0, servo_node)
+    assert not tree.isExpanded(servo_node)
+    assert tree.isExpanded(connector)

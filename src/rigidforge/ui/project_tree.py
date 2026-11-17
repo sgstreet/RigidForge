@@ -1,11 +1,17 @@
 """Project tree: links (with their parts), joints and unassigned parts (M2 task 4).
 
+Unassigned parts are grouped by source file, then by the file's STEP assembly hierarchy
+(``PartSource.assembly_path``), and each part row shows its instance name. Selecting a file
+or sub-assembly node selects all the parts under it, so a whole imported assembly is one
+click (for "Make link from selection" in task 6).
+
 The tree is rebuilt from the document on every change (models are small: hundreds of items),
-keeping which groups and links were expanded. Selection is two-way with ``SelectionModel``:
+keeping what the user expanded or collapsed. Selection is two-way with ``SelectionModel``:
 selecting rows sets the shared selection, and a selection made elsewhere (the viewport)
-selects the matching rows. A part can appear under its link and is selected wherever it is.
+selects the matching part rows and reveals them.
 """
 
+from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
@@ -19,7 +25,10 @@ from rigidforge.ui.selection import SelectionModel
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item UUID as a string (groups have none)."""
 KIND_ROLE = Qt.ItemDataRole.UserRole + 2
-"""``ItemKind`` value, or ``"group"``."""
+"""``ItemKind`` value, ``"group"``, or ``"assembly"`` (a file or sub-assembly node)."""
+PARTS_ROLE = Qt.ItemDataRole.UserRole + 3
+"""For assembly nodes: the UUID strings of every part under the node."""
+ASSEMBLY = "assembly"
 
 GROUP_LINKS = "links"
 GROUP_JOINTS = "joints"
@@ -46,6 +55,7 @@ class ProjectTree(QTreeView):
         self._items: dict[UUID, list[QStandardItem]] = {}
         self._groups: dict[str, QStandardItem] = {}
         self._collapsed: set[str] = set()
+        self._expanded: set[str] = set()
         self._syncing = False
         selection_model = self.selectionModel()
         selection_model.selectionChanged.connect(self._on_rows_selected)
@@ -77,8 +87,7 @@ class ProjectTree(QTreeView):
                 joints.appendRow(self._item(label, joint.id, ItemKind.JOINT))
             unassigned_parts = doc.unassigned_parts()
             unassigned = self._group(GROUP_UNASSIGNED, "Unassigned parts", len(unassigned_parts))
-            for part in unassigned_parts:
-                unassigned.appendRow(self._part_item(part))
+            self._add_by_file(unassigned, unassigned_parts)
             for group in (links, joints, unassigned):
                 self._model.appendRow(group)
             self._restore_expansion()
@@ -105,11 +114,45 @@ class ProjectTree(QTreeView):
         self._items.setdefault(item_id, []).append(item)
         return item
 
-    def _part_item(self, part: Part) -> QStandardItem:
-        item = self._item(part.name, part.id, ItemKind.PART)
+    def _part_item(self, part: Part, label: str | None = None) -> QStandardItem:
+        item = self._item(label or part.name, part.id, ItemKind.PART)
         path = " / ".join(part.source.assembly_path) or part.source.asset
-        item.setToolTip(f"{path}\n{part.source.asset}")
+        item.setToolTip(f"{part.name}\n{path}\n{part.source.asset}")
         return item
+
+    def _add_by_file(self, parent: QStandardItem, parts: list[Part]) -> None:
+        """File nodes, then sub-assembly nodes, then part rows named by instance."""
+        nodes: dict[str, tuple[QStandardItem, list[str]]] = {}
+
+        def node(key: str, label: str, under: QStandardItem, tooltip: str) -> QStandardItem:
+            if key not in nodes:
+                item = QStandardItem(label)
+                item.setData(key, ID_ROLE)
+                item.setData(ASSEMBLY, KIND_ROLE)
+                item.setToolTip(tooltip)
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                under.appendRow(item)
+                nodes[key] = (item, [])
+            return nodes[key][0]
+
+        for part in parts:
+            source = part.source
+            file_label = Path(source.original_path).name if source.original_path else source.asset
+            file_key = f"file:{source.sha256}:{source.asset}"
+            here = node(file_key, file_label, parent, source.asset)
+            chain = [file_key]
+            for depth in range(len(source.assembly_path) - 1):
+                prefix = source.assembly_path[: depth + 1]
+                key = f"{file_key}/{'/'.join(prefix)}"
+                here = node(key, prefix[-1], here, " / ".join(prefix))
+                chain.append(key)
+            label = source.assembly_path[-1] if source.assembly_path else part.name
+            here.appendRow(self._part_item(part, label))
+            for key in chain:
+                nodes[key][1].append(str(part.id))
+        for item, ids in nodes.values():
+            item.setData(ids, PARTS_ROLE)
+            item.setText(f"{item.text()} ({len(ids)})")
 
     # -- expansion -----------------------------------------------------------------------
 
@@ -124,41 +167,54 @@ class ProjectTree(QTreeView):
         key = self._expansion_key(index)
         if key is None:
             return
-        if collapsed:
-            self._collapsed.add(key)
-        else:
-            self._collapsed.discard(key)
+        (self._collapsed if collapsed else self._expanded).add(key)
+        (self._expanded if collapsed else self._collapsed).discard(key)
 
     def _restore_expansion(self) -> None:
-        """Groups and links start expanded; ones the user collapsed stay collapsed."""
-        for row in range(self._model.rowCount()):
-            group = self._model.item(row)
-            self._set_expanded(group.index())
-            for child in range(group.rowCount()):
-                if group.child(child).hasChildren():
-                    self._set_expanded(group.child(child).index())
+        """Groups, links and files start expanded, sub-assemblies collapsed; the user's
+        choices win."""
 
-    def _set_expanded(self, index: QModelIndex) -> None:
-        self.setExpanded(index, self._expansion_key(index) not in self._collapsed)
+        def walk(item: QStandardItem, depth: int) -> None:
+            if not item.hasChildren():
+                return
+            key = self._expansion_key(item.index())
+            default = not (item.data(KIND_ROLE) == ASSEMBLY and depth > 2)
+            if key in self._collapsed:
+                default = False
+            elif key in self._expanded:
+                default = True
+            self.setExpanded(item.index(), default)
+            for row in range(item.rowCount()):
+                walk(item.child(row), depth + 1)
+
+        for row in range(self._model.rowCount()):
+            walk(self._model.item(row), 1)
 
     # -- selection -----------------------------------------------------------------------
 
     def selected_ids(self) -> set[UUID]:
         ids: set[UUID] = set()
         for index in self.selectionModel().selectedIndexes():
+            kind = index.data(KIND_ROLE)
+            if kind == ASSEMBLY:
+                ids.update(UUID(str(v)) for v in index.data(PARTS_ROLE) or [])
+                continue
             value = index.data(ID_ROLE)
-            if value is not None and index.data(KIND_ROLE) != "group":
+            if value is not None and kind != "group":
                 ids.add(UUID(str(value)))
         return ids
 
     def _on_rows_selected(self, *_: object) -> None:
         if self._syncing:
             return
+        nodes = any(i.data(KIND_ROLE) == ASSEMBLY for i in self.selectionModel().selectedIndexes())
         self._syncing = True  # the selection is already shown: do not echo it back
         try:
             self.selection.set(self.selected_ids())
         finally:
             self._syncing = False
+        if nodes:  # show the node's parts as selected rows, not the node itself
+            self._select_ids(self.selection.ids)
 
     def _select_ids(self, ids: frozenset[UUID]) -> None:
         if self._syncing:
@@ -172,6 +228,10 @@ class ProjectTree(QTreeView):
                     index = item.index()
                     wanted.select(index, index)
                     first = first or index
+                    parent = index.parent()
+                    while parent.isValid():  # reveal it inside collapsed sub-assemblies
+                        self.setExpanded(parent, True)
+                        parent = parent.parent()
             flags = QItemSelectionModel.SelectionFlag.ClearAndSelect
             self.selectionModel().select(wanted, flags)
             if first is not None:
