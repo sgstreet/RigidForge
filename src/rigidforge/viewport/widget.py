@@ -10,6 +10,8 @@ arrays (``rigidforge.jobs.LoadedStep``).
 """
 
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from pyvistaqt import QtInteractor
+from vtkmodules.vtkCommonCore import vtkLogger
 
 from rigidforge.jobs import LoadedStep
 from rigidforge.viewport.scene import face_mesh_polydata, linear_to_srgb
@@ -30,6 +33,31 @@ from rigidforge.viewport.theme import (
 EMPTY_HINT = "Import a STEP file to start (File > Import STEP)"
 _HINT_NAME = "empty_hint"
 _CAMERA_KEYS = ("position", "focal_point", "view_up")
+
+
+@contextmanager
+def vtk_errors_only() -> Iterator[None]:
+    """Show only VTK errors on stderr inside the block, then restore the previous level."""
+    previous = vtkLogger.GetCurrentVerbosityCutoff()
+    vtkLogger.SetStderrVerbosity(vtkLogger.VERBOSITY_ERROR)
+    try:
+        yield
+    finally:
+        vtkLogger.SetStderrVerbosity(vtkLogger.ConvertToVerbosity(previous))
+
+
+class _Interactor(QtInteractor):
+    """``QtInteractor`` that hides VTK's colour-buffer warnings at context creation.
+
+    Qt owns the default framebuffer of a ``QOpenGLWidget``, so VTK's query of its colour
+    bits fails with GL_INVALID_OPERATION and logs four harmless "Failed to get <colour>
+    buffer size (1282)" warnings (design doc section 6, item 11). Only this one call is
+    quietened; VTK warnings at any other time still reach stderr.
+    """
+
+    def initializeGL(self) -> None:
+        with vtk_errors_only():
+            super().initializeGL()
 
 
 @dataclass(frozen=True)
@@ -53,7 +81,7 @@ class Viewport(QWidget):
         self.setObjectName("viewport")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.plotter = QtInteractor(self)
+        self.plotter = _Interactor(self)
         layout.addWidget(self.plotter)
         self.plotter.set_background(VIEWPORT_BOTTOM, top=VIEWPORT_TOP)
         self.plotter.add_axes(interactive=False)

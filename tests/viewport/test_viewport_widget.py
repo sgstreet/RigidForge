@@ -134,3 +134,17 @@ def same_camera(a: dict[str, object], b: dict[str, object]) -> bool:
     if a.keys() != b.keys():
         return False
     return all(np.allclose(np.asarray(a[k], dtype=float), np.asarray(b[k], dtype=float)) for k in a)
+
+
+def test_vtk_quiet_block_restores_verbosity(viewport: Viewport) -> None:
+    from vtkmodules.vtkCommonCore import vtkLogger
+
+    from rigidforge.viewport.widget import vtk_errors_only
+
+    before = vtkLogger.GetCurrentVerbosityCutoff()
+    with vtk_errors_only():
+        assert vtkLogger.GetCurrentVerbosityCutoff() == vtkLogger.VERBOSITY_ERROR
+    assert vtkLogger.GetCurrentVerbosityCutoff() == before
+    with pytest.raises(RuntimeError), vtk_errors_only():
+        raise RuntimeError
+    assert vtkLogger.GetCurrentVerbosityCutoff() == before
