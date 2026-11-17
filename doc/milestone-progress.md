@@ -40,7 +40,7 @@ Spikes (findings go in design doc section 6):
 |---|---|
 | Spike 1: pyvistaqt + PySide6 on Wayland, usd-core import | DONE (2026-11-17) |
 | Spike 2: face picking fidelity | DONE (2026-11-17) |
-| Spike 3: threading/responsiveness | TODO |
+| Spike 3: threading/responsiveness | DONE (2026-11-17) |
 
 Tasks (numbers and dependencies as in `doc/milestones.md`):
 
@@ -139,3 +139,4 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 - 2026-11-17: answer applied (start M2); progress file switched to M2 on `m2-gui`. Started spike 1.
 - 2026-11-17: spike 1 done. PySide6 6.12 + vtk 9.7.2 + pyvistaqt 0.13.2 render on Wayland (GL 4.6 core, radeonsi); no second Qt binding; usd-core 26.11 is fine in either import order (closes that verify item). Offscreen Qt cannot render the viewport, so gui tests check scene contents, not pixels. Use `PySide6-Essentials`, not the meta-package. Findings are in design doc section 6, item 11. Next: spike 2 (face picking).
 - 2026-11-17: spike 2 done. Per-face tessellation plus `face_id` cell data plus `vtkCellPicker` mapped 718/718 picks to the correct `TopoDS_Face`, with exact cylinder axes. A boolean splits a cylinder into coaxial faces, so snapping must group faces by axis. On 100 hexapod parts (459k tris): 0.6 ms per pick, 17 ms per frame. OCP 8 names: `OCP.collections.IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher`, `TopoDS.Face`. Findings are in design doc section 6, item 12. Next: spike 3 (threading).
+- 2026-11-17: spike 3 done. A spawn process pool kept the UI live (max timer gap 21 ms) during a 21 s STEP read and mesh. The Signal from the done-callback thread is delivered on the Qt main thread. Cooperative cancel is useless inside OCCT calls (18.6 s late); killing the process cancels at once but breaks the executor, so task 2 recreates it (0.36 s). Serialise BREP before meshing (1.6 MB vs 38.9 MB). Use `isInParallel=True` (2x faster). Findings are in design doc section 6, item 13. All spikes done; next: task 1 (UI scaffold).
