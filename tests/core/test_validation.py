@@ -2,6 +2,7 @@
 
 import math
 import random
+import uuid
 from collections.abc import Callable
 
 import pytest
@@ -320,7 +321,19 @@ def _continuous_with_limits(m: RobotModel) -> None:
 
 
 def _unassigned_part(m: RobotModel) -> None:
-    m.parts[0].link = None
+    m.parts.append(m.parts[0].model_copy(update={"id": uuid.uuid4(), "link": None}))
+
+
+def _empty_fixed_link(m: RobotModel) -> None:
+    tool = Link(name="tool")
+    m.links.append(tool)
+    m.joints.append(
+        Joint(name="tool_mount", type=JointType.FIXED, parent=m.links[2].id, child=tool.id)
+    )
+
+
+def _empty_moving_link(m: RobotModel) -> None:
+    m.parts = [p for p in m.parts if p.link != m.links[2].id]
 
 
 def _extreme_override_ratio(m: RobotModel) -> None:
@@ -332,6 +345,8 @@ WARNINGS: list[tuple[str, Mutation, IssueCode]] = [
     ("fixed joint with limits", _fixed_with_limits, IssueCode.UNUSED_LIMITS),
     ("continuous joint with limits", _continuous_with_limits, IssueCode.UNUSED_LIMITS),
     ("unassigned part", _unassigned_part, IssueCode.UNASSIGNED_PART),
+    ("empty frame-only link", _empty_fixed_link, IssueCode.LINK_WITHOUT_MASS),
+    ("empty moving link", _empty_moving_link, IssueCode.LINK_WITHOUT_MASS),
     ("extreme override inertia ratio", _extreme_override_ratio, IssueCode.INERTIA_EXTREME_RATIO),
 ]
 
@@ -389,3 +404,12 @@ def test_random_trees_are_valid(n: int, rnd: random.Random) -> None:
     rnd.shuffle(joints)
     rnd.shuffle(links)
     assert validate(RobotModel(name="t", links=links, joints=joints)).ok
+
+
+def test_empty_link_messages_and_overrides() -> None:
+    m = leg()
+    _empty_moving_link(m)
+    (issue,) = validate(m).warnings
+    assert issue.subject == m.links[2].id and "moved by joint 'pitch'" in issue.message
+    m.links[2].inertial_override = _override(1e-6, 1e-6, 1e-6)
+    assert validate(m).issues == ()

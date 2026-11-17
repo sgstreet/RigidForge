@@ -16,6 +16,8 @@ Checks done here:
 * Poses are finite with unit quaternions.
 * Mass inputs (density, measured mass, override mass) are finite and positive, and import
   scale factors are finite and positive.
+* A link with no parts and no inertial override is a warning (a frame-only link such as a
+  tool frame is legitimate, but a moving one has no mass for a simulator).
 * Inertial override tensors are finite, positive definite and satisfy the triangle
   inequality (see :mod:`rigidforge.core.inertia`); an extreme principal-moment ratio is a
   warning. Computed mass properties are checked with the same function by the physics code.
@@ -84,6 +86,7 @@ class IssueCode(StrEnum):
     INERTIA_NOT_POSITIVE_DEFINITE = "inertia_not_positive_definite"
     INERTIA_TRIANGLE_INEQUALITY = "inertia_triangle_inequality"
     INERTIA_EXTREME_RATIO = "inertia_extreme_ratio"
+    LINK_WITHOUT_MASS = "link_without_mass"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +130,7 @@ def validate(model: RobotModel) -> ValidationReport:
     for joint in model.joints:
         issues.extend(_check_joint(joint))
     issues.extend(_check_mass_inputs(model))
+    issues.extend(_check_empty_links(model))
     issues.extend(_check_loop_constraints(model))
     return ValidationReport(tuple(issues))
 
@@ -173,6 +177,32 @@ def _duplicates(names: Iterable[str]) -> list[str]:
 
 
 # --- Checks ------------------------------------------------------------------------------
+
+
+def _check_empty_links(model: RobotModel) -> Iterator[Issue]:
+    """Links with nothing to give them mass. A warning: masses can also come from outside the
+    model (the exporters take them as an argument), and frame-only links are legitimate."""
+    with_parts = {p.link for p in model.parts}
+    moved_by = {
+        j.child: j
+        for j in model.joints
+        if j.type in (JointType.REVOLUTE, JointType.CONTINUOUS, JointType.PRISMATIC)
+    }
+    for link in model.links:
+        if link.id in with_parts or link.inertial_override is not None:
+            continue
+        joint = moved_by.get(link.id)
+        if joint is not None:
+            message = (
+                f"link {link.name!r} is moved by joint {joint.name!r} but has no parts and no "
+                "inertial override: a simulator needs a mass for it"
+            )
+        else:
+            message = (
+                f"link {link.name!r} has no parts and no inertial override: it exports with no "
+                "mass (fine for a frame-only link)"
+            )
+        yield _warn(IssueCode.LINK_WITHOUT_MASS, message, link.id)
 
 
 def _check_ids(model: RobotModel) -> Iterator[Issue]:

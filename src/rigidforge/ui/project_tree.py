@@ -15,8 +15,8 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
-from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QTreeView, QWidget
+from PySide6.QtGui import QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeView, QWidget
 
 from rigidforge.core.model import Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
@@ -76,8 +76,20 @@ class ProjectTree(QTreeView):
             doc = self.document
             links = self._group(GROUP_LINKS, "Links", len(doc.model.links))
             for link in doc.model.links:
-                row = self._item(link.name, link.id, ItemKind.LINK)
-                for part in doc.parts_of_link(link.id):
+                parts = doc.parts_of_link(link.id)
+                empty = not parts and link.inertial_override is None
+                row = self._item(
+                    f"{link.name} (empty)" if empty else link.name, link.id, ItemKind.LINK
+                )
+                if empty:
+                    row.setForeground(
+                        QApplication.palette().brush(QPalette.ColorRole.PlaceholderText)
+                    )
+                    row.setToolTip(
+                        "No parts and no inertial override: this link has no mass.\n"
+                        "Fine for a frame-only link; a moving link needs parts or an override."
+                    )
+                for part in parts:
                     row.appendRow(self._part_item(part))
                 links.appendRow(row)
             joints = self._group(GROUP_JOINTS, "Joints", len(doc.model.joints))

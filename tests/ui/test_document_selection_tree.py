@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QModelIndex
+from PySide6.QtCore import QModelIndex, Qt
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core.model import Joint, JointType, Link
@@ -217,3 +217,19 @@ def test_user_expansion_survives_rebuild(qtbot: QtBot, servo: LoadedStep) -> Non
     connector = model.index(model.rowCount(servo_node) - 1, 0, servo_node)
     assert not tree.isExpanded(servo_node)
     assert tree.isExpanded(connector)
+
+
+def test_empty_links_are_marked(qtbot: QtBot, servo: LoadedStep) -> None:
+    from rigidforge.core import edits
+
+    doc, _, tree = _tree(qtbot, servo)
+    first = doc.model.parts[0].id
+    full = doc.execute("make", lambda m: edits.make_link_from_parts(m, [first], "full"))
+    doc.execute("add", lambda m: edits.add_link(m, "tool"))
+    model = tree.model()
+    links = model.index(0, 0)
+    assert _children(tree, links) == ["full", "tool (empty)"]
+    assert "no mass" in model.index(1, 0, links).data(Qt.ItemDataRole.ToolTipRole)
+    doc.execute("move", lambda m: edits.assign_parts(m, [first], None))
+    assert _children(tree, model.index(0, 0)) == ["full (empty)", "tool (empty)"]
+    assert full.name == "full"
