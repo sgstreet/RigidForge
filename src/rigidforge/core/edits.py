@@ -213,7 +213,7 @@ def add_joint(
         raise EditError("a joint needs two different links")
     if any(j.child == child for j in model.joints):
         raise EditError(f"{child_link.name} already has a parent joint")
-    if _is_ancestor(model, child, parent):
+    if is_ancestor(model, child, parent):
         raise EditError("that joint would make a loop; use a loop constraint instead")
     world = link_world_transforms(model)
     frame = world[child] if origin_world is None else np.asarray(origin_world, dtype=np.float64)
@@ -231,7 +231,7 @@ def add_joint(
     return joint
 
 
-def _is_ancestor(model: RobotModel, ancestor: UUID, link_id: UUID) -> bool:
+def is_ancestor(model: RobotModel, ancestor: UUID, link_id: UUID) -> bool:
     parents = {j.child: j.parent for j in model.joints}
     seen: set[UUID] = set()
     current: UUID | None = link_id

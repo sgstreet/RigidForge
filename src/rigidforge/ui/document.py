@@ -16,17 +16,19 @@ from enum import StrEnum
 from pathlib import Path
 from uuid import UUID
 
+import numpy as np
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoStack
 
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
-from rigidforge.core.model import Joint, Link, Part, RobotModel
+from rigidforge.core.model import Joint, JointType, Link, Part, RobotModel
 from rigidforge.core.project import add_asset, asset_name
+from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
 from rigidforge.jobs import LoadedStep
 from rigidforge.ui.commands import ModelCommand
-from rigidforge.viewport.scene import PartDisplay
+from rigidforge.viewport.scene import JointDisplay, PartDisplay
 
 
 class ItemKind(StrEnum):
@@ -132,18 +134,38 @@ class ProjectDocument(QObject):
 
     def face_info(self, part_id: UUID, face_id: int) -> FaceInfo | None:
         """Description of one face of a part, in world coordinates (joints at zero)."""
+        faces = self.faces_world(part_id)
+        return faces[face_id] if 0 <= face_id < len(faces) else None
+
+    def faces_world(self, part_id: UUID) -> list[FaceInfo]:
+        """Every face of a part, in world coordinates (joints at zero); empty if unknown."""
         part = self.part(part_id)
         if part is None:
-            return None
+            return []
         loaded = self.geometry.get(part.source.sha256)
         leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
         if loaded is None or leaf is None:
-            return None
-        faces = loaded.product_of(leaf).faces
-        if not 0 <= face_id < len(faces):
-            return None
+            return []
         world = part_world_transform(part, link_world_transforms(self.model))
-        return faces[face_id].transformed(world)
+        return [face.transformed(world) for face in loaded.product_of(leaf).faces]
+
+    def joint_displays(self) -> list[JointDisplay]:
+        """World frame and axis of every joint whose parent is a link (joints at zero)."""
+        world = link_world_transforms(self.model)
+        displays: list[JointDisplay] = []
+        for joint in self.model.joints:
+            parent = world.get(joint.parent)
+            if parent is None:
+                continue
+            frame = parent @ matrix_from_pose(joint.origin)
+            axis = (0.0, 0.0, 0.0)
+            if joint.type != JointType.FIXED:
+                a = frame[:3, :3] @ np.asarray(joint.axis, dtype=np.float64)
+                norm = float(np.linalg.norm(a))
+                if norm > 0.0:
+                    axis = (float(a[0] / norm), float(a[1] / norm), float(a[2] / norm))
+            displays.append(JointDisplay(joint.id, frame, axis))
+        return displays
 
     # -- edits ---------------------------------------------------------------------------
 

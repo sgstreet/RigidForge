@@ -64,3 +64,14 @@ def linear_to_srgb(rgb: tuple[float, float, float]) -> tuple[float, float, float
 
     r, g, b = rgb
     return channel(r), channel(g), channel(b)
+
+
+@dataclass(frozen=True)
+class JointDisplay:
+    """What the viewport needs to draw one joint frame."""
+
+    joint_id: UUID
+    frame: NDArray[np.float64]
+    """Joint frame to world, 4x4 (joints at zero)."""
+    axis: tuple[float, float, float]
+    """Motion axis in world coordinates (unit), or zero for fixed joints."""

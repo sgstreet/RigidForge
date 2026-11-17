@@ -66,3 +66,19 @@ def test_rejects_non_rigid(bad: np.ndarray) -> None:
     assert not is_rigid(bad)
     with pytest.raises(NotRigidError):
         pose_from_matrix(bad)
+
+
+def test_frame_from_axis() -> None:
+    import pytest
+
+    from rigidforge.core.transforms import frame_from_axis
+
+    for axis in ((0, 0, 1), (1, 0, 0), (0.3, -0.4, 0.866), (0, -1, 0)):
+        frame = frame_from_axis((0.1, 0.2, 0.3), axis)
+        rot = frame[:3, :3]
+        assert np.allclose(rot.T @ rot, np.eye(3)) and np.linalg.det(rot) == pytest.approx(1.0)
+        assert np.allclose(rot[:, 2], np.asarray(axis) / np.linalg.norm(axis))
+        assert np.allclose(frame[:3, 3], (0.1, 0.2, 0.3))
+        assert np.allclose(frame, frame_from_axis((0.1, 0.2, 0.3), axis))
+    with pytest.raises(ValueError):
+        frame_from_axis((0, 0, 0), (0, 0, 0))

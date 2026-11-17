@@ -24,10 +24,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rigidforge.importers.faces import FaceInfo, SurfaceKind
+from rigidforge.core import edits
+from rigidforge.core.model import RobotModel, SnapHint
+from rigidforge.core.transforms import frame_from_axis
+from rigidforge.importers.faces import FaceInfo, SurfaceKind, snap_target
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.ui.actions import EditActions
-from rigidforge.ui.document import ProjectDocument
+from rigidforge.ui.document import ItemKind, ProjectDocument
+from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.text import describe_face
@@ -193,6 +197,13 @@ class MainWindow(QMainWindow):
 
         edit_menu = bar.addMenu("&Edit")
         self.edit_actions.fill_edit_menu(edit_menu)
+        edit_menu.addSeparator()
+        self.add_joint_action = QAction("Add &Joint at Picked Face...", self)
+        self.add_joint_action.setObjectName("action_add_joint")
+        self.add_joint_action.setShortcut(QKeySequence("Ctrl+J"))
+        self.add_joint_action.triggered.connect(lambda: self.add_joint_from_pick())
+        self.add_joint_action.setEnabled(False)
+        edit_menu.addAction(self.add_joint_action)
 
         view_menu = bar.addMenu("&View")
         reset_camera = QAction("Reset &Camera", self)
@@ -315,6 +326,7 @@ class MainWindow(QMainWindow):
 
     def _on_document_changed(self) -> None:
         self.viewport.sync(self.document.part_displays())
+        self.viewport.sync_joints(self.document.joint_displays())
         self.selection.prune(self.document.all_ids())
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
@@ -326,6 +338,7 @@ class MainWindow(QMainWindow):
             elif self.document.link(item_id) is not None:
                 parts.update(p.id for p in self.document.parts_of_link(item_id))
         self.viewport.highlight(parts)
+        self.viewport.highlight_joints(i for i in ids if self.document.kind_of(i) == ItemKind.JOINT)
         if self.picked_face is not None and self.picked_face[0] not in parts:
             self._set_picked_face(None)
         if self.picked_face is not None:
@@ -359,6 +372,7 @@ class MainWindow(QMainWindow):
 
     def _set_picked_face(self, picked: tuple[UUID, int, FaceInfo] | None) -> None:
         self.picked_face = picked
+        self.add_joint_action.setEnabled(picked is not None)
         if picked is None:
             self.viewport.clear_face()
             return
@@ -366,6 +380,83 @@ class MainWindow(QMainWindow):
         self.viewport.show_face(part_id, face_id, info)
         name = self.document.display_name(part_id)
         self.statusBar().showMessage(f"{name}, face {face_id}: {describe_face(info)}")
+
+    # -- joints ----------------------------------------------------------------------------
+
+    def add_joint_from_pick(self, spec: JointSpec | None = None) -> UUID | None:
+        """Add a joint whose frame snaps to the picked face (task 7).
+
+        The child is the picked part's link; its frame becomes the joint frame, with z along
+        the snapped axis. Without ``spec`` a dialog asks for the parent, type and limits.
+        The frame is stored numerically; the face is kept only as a ``SnapHint``.
+        """
+        if self.picked_face is None:
+            return None
+        part_id, face_id, info = self.picked_face
+        doc = self.document
+        part = doc.part(part_id)
+        if part is None or part.link is None or doc.link(part.link) is None:
+            self.log("Add joint: put the picked part in a link first (Make Link from Selection)")
+            return None
+        child = part.link
+        if any(j.child == child for j in doc.model.joints):
+            self.log(f"Add joint: {doc.display_name(child)} already has a parent joint")
+            return None
+        point = info.origin if info.origin is not None else info.centroid
+        target = snap_target(doc.faces_world(part_id), face_id, point)
+        if target is None:
+            self.log(
+                f"Add joint: a {info.kind.value} face gives no axis; pick a bore, shaft or face"
+            )
+            return None
+        parents = [
+            lk.id
+            for lk in doc.model.links
+            if lk.id != child and not edits.is_ancestor(doc.model, child, lk.id)
+        ]
+        if spec is None:
+            snapped = f"{target.feature}, face {target.face_index} of {part.name}"
+            dialog = JointDialog(
+                [(lk.id, lk.name) for lk in doc.model.links],
+                child,
+                parents,
+                snapped,
+                f"{doc.display_name(child)}_joint",
+                self,
+            )
+            if not parents:
+                self.log("Add joint: no link can be the parent (add or make another link)")
+                return None
+            if dialog.exec() != JointDialog.DialogCode.Accepted:
+                return None
+            spec = dialog.spec()
+        sign = -1.0 if spec.flip else 1.0
+        frame = frame_from_axis(target.origin, [sign * v for v in target.axis])
+        hint = SnapHint(part=part_id, face_index=target.face_index, feature=target.feature)
+        chosen = spec
+
+        def edit(model: RobotModel) -> UUID:
+            joint = edits.add_joint(
+                model,
+                chosen.parent,
+                chosen.child,
+                chosen.type,
+                frame,
+                (0.0, 0.0, 1.0),
+                chosen.limits,
+                chosen.name,
+            )
+            joint.snap_hint = hint
+            return joint.id
+
+        try:
+            joint_id = doc.execute(f"Add joint {spec.name}", edit)
+        except edits.EditError as exc:
+            self.log(f"Add joint: {exc}")
+            return None
+        self._set_picked_face(None)
+        self.selection.set({joint_id})
+        return joint_id
 
     # -- layout and workspace ------------------------------------------------------------
 

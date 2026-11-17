@@ -77,3 +77,34 @@ def test_transformed_moves_points_and_rotates_directions() -> None:
     )
     assert moved.direction == pytest.approx(hole.direction)
     assert moved.radius == hole.radius and moved.area == hole.area
+
+
+def test_snap_to_a_bore_directly_or_from_the_face_around_it() -> None:
+    from rigidforge.importers.faces import snap_target
+
+    faces = describe_faces(_box_with_hole())
+    (hole,) = [f for f in faces if f.kind == SurfaceKind.CYLINDER]
+    direct = snap_target(faces, hole.index, hole.centroid)
+    assert direct is not None and direct.face_index == hole.index
+    assert direct.origin == hole.origin and direct.feature == "cylinder r=0.005"
+    top = next(f for f in faces if f.direction == pytest.approx((0, 0, 1)))
+    near = (HOLE_AT[0] + 0.007, HOLE_AT[1], BOX[2])  # on the top face, 2 mm outside the bore
+    via_face = snap_target(faces, top.index, near)
+    assert via_face is not None and via_face.face_index == hole.index
+    assert via_face.origin == pytest.approx((*HOLE_AT, BOX[2]))  # the bore's mouth
+    far = (0.002, 0.002, BOX[2])
+    plain = snap_target(faces, top.index, far)
+    assert plain is not None and plain.feature == "plane"
+    assert plain.origin == pytest.approx(far) and plain.axis == pytest.approx((0, 0, 1))
+    side = next(f for f in faces if f.direction == pytest.approx((1, 0, 0)))
+    side_click = (BOX[0], HOLE_AT[1], BOX[2] / 2)  # the bore axis is not perpendicular here
+    assert snap_target(faces, side.index, side_click).feature == "plane"  # type: ignore[union-attr]
+
+
+def test_no_snap_on_a_sphere() -> None:
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere
+
+    from rigidforge.importers.faces import snap_target
+
+    faces = describe_faces(BRepPrimAPI_MakeSphere(0.01).Shape())
+    assert snap_target(faces, 0, (0.01, 0.0, 0.0)) is None

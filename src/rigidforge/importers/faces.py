@@ -18,6 +18,7 @@ Geometry is in the shape's frame, in metres; ``FaceInfo.transformed`` moves it t
   only.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
@@ -169,3 +170,70 @@ def describe_faces(shape: Any) -> tuple[FaceInfo, ...]:
 
     faces = face_map(shape)
     return tuple(describe_face(TopoDS.Face(faces.FindKey(i + 1)), i) for i in range(faces.Extent()))
+
+
+# --- snapping ------------------------------------------------------------------------------
+
+PARALLEL_COS = 0.9995
+"""|cos| above which an axis counts as parallel to a plane normal (about 1.8 degrees)."""
+SNAP_REACH = 0.003
+"""Metres beyond a bore's radius within which a click on the surrounding face snaps to it."""
+
+
+@dataclass(frozen=True)
+class SnapTarget:
+    """A joint frame candidate: an origin and an axis, both in world coordinates."""
+
+    face_index: int
+    """The face the axis came from (may differ from the picked face; see ``snap_target``)."""
+    origin: Vec3
+    axis: Vec3
+    feature: str
+    """Short signature for ``SnapHint.feature``, for example ``"cylinder r=0.002"``."""
+
+
+def _signature(face: FaceInfo) -> str:
+    return f"{face.kind.value} r={face.radius:.6g}" if face.radius else face.kind.value
+
+
+def snap_target(faces: Sequence[FaceInfo], picked: int, point: Vec3) -> SnapTarget | None:
+    """Where a joint snaps for a click at ``point`` on face ``picked`` (all in world coords).
+
+    - Cylinder, cone or torus: its axis, through the axis point nearest the face centroid.
+    - Plane: if a cylinder, cone or torus of the same part has its axis perpendicular to
+      the plane and within its radius plus ``SNAP_REACH`` (at least 2.5 radii) of the click,
+      snap to that axis where it crosses the plane. This makes a short bore seen end-on,
+      or a boss on a face, easy to hit by clicking the face around it. Otherwise the plane
+      normal through the clicked point.
+    - Anything else (sphere, B-spline): ``None``.
+    """
+    face = faces[picked]
+    if face.kind in AXIAL and face.origin is not None and face.direction is not None:
+        return SnapTarget(face.index, face.origin, face.direction, _signature(face))
+    if face.kind != SurfaceKind.PLANE or face.direction is None:
+        return None
+    normal = np.asarray(face.direction)
+    click = np.asarray(point, dtype=np.float64)
+    best: tuple[float, FaceInfo] | None = None
+    for other in faces:
+        if other.kind not in AXIAL or other.origin is None or other.direction is None:
+            continue
+        axis = np.asarray(other.direction)
+        if abs(float(np.dot(axis, normal))) < PARALLEL_COS:
+            continue
+        offset = click - np.asarray(other.origin)
+        distance = float(np.linalg.norm(offset - np.dot(offset, axis) * axis))
+        radius = other.radius or 0.0
+        if distance <= max(radius + SNAP_REACH, 2.5 * radius) and (
+            best is None or distance < best[0]
+        ):
+            best = (distance, other)
+    if best is None:
+        return SnapTarget(face.index, _vec(click), face.direction, "plane")
+    target = best[1]
+    assert target.origin is not None and target.direction is not None
+    axis = np.asarray(target.direction)
+    # where the axis crosses the picked plane
+    t = float(np.dot(click - np.asarray(target.origin), normal) / np.dot(axis, normal))
+    crossing = np.asarray(target.origin) + t * axis
+    return SnapTarget(target.index, _vec(crossing), target.direction, _signature(target))

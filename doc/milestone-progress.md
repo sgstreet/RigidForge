@@ -54,7 +54,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
 | 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
-| 7 | Joint creation by snapping | TODO |
+| 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | TODO |
 | 9 | Live physics/validation panel | TODO |
 | 10 | Joint slider preview | TODO |
@@ -167,6 +167,15 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Menu items are greyed out when they do not apply (for example Make Link with nothing selected).
 - [ ] Edit > Add Link (or move every part out of a link): the link shows as "name (empty)" in grey, with a tooltip saying it has no mass; moving a part in removes the marker.
 
+### M2 task 7: joint creation by snapping
+
+- [ ] Import `xl330-Body.step` and `coxa-frame.step`, make each a link (click file node, Ctrl+L). Click the large hole at the coxa frame's servo end (or the flat face right next to it): the status bar describes the face; Edit > Add Joint at Picked Face (Ctrl+J) is enabled.
+- [ ] Ctrl+J: the dialog says what it snapped to (a cylinder with a plausible radius; clicking the flat face next to a hole should still snap to the hole), offers the servo link as parent, and the coxa frame as child. Choose revolute, OK.
+- [ ] A triad appears at the hole (x red, y green, z blue along the hole axis) with a white axis line, visible through the part; nothing moves; "Joints (1)" lists it and it is selected (thicker triad).
+- [ ] Try "Reverse the axis direction": the triad's z flips. Try fixed and prismatic (limits in mm).
+- [ ] Ctrl+J again on the same child: refused with a message in the Log. Picking a part that is not in a link: refused.
+- [ ] Ctrl+Z removes the joint and its triad; Ctrl+Shift+Z brings it back.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -220,3 +229,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: found two STEP copies (`assets/tibia-frame-…`, `assets/xl330-Body-…`) committed by mistake in 66d5afb: the user runs `rforge-gui .`, so the repo root is the project and `git add -A` swept them in. Untracked them in 327a69f (files kept on disk) and ignored `/assets/`; the loop now stages explicit paths only.
 - 2026-11-17: task 6 (command layer + undo) done, needs GUI check: `core.edits` (links, parts, joints, fields; nothing moves in the world; `EditError`), `ui.commands.ModelCommand` (snapshot undo, merge keys), `ProjectDocument.execute`, `ui.actions.EditActions` (Edit menu, tree context menu with Move to Link, rename, delete, unassign), title `*` when dirty, undoable imports. Fixed a crash from querying a deleted `QUndoStack` in `cleanChanged`. Tests: 14 new (edits keep world transforms, refuse loops and second parents, roll back failed edits; undo/redo restore model equality; actions through the window). Wayland smoke run: servo and coxa frame made into links, undo/redo, title `*`. All checks pass (420 passed, 1 skipped). Next: task 7 (joint creation by snapping).
 - 2026-11-17: user asked about empty links. Kept by design. Added validation warning `link_without_mass` (warning only: exporters take masses separately, frame-only links are fine) and greyed "name (empty)" labels with a tooltip in the tree. Tests: 4 new. Wayland grab shows `tool0 (empty)`. All checks pass (424 passed, 1 skipped).
+- 2026-11-17: task 7 (joint creation by snapping) done, needs GUI check: `importers.faces.snap_target` (axial faces, and planes snapping to a perpendicular bore or boss within reach of the click, else the plane normal at the click), `core.transforms.frame_from_axis`, `ui.joint_dialog.JointDialog` (parent, type, name, flip, limits in deg or mm), Edit > Add Joint at Picked Face (Ctrl+J) as one undoable edit with a `SnapHint`, joint triads with motion axis drawn on top and thicker when selected. Tests: 11 new. Wayland grab: revolute joint on a coxa bore with its triad. All checks pass (431 passed, 1 skipped). Next: task 8 (property panel).

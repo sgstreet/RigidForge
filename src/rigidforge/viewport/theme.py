@@ -13,3 +13,5 @@ FACE_COLOUR = (0.25, 0.85, 1.0)
 """sRGB 0..1, overlay on the picked face."""
 AXIS_COLOUR = (1.0, 0.95, 0.35)
 """sRGB 0..1, axis line or normal arrow of the picked face."""
+JOINT_AXIS_COLOUR = (1.0, 1.0, 1.0)
+"""sRGB 0..1, the motion axis of a joint."""

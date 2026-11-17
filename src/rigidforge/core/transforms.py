@@ -1,6 +1,7 @@
 """Conversions between ``Pose`` and 4x4 homogeneous matrices (SI, scalar-first quaternions)."""
 
 import math
+from collections.abc import Sequence
 
 import numpy as np
 from numpy.typing import NDArray
@@ -93,3 +94,28 @@ def matrix_from_pose(pose: Pose) -> NDArray[np.float64]:
     out[:3, :3] = rotation_from_quat(pose.quat)
     out[:3, 3] = pose.xyz
     return out
+
+
+def frame_from_axis(
+    origin: Sequence[float] | NDArray[np.float64],
+    axis: Sequence[float] | NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """A right-handed 4x4 frame at ``origin`` whose z axis is ``axis`` (normalised).
+
+    The x axis is deterministic: the world axis least aligned with ``axis``, made
+    perpendicular. Raises ``ValueError`` for a zero or non-finite axis.
+    """
+    z = np.asarray(axis, dtype=np.float64)
+    norm = float(np.linalg.norm(z))
+    if not np.isfinite(norm) or norm == 0.0:
+        raise ValueError("axis must be a finite non-zero vector")
+    z = z / norm
+    helper: NDArray[np.float64] = np.eye(3)[int(np.argmin(np.abs(z)))]
+    x: NDArray[np.float64] = helper - float(np.dot(helper, z)) * z
+    x = x / float(np.linalg.norm(x))
+    frame = np.eye(4)
+    frame[:3, 0] = x
+    frame[:3, 1] = np.cross(z, x)
+    frame[:3, 2] = z
+    frame[:3, 3] = np.asarray(origin, dtype=np.float64)
+    return frame

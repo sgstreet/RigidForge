@@ -37,12 +37,19 @@ from vtkmodules.vtkRenderingCore import (
 )
 
 from rigidforge.importers.faces import AXIAL, FaceInfo, SurfaceKind
-from rigidforge.viewport.scene import FACE_ID, PartDisplay, face_mesh_polydata, linear_to_srgb
+from rigidforge.viewport.scene import (
+    FACE_ID,
+    JointDisplay,
+    PartDisplay,
+    face_mesh_polydata,
+    linear_to_srgb,
+)
 from rigidforge.viewport.theme import (
     AXIS_COLOUR,
     DEFAULT_PART_COLOUR,
     FACE_COLOUR,
     HINT_TEXT_COLOUR,
+    JOINT_AXIS_COLOUR,
     SELECTED_COLOUR,
     VIEWPORT_BOTTOM,
     VIEWPORT_TOP,
@@ -141,6 +148,9 @@ class Viewport(QWidget):
         render_window.SetNumberOfLayers(max(2, render_window.GetNumberOfLayers()))
         render_window.AddRenderer(self._overlay)
         self._aid: vtkActor | None = None
+        self.joints: dict[UUID, vtkActor] = {}
+        self._joint_displays: list[JointDisplay] = []
+        self._joint_highlight: frozenset[UUID] = frozenset()
         self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
         self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_left_release)
         self._show_hint(True)
@@ -236,6 +246,43 @@ class Viewport(QWidget):
             )
         else:
             self.plotter.remove_actor(_HINT_NAME, render=False)
+
+    # -- joints --------------------------------------------------------------------------
+
+    def sync_joints(self, displays: Sequence[JointDisplay]) -> None:
+        """Draw a frame triad (x red, y green, z blue) and the motion axis (white) per joint.
+
+        They draw in the overlay layer, on top of the parts, sized to 6 % of the scene.
+        """
+        for actor in self.joints.values():
+            self._overlay.RemoveActor(actor)
+        self.joints.clear()
+        self._joint_displays = list(displays)
+        self._joint_highlight &= frozenset(d.joint_id for d in displays)
+        bounds = self.scene_bounds()
+        scene = float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
+        size = max(0.06 * scene, 1e-3)
+        for display in displays:
+            actor = _joint_triad(display, size)
+            self._overlay.AddActor(actor)
+            self.joints[display.joint_id] = actor
+        self._apply_joint_highlight()
+        self.plotter.render()
+
+    def highlight_joints(self, joint_ids: Iterable[UUID]) -> None:
+        self._joint_highlight = frozenset(joint_ids) & frozenset(self.joints)
+        self._apply_joint_highlight()
+        self.plotter.render()
+
+    @property
+    def highlighted_joints(self) -> frozenset[UUID]:
+        return self._joint_highlight
+
+    def _apply_joint_highlight(self) -> None:
+        for joint_id, actor in self.joints.items():
+            selected = joint_id in self._joint_highlight
+            actor.GetProperty().SetLineWidth(5.0 if selected else 2.5)
+            actor.GetProperty().SetOpacity(1.0 if selected else 0.85)
 
     # -- selection -----------------------------------------------------------------------
 
@@ -422,3 +469,30 @@ def _face_aid(info: FaceInfo, scene: float = 0.0) -> pv.PolyData | None:
     if info.kind == SurfaceKind.PLANE and info.origin is not None and info.direction is not None:
         return pv.Arrow(start=info.origin, direction=info.direction, scale=0.5 * size)
     return None
+
+
+def _joint_triad(display: JointDisplay, size: float) -> vtkActor:
+    """Three coloured axis lines of the joint frame, plus the motion axis through it."""
+    frame = np.asarray(display.frame, dtype=np.float64)
+    origin = frame[:3, 3]
+    points = [origin, origin + size * frame[:3, 0], origin, origin + size * frame[:3, 1]]
+    points += [origin, origin + size * frame[:3, 2]]
+    colours = [(230, 60, 60), (70, 200, 90), (70, 130, 255)]
+    if any(display.axis):
+        axis = np.asarray(display.axis)
+        points += [origin - 1.6 * size * axis, origin + 1.6 * size * axis]
+        r, g, b = (int(255 * c) for c in JOINT_AXIS_COLOUR)
+        colours.append((r, g, b))
+    lines = np.array([[2, 2 * i, 2 * i + 1] for i in range(len(colours))]).ravel()
+    poly = pv.PolyData(np.array(points), lines=lines)
+    poly.cell_data["colour"] = np.array(colours, dtype=np.uint8)
+    mapper = vtkPolyDataMapper()
+    mapper.SetInputData(poly)
+    mapper.SetScalarModeToUseCellData()
+    mapper.SetColorModeToDirectScalars()
+    mapper.ScalarVisibilityOn()
+    actor = vtkActor()
+    actor.SetMapper(mapper)
+    actor.PickableOff()
+    actor.GetProperty().LightingOff()
+    return actor
