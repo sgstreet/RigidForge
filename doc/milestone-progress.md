@@ -2,18 +2,17 @@
 
 State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.md`). The loop reads and updates this file on every run. Edit the `Answer:` line to unblock it.
 
-- **Milestone:** M1 (headless core, STEP to URDF + MJCF)
-- **Branch:** `m1-core`
-- **Status:** BLOCKED
+- **Milestone:** M2 (GUI over the M1 core)
+- **Branch:** `m2-gui`
+- **Status:** READY
 
 ## Pending question
 
-M1 close-out is done (see run log). Should the loop start M2 (GUI)? That needs you to merge `m1-core` to `main` and create the `m2-gui` branch first, and M2 tasks are untestable by Claude headless (manual GUI checks by you). Open items for M2: none recorded besides the placeholders listed under M1 notes.
-Recommended: merge and tag `m1` yourself, then answer yes.
-Answer:
+(none)
 
 ## Answered questions
 
+- 2026-11-17: M1 close-out done; start M2 (GUI)? Answer (user, in chat): yes, start M2. `main` already holds M1 (c3a70ce), tag `m1` exists, branch `m2-gui` created by the user.
 - 2026-11-17: leg assumptions. Answer (user, in chat): the 18 g excludes the idle horn, idle cap and idle horn screw; the shaft is a hollow carbon-fibre tube, 1.15 g per 44.5 mm; tensor about the CoM (believed); positive joint angle = servo +z (yes). Applied: idle horn and cap are massed parts with placeholder densities; shaft is a tube override (1.137 g for 44 mm, inner radius 3.0 mm inferred).
 - 2026-11-17: Task 19 (leg assembly script) has unresolved "Open before task 19" items in `doc/milestones.md`. I need these to build and export the leg; I will not guess them:
 1. Servo-to-frame attachment: by mating faces (horn face flush with frame flange, as verified) or by bolt holes? Recommended: faces, with the bolt pattern only as a placement check.
@@ -31,7 +30,37 @@ Answer:
     Recommended: yes.
     Answer: yes
 
-## M1 status
+## M2 status
+
+"Open before starting M2": code style/tooling (ruff + pyright) is confirmed (CLAUDE.md "Code style: Decided"); Isaac Sim, xacro and re-import are deferred to M3+. Nothing blocks M2.
+
+Spikes (findings go in design doc section 6):
+
+| Item | Status |
+|---|---|
+| Spike 1: pyvistaqt + PySide6 on Wayland, usd-core import | DONE (2026-11-17) |
+| Spike 2: face picking fidelity | TODO |
+| Spike 3: threading/responsiveness | TODO |
+
+Tasks (numbers and dependencies as in `doc/milestones.md`):
+
+| # | Task | Status |
+|---|---|---|
+| 1 | UI scaffold | TODO |
+| 2 | Background worker | TODO |
+| 3 | Viewport | TODO |
+| 4 | Project tree + selection model | TODO |
+| 5 | Face picking | TODO |
+| 6 | Command layer + QUndoStack | TODO |
+| 7 | Joint creation by snapping | TODO |
+| 8 | Property panel | TODO |
+| 9 | Live physics/validation panel | TODO |
+| 10 | Joint slider preview | TODO |
+| 11 | Save/open/recover | TODO |
+| 12 | Export dialog | TODO |
+| 13 | Polish | TODO |
+
+## M1 status (done, tag `m1`)
 
 Spikes (findings in design doc section 6, "Spike findings"):
 
@@ -106,3 +135,6 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 - 2026-11-17: leg assumptions answered and applied (idle horn/cap massed, hollow carbon shaft override); all checks pass. Paused for the close-out go-ahead.
 - 2026-11-17: M1 close-out. "Done =" checked clause by clause: CLI build of a generated 2-part STEP arm with a revolute joint (tests/cli), SI mass/CoM/inertia against analytic values (tests/cli, tests/physics), validation, project save/load, URDF + MJCF written; MJCF compiles in MuJoCo, URDF loads in yourdfpy, FK agrees; reloaded project exports byte-identical (tests/test_roundtrip.py, tests/cli); headless with PySide6/VTK/pyvista blocked (tests/test_layering.py). ruff, format, pyright and pytest pass (317 passed, 1 skipped). Beyond the definition: mirror/instancing, mesh and 3MF input, servo override, measured mass, and the hexapod leg. Known gaps carried forward: no visual/collision mesh files in exports yet (B-Rep tessellation), placeholder densities (idle horn, idle cap), link masses unweighed. CLAUDE.md project state updated. Not merged or tagged.
 - 2026-11-17: user: the STEP shaft bore is accurate (volume 764 mm³ confirms it is a tube). Dropped my inferred 3.0 mm bore and the tube override; the shaft is now the STEP geometry with `MeasuredMass` 1.137 g. All checks pass.
+- 2026-11-17: still waiting for an answer (start M2?); no work done. Noted: `main` is at c3a70ce, tag `m1` exists and `m2-gui` is checked out, but the Answer line is empty, so the loop did not start M2.
+- 2026-11-17: answer applied (start M2); progress file switched to M2 on `m2-gui`. Started spike 1.
+- 2026-11-17: spike 1 done. PySide6 6.12 + vtk 9.7.2 + pyvistaqt 0.13.2 render on Wayland (GL 4.6 core, radeonsi); no second Qt binding; usd-core 26.11 is fine in either import order (closes that verify item). Offscreen Qt cannot render the viewport, so gui tests check scene contents, not pixels. Use `PySide6-Essentials`, not the meta-package. Findings are in design doc section 6, item 11. Next: spike 2 (face picking).

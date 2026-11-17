@@ -18,10 +18,9 @@ These are unresolved in the design doc (section 8). Do not treat them as settled
 
 Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
 
-- whether `usd-core` conflicts with Qt/OpenGL (believed not to)
 - the exact Isaac Sim GA version and layer conventions
 
-Verified on 2026-11-15 (see the spike findings in design doc section 6): the OCCT STEP unit setting and the MuJoCo 4.0 Python API. Note: call `STEPControl_Controller.Init_s()` before setting `xstep.cascade.unit`, or the setting is silently ignored.
+Verified on 2026-11-15 (see the spike findings in design doc section 6): the OCCT STEP unit setting and the MuJoCo 4.0 Python API. Verified on 2026-11-17 (section 6, item 11): `usd-core` does not conflict with PySide6 + pyvistaqt on Wayland, and the vtk wheel renders through the Qt-owned OpenGL context. Under `QT_QPA_PLATFORM=offscreen` the viewport widget cannot render, so headless tests must not assert on its pixels. Note: call `STEPControl_Controller.Init_s()` before setting `xstep.cascade.unit`, or the setting is silently ignored.
 
 ## Rules that are easy to get wrong
 
