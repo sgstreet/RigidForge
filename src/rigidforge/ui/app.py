@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
 from rigidforge.ui.main_window import APP_NAME, MainWindow
+from rigidforge.ui.style import apply_style, install_logging_rules
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -23,7 +24,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     project: Path | None = args.project
     if project is not None and not project.is_dir():
         _parser().error(f"not a project directory: {project}")
-    app = QApplication.instance() or QApplication([sys.argv[0]])
+    install_logging_rules()
+    existing = QApplication.instance()
+    app = existing if isinstance(existing, QApplication) else QApplication([sys.argv[0]])
+    apply_style(app)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     window = MainWindow(project.resolve() if project is not None else None)

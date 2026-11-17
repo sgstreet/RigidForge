@@ -10,7 +10,16 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
-from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QPlainTextEdit, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFrame,
+    QLabel,
+    QMainWindow,
+    QPlainTextEdit,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from rigidforge.ui.workspace import (
     Workspace,
@@ -32,15 +41,39 @@ class DockSpec:
     key: str
     title: str
     area: Qt.DockWidgetArea
+    empty_text: str
 
 
 DOCKS: tuple[DockSpec, ...] = (
-    DockSpec("project", "Project", Qt.DockWidgetArea.LeftDockWidgetArea),
-    DockSpec("properties", "Properties", Qt.DockWidgetArea.RightDockWidgetArea),
-    DockSpec("physics", "Physics", Qt.DockWidgetArea.RightDockWidgetArea),
-    DockSpec("validation", "Validation", Qt.DockWidgetArea.BottomDockWidgetArea),
-    DockSpec("log", "Log", Qt.DockWidgetArea.BottomDockWidgetArea),
+    DockSpec(
+        "project",
+        "Project",
+        Qt.DockWidgetArea.LeftDockWidgetArea,
+        "No project open.\nImported parts, links and joints will be listed here.",
+    ),
+    DockSpec(
+        "properties",
+        "Properties",
+        Qt.DockWidgetArea.RightDockWidgetArea,
+        "Select a part, link or joint to edit its properties.",
+    ),
+    DockSpec(
+        "physics",
+        "Physics",
+        Qt.DockWidgetArea.RightDockWidgetArea,
+        "Mass, centre of mass and inertia of the selection appear here.",
+    ),
+    DockSpec(
+        "validation",
+        "Validation",
+        Qt.DockWidgetArea.BottomDockWidgetArea,
+        "No problems found.",
+    ),
+    DockSpec("log", "Log", Qt.DockWidgetArea.BottomDockWidgetArea, ""),
 )
+
+SIDE_DOCK_WIDTH = 300
+BOTTOM_DOCK_HEIGHT = 160
 
 
 def dock_object_name(key: str) -> str:
@@ -59,10 +92,13 @@ class MainWindow(QMainWindow):
         self.docks: dict[str, QDockWidget] = {}
 
         self.resize(1400, 900)
-        central = QLabel("Viewport")
-        central.setObjectName("viewport_placeholder")
-        central.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setCentralWidget(central)
+        self.setDockOptions(
+            QMainWindow.DockOption.AnimatedDocks
+            | QMainWindow.DockOption.AllowTabbedDocks
+            | QMainWindow.DockOption.GroupedDragging
+        )
+        self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
+        self.setCentralWidget(self._viewport_placeholder())
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("log_view")
@@ -73,15 +109,27 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["validation"], self.docks["log"])
         self.docks["properties"].raise_()
         self.docks["validation"].raise_()
+        self._apply_default_sizes()
         self._default_state = self.saveState(LAYOUT_VERSION)
 
         self._build_menus()
-        self.statusBar()
+        self.statusBar().showMessage("Ready")
         self._update_title()
         if project_dir is not None:
             self.load_workspace()
 
     # -- construction --------------------------------------------------------------------
+
+    @staticmethod
+    def _viewport_placeholder() -> QFrame:
+        """Stands in for the 3D view until task 3, with the same background."""
+        frame = QFrame()
+        frame.setObjectName("viewport_placeholder")
+        layout = QVBoxLayout(frame)
+        label = QLabel("Import a STEP or mesh file to start.")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(label)
+        return frame
 
     def _add_dock(self, spec: DockSpec) -> None:
         dock = QDockWidget(spec.title, self)
@@ -89,11 +137,18 @@ class MainWindow(QMainWindow):
         if spec.key == "log":
             dock.setWidget(self.log_view)
         else:
-            placeholder = QLabel(f"{spec.title} (not yet implemented)")
-            placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            dock.setWidget(placeholder)
+            empty = QLabel(spec.empty_text)
+            empty.setObjectName("empty_state")
+            empty.setWordWrap(True)
+            empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            dock.setWidget(empty)
         self.addDockWidget(spec.area, dock)
         self.docks[spec.key] = dock
+
+    def _apply_default_sizes(self) -> None:
+        side = [self.docks["project"], self.docks["properties"]]
+        self.resizeDocks(side, [SIDE_DOCK_WIDTH] * 2, Qt.Orientation.Horizontal)
+        self.resizeDocks([self.docks["validation"]], [BOTTOM_DOCK_HEIGHT], Qt.Orientation.Vertical)
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
@@ -135,6 +190,7 @@ class MainWindow(QMainWindow):
             dock.show()
         self.docks["properties"].raise_()
         self.docks["validation"].raise_()
+        self._apply_default_sizes()
 
     def capture_workspace(self) -> Workspace:
         """The current workspace: this window's layout plus the state other parts keep."""
