@@ -1,0 +1,164 @@
+"""Model edits behind the undoable commands (M2 task 6): nothing moves in the world."""
+
+import itertools
+import math
+import uuid
+
+import numpy as np
+import pytest
+
+from rigidforge.core import edits
+from rigidforge.core.edits import EditError
+from rigidforge.core.geometry import Pose
+from rigidforge.core.kinematics import link_world_transforms, part_world_transform
+from rigidforge.core.model import JointType, Part, PartSource, RobotModel, SourceKind
+from rigidforge.core.transforms import matrix_from_pose, quat_from_rotation
+from rigidforge.core.validation import validate
+
+
+def _model(n_parts: int = 4) -> RobotModel:
+    source = PartSource(kind=SourceKind.STEP, asset="a.step", sha256="0" * 64)
+    rng = np.random.default_rng(1)
+    parts = []
+    for i in range(n_parts):
+        angle = float(rng.uniform(-math.pi, math.pi))
+        rot = np.array(
+            [
+                [math.cos(angle), -math.sin(angle), 0],
+                [math.sin(angle), math.cos(angle), 0],
+                [0, 0, 1],
+            ]
+        )
+        pose = Pose(xyz=tuple(rng.uniform(-0.1, 0.1, 3)), quat=quat_from_rotation(rot))
+        parts.append(Part(name=f"p{i}", source=source, placement=pose))
+    return RobotModel(name="m", parts=parts)
+
+
+def _world(model: RobotModel) -> dict[uuid.UUID, np.ndarray]:
+    links = link_world_transforms(model)
+    return {p.id: part_world_transform(p, links) for p in model.parts}
+
+
+def _same_world(a: dict[uuid.UUID, np.ndarray], b: dict[uuid.UUID, np.ndarray]) -> bool:
+    return a.keys() == b.keys() and all(np.allclose(a[k], b[k], atol=1e-12) for k in a)
+
+
+def _frame(xyz: tuple[float, float, float], angle: float = 0.0) -> np.ndarray:
+    m = np.eye(4)
+    m[:3, :3] = [
+        [math.cos(angle), -math.sin(angle), 0],
+        [math.sin(angle), math.cos(angle), 0],
+        [0, 0, 1],
+    ]
+    m[:3, 3] = xyz
+    return m
+
+
+def test_unique_names() -> None:
+    assert edits.unique_name(["a", "a_2"], "a") == "a_3"
+    assert edits.unique_name([], "a") == "a"
+    model = RobotModel(name="m")
+    assert [edits.add_link(model, "base").name for _ in range(3)] == ["base", "base_2", "base_3"]
+
+
+def test_make_link_from_parts_keeps_them_in_place() -> None:
+    model = _model()
+    before = _world(model)
+    link = edits.make_link_from_parts(model, [model.parts[0].id, model.parts[2].id])
+    assert link.name == "p0"
+    assert [p.link for p in model.parts] == [link.id, None, link.id, None]
+    assert _same_world(before, _world(model))
+    with pytest.raises(EditError):
+        edits.make_link_from_parts(model, [])
+
+
+def test_moving_parts_between_links_with_moved_frames_keeps_them_in_place() -> None:
+    model = _model()
+    before = _world(model)
+    a = edits.make_link_from_parts(model, [p.id for p in model.parts[:2]])
+    b = edits.add_link(model, "b")
+    edits.set_link_frame(model, b.id, _frame((0.3, -0.2, 0.1), 0.7))
+    edits.assign_parts(model, [model.parts[0].id, model.parts[3].id], b.id)
+    assert _same_world(before, _world(model))
+    edits.assign_parts(model, [model.parts[0].id], None)
+    assert model.parts[0].link is None and _same_world(before, _world(model))
+    assert a.id in {lk.id for lk in model.links}
+
+
+def test_add_joint_keeps_everything_in_place_and_sets_the_joint_frame() -> None:
+    model = _model()
+    before = _world(model)
+    base = edits.make_link_from_parts(model, [model.parts[0].id])
+    arm = edits.make_link_from_parts(model, [model.parts[1].id])
+    tip = edits.make_link_from_parts(model, [model.parts[2].id])
+    frame = _frame((0.05, 0.0, 0.02), 0.3)
+    joint = edits.add_joint(model, base.id, arm.id, JointType.REVOLUTE, frame, (0.0, 0.0, 1.0))
+    edits.add_joint(model, arm.id, tip.id, JointType.FIXED)
+    assert _same_world(before, _world(model))
+    assert np.allclose(link_world_transforms(model)[arm.id], frame)
+    assert np.allclose(matrix_from_pose(joint.origin), frame)  # base is at the identity
+    with pytest.raises(EditError, match="loop"):
+        edits.add_joint(model, tip.id, base.id)
+    with pytest.raises(EditError, match="parent joint"):
+        edits.add_joint(model, base.id, arm.id)
+    with pytest.raises(EditError):
+        edits.add_joint(model, base.id, base.id)
+
+
+def test_removing_joints_and_links_keeps_descendants_in_place() -> None:
+    model = _model()
+    before = _world(model)
+    base, arm, tip = (edits.make_link_from_parts(model, [p.id]) for p in model.parts[:3])
+    j1 = edits.add_joint(model, base.id, arm.id, JointType.FIXED, _frame((0.1, 0, 0), 0.5))
+    edits.add_joint(model, arm.id, tip.id, JointType.FIXED, _frame((0.2, 0.1, 0), -0.4))
+    edits.remove_joint(model, j1.id)
+    assert _same_world(before, _world(model))
+    edits.add_joint(model, base.id, arm.id, JointType.FIXED, _frame((0.0, 0.3, 0), 1.0))
+    edits.remove_link(model, arm.id)
+    assert _same_world(before, _world(model))
+    assert model.parts[1].link is None and len(model.joints) == 0
+    assert {lk.id for lk in model.links} == {base.id, tip.id}
+
+
+def test_remove_parts_and_unknown_ids() -> None:
+    model = _model()
+    edits.remove_parts(model, [model.parts[1].id])
+    assert [p.name for p in model.parts] == ["p0", "p2", "p3"]
+    for call in (
+        lambda: edits.remove_parts(model, [uuid.uuid4()]),
+        lambda: edits.remove_link(model, uuid.uuid4()),
+        lambda: edits.remove_joint(model, uuid.uuid4()),
+        lambda: edits.assign_parts(model, [model.parts[0].id], uuid.uuid4()),
+        lambda: edits.set_fields(model, uuid.uuid4(), name="x"),
+    ):
+        with pytest.raises(EditError):
+            call()
+
+
+def test_set_fields_validates_and_restores_on_error() -> None:
+    model = _model()
+    a, b = edits.add_link(model, "a"), edits.add_link(model, "b")
+    edits.set_fields(model, a.id, name="renamed")
+    assert model.link(a.id).name == "renamed"
+    with pytest.raises(EditError, match="already used"):
+        edits.set_fields(model, b.id, name="renamed")
+    with pytest.raises(EditError, match="empty"):
+        edits.set_fields(model, b.id, name="  ")
+    with pytest.raises(EditError, match="ids"):
+        edits.set_fields(model, b.id, id=uuid.uuid4())
+    with pytest.raises(EditError, match="no field"):
+        edits.set_fields(model, b.id, colour="red")
+    part = model.parts[0]
+    with pytest.raises(EditError):
+        edits.set_fields(model, part.id, name="ok", placement="not a pose")
+    assert model.parts[0].name == "p0"  # the valid half was rolled back too
+    edits.set_fields(model, part.id, name="p0")  # part names may repeat
+    edits.set_fields(model, model.parts[1].id, name="p0")
+
+
+def test_a_built_chain_validates() -> None:
+    model = _model(3)
+    links = [edits.make_link_from_parts(model, [p.id]) for p in model.parts]
+    for parent, child in itertools.pairwise(links):
+        edits.add_joint(model, parent.id, child.id, JointType.FIXED)
+    assert not [i for i in validate(model).issues if i.severity.value == "error"]

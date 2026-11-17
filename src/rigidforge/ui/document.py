@@ -1,8 +1,9 @@
-"""The open project in the GUI: the model, its loaded geometry, and change notification.
+"""The open project in the GUI: the model, its loaded geometry, undo, and change notification.
 
-``ProjectDocument`` owns the ``RobotModel`` and emits ``changed`` after every edit. Until the
-command layer (task 6) exists, edits are direct method calls here; task 6 routes them through
-``QUndoStack`` commands that call the same methods.
+``ProjectDocument`` owns the ``RobotModel`` and emits ``changed`` after every change. Edits go
+through ``execute(text, edit)``, which runs the edit on a copy and pushes an undoable
+``ModelCommand`` (``rigidforge.ui.commands``) onto ``undo_stack``. Never mutate ``model``
+directly from the UI: it would bypass undo.
 
 Geometry: imported files are tessellated in worker processes (``rigidforge.jobs``). The
 resulting ``LoadedStep`` is kept by file sha256, which is also the key of the file's copy in
@@ -10,11 +11,13 @@ resulting ``LoadedStep`` is kept by file sha256, which is also the key of the fi
 Without a project directory, copies wait in ``pending_assets`` until the first save (task 11).
 """
 
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QUndoStack
 
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import Joint, Link, Part, RobotModel
@@ -22,6 +25,7 @@ from rigidforge.core.project import add_asset, asset_name
 from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
 from rigidforge.jobs import LoadedStep
+from rigidforge.ui.commands import ModelCommand
 from rigidforge.viewport.scene import PartDisplay
 
 
@@ -44,6 +48,28 @@ class ProjectDocument(QObject):
         self.geometry: dict[str, LoadedStep] = {}
         self.pending_assets: dict[str, Path] = {}
         """Asset name to source file, for files imported before the project had a directory."""
+        self.undo_stack = QUndoStack(self)
+
+    # -- changing the model --------------------------------------------------------------
+
+    def set_model(self, model: RobotModel) -> None:
+        """Replace the model (used by undo/redo and when opening a project)."""
+        self.model = model
+        self.changed.emit()
+
+    def execute[T](
+        self, text: str, edit: Callable[[RobotModel], T], merge_key: str | None = None
+    ) -> T:
+        """Run ``edit`` on a copy of the model and push it as one undoable step.
+
+        If the edit raises (for example ``EditError``), nothing changes and the error
+        propagates. Returns what the edit returned.
+        """
+        before = self.model.model_copy(deep=True)
+        after = self.model.model_copy(deep=True)
+        result = edit(after)
+        self.undo_stack.push(ModelCommand(self, text, before, after, merge_key))
+        return result
 
     # -- lookup --------------------------------------------------------------------------
 
@@ -125,7 +151,8 @@ class ProjectDocument(QObject):
         """Add one unassigned part per placed leaf of a loaded STEP file.
 
         The file is copied into ``assets/`` now if the project has a directory, otherwise
-        when it is first saved.
+        when it is first saved. Undoing the import removes the parts; the geometry and the
+        asset copy stay (unused assets are cleaned up on save).
         """
         if self.project_dir is not None:
             asset, digest = add_asset(self.project_dir, original)
@@ -135,6 +162,5 @@ class ProjectDocument(QObject):
             self.pending_assets[asset] = original
         self.geometry[digest] = loaded
         parts = candidate_parts(loaded, asset, digest, str(original.resolve()))
-        self.model.parts.extend(parts)
-        self.changed.emit()
+        self.execute(f"Import {original.name}", lambda model: model.parts.extend(parts))
         return [part.id for part in parts]

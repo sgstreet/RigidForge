@@ -52,7 +52,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 3 | Viewport | DONE (needs GUI check) (commit "M2 task 3: viewport") |
 | 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
 | 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
-| 6 | Command layer + QUndoStack | TODO |
+| 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | TODO |
 | 8 | Property panel | TODO |
 | 9 | Live physics/validation panel | TODO |
@@ -156,6 +156,15 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Select a different part in the tree: the face overlay disappears.
 - [ ] Rotating the view keeps the overlay glued to the face, with no flicker or z-fighting; the axis line stays on top.
 
+### M2 task 6: commands and undo
+
+- [ ] Import `xl330-Body.step`, click its file node, Edit > Make Link from Selection (Ctrl+L): "Links (1)" holds a link named after the first part with all 16 parts; nothing moves in the 3D view; the title shows `*`.
+- [ ] F2 (or Edit > Rename): rename the link to "servo"; the tree updates. Renaming another link to "servo" is refused with a message in the Log.
+- [ ] Edit > Add Link, then right-click parts in the tree > Move to Link > the new link: they move in the tree but not in the view. Edit > Unassign Parts puts them back under "Unassigned parts".
+- [ ] Delete (Del) a link: its parts return to unassigned, in place.
+- [ ] Ctrl+Z repeatedly undoes each step (including the import), Ctrl+Shift+Z redoes them; the Edit menu shows "Undo <step>" / "Redo <step>".
+- [ ] Menu items are greyed out when they do not apply (for example Make Link with nothing selected).
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -206,3 +215,5 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user asked when a multi-part STEP file becomes one entity; agreed plan recorded (tree grouping now, "Make link from selection" in task 6). Task 4 follow-up: unassigned parts grouped by file and STEP sub-assembly, instance names as row labels, selecting a file or sub-assembly node selects all its parts, selections from the view reveal collapsed rows, user expansion kept. Tests: 4 new. Wayland grab: one click on the XL330 file node selects all 16 parts. All checks pass (398 passed, 1 skipped).
 - 2026-11-17: user: leave the selection highlight colour for task 13; noted on task 13 together with the black-part contrast item.
 - 2026-11-17: task 5 (face picking) done, needs GUI check: `importers.faces` (per-face kind, area, centroid, normal/axis/radius/half-angle/minor radius/centre, computed in the worker, `transformed` to world), `Viewport.pick` and `clicked(Pick, ctrl)`, cyan face overlay with polygon offset, yellow axis or normal drawn in a top renderer layer sized to the scene, `MainWindow.picked_face` and a status bar description; a plane's origin is the clicked point. Wayland grabs: top face of the coxa frame with its normal, and a 2 mm side bore with its axis visible through the solid. Note for task 7: a short bore seen end-on is hard to click; snapping should also accept its edge circle. Tests: 10 new. All checks pass (406 passed, 1 skipped). Next: task 6 (command layer + undo, with Make link from selection).
+- 2026-11-17: found two STEP copies (`assets/tibia-frame-…`, `assets/xl330-Body-…`) committed by mistake in 66d5afb: the user runs `rforge-gui .`, so the repo root is the project and `git add -A` swept them in. Untracked them in 327a69f (files kept on disk) and ignored `/assets/`; the loop now stages explicit paths only.
+- 2026-11-17: task 6 (command layer + undo) done, needs GUI check: `core.edits` (links, parts, joints, fields; nothing moves in the world; `EditError`), `ui.commands.ModelCommand` (snapshot undo, merge keys), `ProjectDocument.execute`, `ui.actions.EditActions` (Edit menu, tree context menu with Move to Link, rename, delete, unassign), title `*` when dirty, undoable imports. Fixed a crash from querying a deleted `QUndoStack` in `cleanChanged`. Tests: 14 new (edits keep world transforms, refuse loops and second parents, roll back failed edits; undo/redo restore model equality; actions through the window). Wayland smoke run: servo and coxa frame made into links, undo/redo, title `*`. All checks pass (420 passed, 1 skipped). Next: task 7 (joint creation by snapping).

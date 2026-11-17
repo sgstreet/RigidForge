@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtCore import QByteArray, QPoint, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from rigidforge.importers.faces import FaceInfo, SurfaceKind
 from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ProjectDocument
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.selection import SelectionModel
@@ -124,6 +125,11 @@ class MainWindow(QMainWindow):
         self.viewport = Viewport()
         self.setCentralWidget(self.viewport)
         self.tree = ProjectTree(self.document, self.selection)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._tree_menu)
+        self.edit_actions = EditActions(self.document, self.selection, self.log, self)
+        self._dirty = False
+        self.document.undo_stack.cleanChanged.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
         self.selection.changed.connect(self._on_selection_changed)
         self.viewport.clicked.connect(self._on_viewport_clicked)
@@ -185,6 +191,9 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
+        edit_menu = bar.addMenu("&Edit")
+        self.edit_actions.fill_edit_menu(edit_menu)
+
         view_menu = bar.addMenu("&View")
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
@@ -220,11 +229,23 @@ class MainWindow(QMainWindow):
         if not busy:
             self.progress_bar.setValue(0)
 
+    def _on_clean_changed(self, clean: bool) -> None:
+        # Use the signal's value: the stack also emits this while it is being destroyed.
+        self._dirty = not clean
+        self._update_title()
+
     def _update_title(self) -> None:
-        if self.project_dir is None:
-            self.setWindowTitle(APP_NAME)
+        """``name - RigidForge``, with ``*`` after the name while there are unsaved edits."""
+        name = self.project_dir.name if self.project_dir is not None else None
+        dirty = "*" if self._dirty else ""
+        if name is None:
+            self.setWindowTitle(f"{APP_NAME}{dirty and ' *'}")
         else:
-            self.setWindowTitle(f"{self.project_dir.name} - {APP_NAME}")
+            self.setWindowTitle(f"{name}{dirty} - {APP_NAME}")
+
+    def _tree_menu(self, position: QPoint) -> None:
+        menu = self.edit_actions.context_menu(self.tree)
+        menu.popup(self.tree.viewport().mapToGlobal(position))
 
     # -- messages ------------------------------------------------------------------------
 
