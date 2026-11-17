@@ -23,3 +23,6 @@ out/
 # Project backups and temp files
 project.json.bak
 *.rforge/.*.tmp
+
+# Assets written when the GUI is run with the repo root as the project (rforge-gui .)
+/assets/
