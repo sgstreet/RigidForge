@@ -5,22 +5,29 @@ properties (task 8), physics and validation (task 9), and the log. The central w
 becomes the viewport in task 3.
 """
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
+    QFileDialog,
     QFrame,
     QLabel,
     QMainWindow,
     QPlainTextEdit,
+    QProgressBar,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.ui.worker import WorkerService
 from rigidforge.ui.workspace import (
     Workspace,
     decode_blob,
@@ -34,6 +41,7 @@ LAYOUT_VERSION = 1
 saved layout is ignored instead of being half applied."""
 
 APP_NAME = "RigidForge"
+STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
 
 
 @dataclass(frozen=True)
@@ -90,6 +98,15 @@ class MainWindow(QMainWindow):
         self.project_dir = project_dir
         self.workspace = Workspace()
         self.docks: dict[str, QDockWidget] = {}
+        self.loaded: list[LoadedStep] = []
+        """STEP files loaded this session (shown in the viewport from task 3)."""
+        self._imports: dict[int, tuple[Path, float]] = {}
+
+        self.worker = WorkerService(parent=self)
+        self.worker.progress.connect(self._on_job_progress)
+        self.worker.finished.connect(self._on_job_finished)
+        self.worker.failed.connect(self._on_job_failed)
+        self.worker.cancelled.connect(self._on_job_cancelled)
 
         self.resize(1400, 900)
         self.setDockOptions(
@@ -113,6 +130,7 @@ class MainWindow(QMainWindow):
         self._default_state = self.saveState(LAYOUT_VERSION)
 
         self._build_menus()
+        self._build_status_bar()
         self.statusBar().showMessage("Ready")
         self._update_title()
         if project_dir is not None:
@@ -153,6 +171,12 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         bar = self.menuBar()
         file_menu = bar.addMenu("&File")
+        import_action = QAction("&Import STEP...", self)
+        import_action.setObjectName("action_import_step")
+        import_action.setShortcut(QKeySequence("Ctrl+I"))
+        import_action.triggered.connect(self._choose_step_file)
+        file_menu.addAction(import_action)
+        file_menu.addSeparator()
         quit_action = QAction("&Quit", self)
         quit_action.setObjectName("action_quit")
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
@@ -168,6 +192,26 @@ class MainWindow(QMainWindow):
         reset.triggered.connect(self.reset_layout)
         view_menu.addAction(reset)
 
+    def _build_status_bar(self) -> None:
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("job_progress")
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setMaximumWidth(220)
+        self.progress_bar.setTextVisible(True)
+        self.cancel_button = QToolButton()
+        self.cancel_button.setObjectName("job_cancel")
+        self.cancel_button.setText("Cancel")
+        self.cancel_button.clicked.connect(self.cancel_imports)
+        self.statusBar().addPermanentWidget(self.progress_bar)
+        self.statusBar().addPermanentWidget(self.cancel_button)
+        self._show_busy(False)
+
+    def _show_busy(self, busy: bool) -> None:
+        self.progress_bar.setVisible(busy)
+        self.cancel_button.setVisible(busy)
+        if not busy:
+            self.progress_bar.setValue(0)
+
     def _update_title(self) -> None:
         if self.project_dir is None:
             self.setWindowTitle(APP_NAME)
@@ -180,6 +224,60 @@ class MainWindow(QMainWindow):
         """Append a line to the log dock and show it briefly in the status bar."""
         self.log_view.appendPlainText(message)
         self.statusBar().showMessage(message, 5000)
+
+    # -- importing (in worker processes) --------------------------------------------------
+
+    def _choose_step_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import STEP", "", STEP_FILTER)
+        if path:
+            self.import_step(Path(path))
+
+    def import_step(self, path: Path) -> int:
+        """Load and tessellate ``path`` in a worker process. Returns the job id."""
+        job_id = self.worker.submit(load_step, str(path))
+        self._imports[job_id] = (path, time.perf_counter())
+        self.log(f"Importing {path.name}...")
+        self.progress_bar.setFormat(f"{path.name}: %p%")
+        self._show_busy(True)
+        return job_id
+
+    def cancel_imports(self) -> None:
+        for job_id in list(self._imports):
+            self.worker.cancel(job_id)
+
+    def _finish_import(self, job_id: int) -> tuple[Path, float] | None:
+        entry = self._imports.pop(job_id, None)
+        if not self._imports:
+            self._show_busy(False)
+        return entry
+
+    def _on_job_progress(self, job_id: int, phase: str, fraction: float) -> None:
+        if job_id not in self._imports:
+            return
+        # Reading is one uninterruptible OCCT call: show it as the first 30 %.
+        value = 0.3 * fraction if phase == "read" else 0.3 + 0.7 * fraction
+        self.progress_bar.setValue(round(100 * value))
+
+    def _on_job_finished(self, job_id: int, result: Any) -> None:
+        entry = self._finish_import(job_id)
+        if entry is None or not isinstance(result, LoadedStep):
+            return
+        path, started = entry
+        self.loaded.append(result)
+        self.log(
+            f"Loaded {path.name}: {len(result.products)} parts, {len(result.leaves)} instances, "
+            f"{result.triangle_count} triangles in {time.perf_counter() - started:.1f} s"
+        )
+
+    def _on_job_failed(self, job_id: int, message: str) -> None:
+        entry = self._finish_import(job_id)
+        if entry is not None:
+            self.log(f"Import of {entry[0].name} failed: {message}")
+
+    def _on_job_cancelled(self, job_id: int) -> None:
+        entry = self._finish_import(job_id)
+        if entry is not None:
+            self.log(f"Import of {entry[0].name} cancelled")
 
     # -- layout and workspace ------------------------------------------------------------
 
@@ -233,4 +331,5 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.save_workspace()
+        self.worker.shutdown()
         super().closeEvent(event)

@@ -35,6 +35,7 @@ _PROBE = textwrap.dedent(
             importlib.import_module(info.name)
     importlib.import_module("rigidforge.pipeline")
     importlib.import_module("rigidforge.cli")
+    importlib.import_module("rigidforge.jobs")
     leaked = sorted(
         m for m in sys.modules
         if m.split(".")[0] in BLOCKED or m.startswith(("rigidforge.ui", "rigidforge.viewport"))
@@ -72,7 +73,7 @@ def test_no_source_file_names_a_gui_package(package: str) -> None:
 
 
 def test_top_level_modules_are_headless() -> None:
-    for name in ("pipeline.py", "cli.py", "__init__.py"):
+    for name in ("pipeline.py", "cli.py", "jobs.py", "__init__.py"):
         assert not _imported_roots(SRC / name) & set(BLOCKED), name
 
 

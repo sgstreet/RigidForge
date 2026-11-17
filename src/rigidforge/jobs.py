@@ -1,0 +1,131 @@
+"""Work that runs in worker processes, and the progress channel back to the UI (M2 task 2).
+
+Headless: no Qt, pyvista or VTK. The GUI's worker service (``rigidforge.ui.worker``) runs
+these functions in a spawn-context process pool. Arguments and results must be picklable,
+so shapes travel as BREP bytes and meshes as numpy arrays (design doc section 6, item 13).
+
+Progress: the pool's initializer stores a multiprocessing queue in this module, and
+``run_job`` records which job the process is running, so a job function only calls
+``report_progress(phase, fraction)``. Outside a pool (in tests or the CLI) it does nothing.
+OCCT calls cannot report progress from inside, so jobs report per phase.
+"""
+
+import contextlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rigidforge.importers.step import StepLeaf, read_step
+from rigidforge.importers.tessellation import (
+    DEFAULT_ANGULAR_DEFLECTION,
+    DEFAULT_LINEAR_DEFLECTION,
+    FaceMesh,
+    shape_from_brep,
+    shape_to_brep,
+    tessellate,
+)
+
+type ProgressMessage = tuple[int, str, float]
+"""(job id, phase, fraction 0..1) as put on the progress queue."""
+
+START_PHASE = "start"
+"""Phase sent by ``run_job`` when a job starts; the service uses it to find crash suspects."""
+
+_progress_queue: Any = None
+_current_job: int | None = None
+
+
+def init_worker(progress_queue: Any) -> None:
+    """Pool initializer: keep the queue that ``report_progress`` writes to."""
+    global _progress_queue
+    _progress_queue = progress_queue
+
+
+def run_job(job_id: int, function: Callable[..., Any], *args: Any) -> Any:
+    """Run ``function(*args)`` as job ``job_id`` (the pool calls this, not the UI)."""
+    global _current_job
+    _current_job = job_id
+    report_progress(START_PHASE, 0.0)
+    try:
+        return function(*args)
+    finally:
+        _current_job = None
+
+
+def report_progress(phase: str, fraction: float) -> None:
+    """Report progress of the current job. Never raises: progress is best-effort."""
+    if _progress_queue is None or _current_job is None:
+        return
+    # A full or closed queue must not fail the job.
+    with contextlib.suppress(Exception):
+        _progress_queue.put_nowait((_current_job, phase, min(max(float(fraction), 0.0), 1.0)))
+
+
+# --- Jobs ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LoadedProduct:
+    """One STEP product: BREP bytes (no triangulation) and its display mesh, in metres."""
+
+    key: str
+    name: str
+    colour: tuple[float, float, float] | None
+    brep: bytes
+    mesh: FaceMesh
+
+
+@dataclass(frozen=True)
+class LoadedStep:
+    """Picklable result of ``load_step``: what ``StepImport`` holds, plus meshes."""
+
+    path: Path
+    root_name: str
+    file_unit: str
+    scale_to_si: float
+    products: dict[str, LoadedProduct]
+    leaves: list[StepLeaf]
+
+    @property
+    def triangle_count(self) -> int:
+        return sum(p.mesh.triangle_count for p in self.products.values())
+
+
+def load_step(
+    path: str | Path,
+    scale_to_si: float | None = None,
+    linear_deflection: float = DEFAULT_LINEAR_DEFLECTION,
+    angular_deflection: float = DEFAULT_ANGULAR_DEFLECTION,
+) -> LoadedStep:
+    """Read a STEP file and tessellate each product per face."""
+    report_progress("read", 0.0)
+    imported = read_step(path, scale_to_si=scale_to_si)
+    report_progress("tessellate", 0.0)
+    products: dict[str, LoadedProduct] = {}
+    count = len(imported.products)
+    for i, (key, product) in enumerate(imported.products.items()):
+        brep = shape_to_brep(product.shape)  # before meshing, so no triangles are written
+        mesh = tessellate(product.shape, linear_deflection, angular_deflection)
+        products[key] = LoadedProduct(key, product.name, product.colour, brep, mesh)
+        report_progress("tessellate", (i + 1) / count)
+    return LoadedStep(
+        path=imported.path,
+        root_name=imported.root_name,
+        file_unit=imported.file_unit,
+        scale_to_si=imported.scale_to_si,
+        products=products,
+        leaves=imported.leaves,
+    )
+
+
+def tessellate_brep(
+    brep: bytes,
+    linear_deflection: float = DEFAULT_LINEAR_DEFLECTION,
+    angular_deflection: float = DEFAULT_ANGULAR_DEFLECTION,
+) -> FaceMesh:
+    """Re-mesh a shape sent as BREP bytes (for example at a finer deflection)."""
+    report_progress("tessellate", 0.0)
+    mesh = tessellate(shape_from_brep(brep), linear_deflection, angular_deflection)
+    report_progress("tessellate", 1.0)
+    return mesh

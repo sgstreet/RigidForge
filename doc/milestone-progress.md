@@ -47,7 +47,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | # | Task | Status |
 |---|---|---|
 | 1 | UI scaffold | DONE (needs GUI check) (commit "M2 task 1: UI scaffold") |
-| 2 | Background worker | TODO |
+| 2 | Background worker | DONE (needs GUI check) (commit "M2 task 2: background worker") |
 | 3 | Viewport | TODO |
 | 4 | Project tree + selection model | TODO |
 | 5 | Face picking | TODO |
@@ -111,7 +111,15 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] HiDPI: fonts and dock title bars look sharp and correctly sized at your display scale.
 - [ ] (after restyle) Panels are visually separated, the viewport area is a dark gradient, and switching GNOME between light and dark style recolours the panels while the app is running. No `qt.qpa.wayland.textinput` lines appear in the terminal.
 
-Result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
+### M2 task 2: background worker (File > Import STEP)
+
+- [ ] File > Import STEP (or Ctrl+I) opens a file dialog filtered to STEP files; pick `tests/data/hexapod-leg/xl330-Body.step`. The status bar shows a progress bar and Cancel while it loads, then the Log says "Loaded xl330-Body.step: 7 parts, 16 instances, ... triangles". Nothing appears in the viewport yet (task 3).
+- [ ] While importing a large STEP file (any big assembly you have), the window stays responsive: you can move docks and open menus.
+- [ ] Press Cancel during a large import: the Log says "cancelled" within about a second, and the progress bar disappears.
+- [ ] Import a file that is not STEP (rename any text file to `.step`): the Log reports the failure and the app keeps working.
+- [ ] Quit during an import: the app closes at once, with no leftover `python` processes (`pgrep -af multiprocessing` prints nothing).
+
+Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
 
@@ -154,3 +162,4 @@ Result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus
 - 2026-11-17: spike 3 done. A spawn process pool kept the UI live (max timer gap 21 ms) during a 21 s STEP read and mesh. The Signal from the done-callback thread is delivered on the Qt main thread. Cooperative cancel is useless inside OCCT calls (18.6 s late); killing the process cancels at once but breaks the executor, so task 2 recreates it (0.36 s). Serialise BREP before meshing (1.6 MB vs 38.9 MB). Use `isInParallel=True` (2x faster). Findings are in design doc section 6, item 13. All spikes done; next: task 1 (UI scaffold).
 - 2026-11-17: task 1 (UI scaffold) done, needs GUI check: `rigidforge.ui` (MainWindow, five docks, View menu, log dock, `workspace.json` load on open and save on close, `rforge-gui`). `gui` extra (PySide6-Essentials, vtk, pyvista, pyvistaqt) and `pytest-qt`; nested ruff configs for ui/, viewport/ and tests/ui; the layering test also rejects headless imports of ui/viewport. Headless tests: 16 new (workspace round-trip, corrupt and newer files, unknown keys; dock areas, layout round-trip through `workspace.json`, reset, bad blobs). Smoke-launched on Wayland. All checks pass (339 passed, 1 skipped). Next: task 2 (background worker).
 - 2026-11-17: user GUI check of task 1: works, looks plain, Wayland textinput warnings. Added `rigidforge.ui.style` (Fusion, palette-role stylesheet re-applied on light/dark change, 300/160 px default dock sizes, tabs on top, guidance text in empty panels, dark gradient viewport placeholder) and a logging rule silencing `qt.qpa.wayland.textinput` warnings. Checked by window grabs on Wayland in light and dark. All checks pass (340 passed, 1 skipped).
+- 2026-11-17: user: the restyled look is a good enough base; continue. Task 2 (background worker) done, needs GUI check: `rigidforge.importers.tessellation` (per-face mesh with `face_id`, BREP bytes), `rigidforge.jobs` (picklable `load_step`/`tessellate_brep` and the progress channel), `rigidforge.ui.worker.WorkerService` (spawn pool; main-thread signals; cancel by killing the process and resubmitting the others; crash retry limit), File > Import STEP with status-bar progress and Cancel. Tests: tessellation (volume, winding, face mapping, BREP round trip), jobs in-process, the service under pytest-qt (main-thread delivery, progress, failure, cancel running and queued, crash, shutdown), window import and cancel. Wayland smoke run: 8 leg files in 0.7 s, max UI gap 25 ms. All checks pass (359 passed, 1 skipped). Next: task 3 (viewport).

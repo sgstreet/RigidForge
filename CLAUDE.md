@@ -31,7 +31,7 @@ Verified on 2026-11-15 (see the spike findings in design doc section 6): the OCC
 - The model is a **tree plus optional loop-closure constraints**, not a DAG. Validate single root, no cycles, unique names.
 - **Units:** convert geometry to SI (m, kg) at the import boundary, then compute mass properties on the scaled geometry. Never rescale inertia tensors afterwards.
 - Inertia is about the CoM. Use parallel-axis shifts only when merging parts into one link. Validate mass > 0, symmetric positive-definite tensor, the triangle inequality on principal moments, and watertight meshes.
-- `TopoDS_Shape` is not picklable: pass BREP bytes (`BRepTools.Write_s`) to a process pool and return numpy arrays. coacd runs in a worker **process**. Only VTK/Qt calls run on the main thread.
+- `TopoDS_Shape` is not picklable: pass BREP bytes (`rigidforge.importers.tessellation.shape_to_brep`, written before meshing) to a process pool and return numpy arrays. coacd runs in a worker **process**. Only VTK/Qt calls run on the main thread. Background work goes through `rigidforge.ui.worker.WorkerService` (spawn pool, job functions in headless modules such as `rigidforge.jobs`); cancel kills the process, because OCCT calls cannot be interrupted. Spawned workers re-import `__main__`, so scripts that start the GUI need a `__main__` guard.
 - Do not create a subpackage named `io`.
 
 ## Architecture and layering

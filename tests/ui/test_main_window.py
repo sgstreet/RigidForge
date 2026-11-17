@@ -130,3 +130,28 @@ def test_style_and_logging_rules(qtbot: QtBot) -> None:
         if spec.key != "log":
             assert spec.empty_text
     assert window.docks["project"].width() >= 250
+
+
+HEXAPOD = Path(__file__).parent.parent / "data" / "hexapod-leg"
+
+
+def test_import_step_runs_in_the_worker(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "xl330-drive-horn.step")
+    assert window.progress_bar.isVisible()
+    qtbot.waitUntil(lambda: bool(window.loaded), timeout=60_000)
+    assert "Loaded xl330-drive-horn.step" in window.log_view.toPlainText()
+    assert not window.progress_bar.isVisible()
+
+
+def test_import_can_be_cancelled_and_bad_file_fails(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    bad = tmp_path / "bad.step"
+    bad.write_text("not a step file")
+    window.import_step(bad)
+    qtbot.waitUntil(lambda: "failed" in window.log_view.toPlainText(), timeout=60_000)
+    window.import_step(HEXAPOD / "xl330-Body.step")
+    window.cancel_imports()
+    qtbot.waitUntil(lambda: "cancelled" in window.log_view.toPlainText(), timeout=10_000)
+    assert not window.loaded
+    assert not window.cancel_button.isVisible()
