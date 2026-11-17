@@ -39,7 +39,7 @@ Spikes (findings go in design doc section 6):
 | Item | Status |
 |---|---|
 | Spike 1: pyvistaqt + PySide6 on Wayland, usd-core import | DONE (2026-11-17) |
-| Spike 2: face picking fidelity | TODO |
+| Spike 2: face picking fidelity | DONE (2026-11-17) |
 | Spike 3: threading/responsiveness | TODO |
 
 Tasks (numbers and dependencies as in `doc/milestones.md`):
@@ -138,3 +138,4 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 - 2026-11-17: still waiting for an answer (start M2?); no work done. Noted: `main` is at c3a70ce, tag `m1` exists and `m2-gui` is checked out, but the Answer line is empty, so the loop did not start M2.
 - 2026-11-17: answer applied (start M2); progress file switched to M2 on `m2-gui`. Started spike 1.
 - 2026-11-17: spike 1 done. PySide6 6.12 + vtk 9.7.2 + pyvistaqt 0.13.2 render on Wayland (GL 4.6 core, radeonsi); no second Qt binding; usd-core 26.11 is fine in either import order (closes that verify item). Offscreen Qt cannot render the viewport, so gui tests check scene contents, not pixels. Use `PySide6-Essentials`, not the meta-package. Findings are in design doc section 6, item 11. Next: spike 2 (face picking).
+- 2026-11-17: spike 2 done. Per-face tessellation plus `face_id` cell data plus `vtkCellPicker` mapped 718/718 picks to the correct `TopoDS_Face`, with exact cylinder axes. A boolean splits a cylinder into coaxial faces, so snapping must group faces by axis. On 100 hexapod parts (459k tris): 0.6 ms per pick, 17 ms per frame. OCP 8 names: `OCP.collections.IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher`, `TopoDS.Face`. Findings are in design doc section 6, item 12. Next: spike 3 (threading).
