@@ -1,0 +1,35 @@
+"""``rforge-gui`` entry point."""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+
+from rigidforge import __version__
+from rigidforge.ui.main_window import APP_NAME, MainWindow
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="rforge-gui", description="RigidForge GUI.")
+    parser.add_argument("project", nargs="?", type=Path, help="a *.rforge project directory")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    project: Path | None = args.project
+    if project is not None and not project.is_dir():
+        _parser().error(f"not a project directory: {project}")
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    window = MainWindow(project.resolve() if project is not None else None)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

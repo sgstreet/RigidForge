@@ -79,9 +79,10 @@ uv run ruff format --check    # format check (uv run ruff format to fix)
 uv run pyright                # type check (strict on core/ and exporters/)
 uv run pytest                 # tests; gui/gazebo/isaac tests skip when unavailable
 uv run pytest tests/test_scaffold.py::test_ocp_available_without_vtk_pin   # one test
+uv run rforge-gui [path/to/project.rforge]   # the GUI (Wayland; tests use QT_QPA_PLATFORM=offscreen)
 ```
 
-Dev dependencies include `cadquery-ocp-stubs` (same version as the OCP build) so pyright can see OCP's compiled symbols. Environment markers auto-skip in `tests/conftest.py`: `gui` needs PySide6, `gazebo` needs `gz` on PATH, `isaac` needs `ISAAC_PATH` or an importable `isaacsim`.
+The GUI stack (`PySide6-Essentials`, vtk, pyvista, pyvistaqt) is the optional `gui` extra; the dev group installs it plus `pytest-qt`. `ui/`, `viewport/` and `tests/ui/` have nested `ruff.toml` files that lift the Qt/VTK bans but keep the PyQt bans. Dev dependencies include `cadquery-ocp-stubs` (same version as the OCP build) so pyright can see OCP's compiled symbols. Environment markers auto-skip in `tests/conftest.py`: `gui` needs PySide6, `gazebo` needs `gz` on PATH, `isaac` needs `ISAAC_PATH` or an importable `isaacsim`.
 
 ## Testing
 

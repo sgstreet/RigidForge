@@ -7,7 +7,7 @@ license = "MPL-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.15"
 # Pins follow design doc sections 4 and 5. Re-check PyPI before bumping.
-# GUI (PySide6, pyvista, pyvistaqt) and USD (usd-core) are added in later milestones.
+# The GUI stack is the optional "gui" extra (the dev group installs it); USD (usd-core) comes in M3.
 dependencies = [
     "numpy>=2.5,<3",
     "scipy>=1.18,<2",
@@ -19,8 +19,20 @@ dependencies = [
     "pycollada>=0.9,<0.10",
 ]
 
+[project.optional-dependencies]
+# PySide6-Essentials, not the PySide6 meta-package (design doc section 6, item 11).
+gui = [
+    "PySide6-Essentials>=6.12,<6.13",
+    "vtk>=9.7.2,<9.8",
+    "pyvista>=0.49.2,<0.50",
+    "pyvistaqt>=0.13.2,<0.14",
+]
+
 [project.scripts]
 rforge = "rigidforge.cli:main"
+
+[project.gui-scripts]
+rforge-gui = "rigidforge.ui.app:main"
 
 [dependency-groups]
 dev = [
@@ -31,6 +43,8 @@ dev = [
     "yourdfpy>=0.0.60",
     "cadquery-ocp-stubs>=8.0.1,<8.1",
     "types-lxml>=2026.2.16",
+    "rigidforge[gui]",
+    "pytest-qt>=4.5,<5",
 ]
 
 [build-system]
@@ -49,8 +63,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID"]
 ban-relative-imports = "all"
 
 # Headless rule: core/, importers/, physics/ and exporters/ never import Qt, pyvista or VTK.
-# When ui/ and viewport/ are added (M2), give each a nested ruff.toml that extends this file
-# and keeps only the PyQt bans. tests/test_layering.py is the backstop.
+# ui/ and viewport/ each have a nested ruff.toml that extends this file and keeps only the
+# PyQt bans. tests/test_layering.py is the backstop.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "PySide6".msg = "Headless packages must not import PySide6; only ui/ and viewport/ may."
 "pyvista".msg = "Headless packages must not import pyvista; only ui/ and viewport/ may."
@@ -71,6 +85,7 @@ strict = ["src/rigidforge/core", "src/rigidforge/exporters"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+qt_api = "pyside6"
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
     "gui: needs a display or Qt (PySide6); run headless with QT_QPA_PLATFORM=offscreen",

@@ -6,6 +6,10 @@ import shutil
 
 import pytest
 
+# Qt widget tests run headless; a developer can override this to watch them.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_API"] = "pyside6"
+
 
 def missing_requirements() -> dict[str, str | None]:
     """Map each environment marker to a skip reason, or None when its requirement is present."""

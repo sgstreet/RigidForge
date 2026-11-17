@@ -1,0 +1,111 @@
+"""Main window and dock layout, headless (M2 task 1). Rendering and feel are checked by hand."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")  # without the gui extra this module skips instead of erroring
+
+from PySide6.QtCore import Qt
+from pytestqt.qtbot import QtBot
+
+from rigidforge.ui.app import main
+from rigidforge.ui.main_window import DOCKS, MainWindow, dock_object_name
+from rigidforge.ui.workspace import WORKSPACE_FILE, Workspace, encode_blob, save_workspace
+
+pytestmark = pytest.mark.gui
+
+
+def _window(qtbot: QtBot, project: Path | None = None) -> MainWindow:
+    window = MainWindow(project)
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    return window
+
+
+def test_qt_api_is_pyside6() -> None:
+    import qtpy
+
+    assert os.environ["QT_API"] == "pyside6"
+    assert qtpy.API_NAME == "PySide6"
+
+
+def test_docks_and_default_areas(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    assert window.windowTitle() == "RigidForge"
+    for spec in DOCKS:
+        dock = window.docks[spec.key]
+        assert dock.objectName() == dock_object_name(spec.key)
+        assert window.dockWidgetArea(dock) == spec.area
+        assert dock.isVisible() or window.tabifiedDockWidgets(dock)
+    assert window.docks["physics"] in window.tabifiedDockWidgets(window.docks["properties"])
+    central = window.centralWidget()
+    assert central is not None
+    assert central.objectName() == "viewport_placeholder"
+
+
+def test_layout_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path) -> None:
+    project = tmp_path / "arm.rforge"
+    project.mkdir()
+    first = _window(qtbot, project)
+    assert first.windowTitle() == "arm.rforge - RigidForge"
+    first.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, first.docks["physics"])
+    first.docks["log"].hide()
+    first.close()
+    assert (project / WORKSPACE_FILE).exists()
+
+    second = _window(qtbot, project)
+    assert second.dockWidgetArea(second.docks["physics"]) == Qt.DockWidgetArea.LeftDockWidgetArea
+    assert second.docks["log"].isHidden()
+    assert not second.docks["validation"].isHidden()
+
+
+def test_close_keeps_other_workspace_state(qtbot: QtBot, tmp_path: Path) -> None:
+    save_workspace(tmp_path, Workspace(camera={"zoom": 2.0}))
+    data = json.loads((tmp_path / WORKSPACE_FILE).read_text())
+    data["future_panel"] = [1]
+    (tmp_path / WORKSPACE_FILE).write_text(json.dumps(data))
+    window = _window(qtbot, tmp_path)
+    window.close()
+    saved = json.loads((tmp_path / WORKSPACE_FILE).read_text())
+    assert saved["camera"] == {"zoom": 2.0}
+    assert saved["future_panel"] == [1]
+    assert saved["window_state"]
+
+
+def test_reset_layout_restores_defaults(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, window.docks["project"])
+    window.docks["validation"].hide()
+    window.reset_layout()
+    assert window.dockWidgetArea(window.docks["project"]) == Qt.DockWidgetArea.LeftDockWidgetArea
+    assert not window.docks["validation"].isHidden()
+
+
+def test_bad_workspace_opens_with_defaults_and_logs(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / WORKSPACE_FILE).write_text("{broken")
+    window = _window(qtbot, tmp_path)
+    assert "using defaults" in window.log_view.toPlainText()
+    assert window.dockWidgetArea(window.docks["project"]) == Qt.DockWidgetArea.LeftDockWidgetArea
+
+
+def test_unusable_layout_blob_is_ignored(qtbot: QtBot, tmp_path: Path) -> None:
+    save_workspace(tmp_path, Workspace(window_state=encode_blob(b"garbage")))
+    window = _window(qtbot, tmp_path)
+    assert "default layout" in window.log_view.toPlainText()
+    assert window.dockWidgetArea(window.docks["project"]) == Qt.DockWidgetArea.LeftDockWidgetArea
+
+
+def test_no_project_does_not_write(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    assert window.save_workspace() is False
+
+
+def test_cli_rejects_missing_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main([str(tmp_path / "nope.rforge")])
+    assert exc.value.code == 2
+    assert "not a project directory" in capsys.readouterr().err

@@ -35,7 +35,10 @@ _PROBE = textwrap.dedent(
             importlib.import_module(info.name)
     importlib.import_module("rigidforge.pipeline")
     importlib.import_module("rigidforge.cli")
-    leaked = sorted(m for m in sys.modules if m.split(".")[0] in BLOCKED)
+    leaked = sorted(
+        m for m in sys.modules
+        if m.split(".")[0] in BLOCKED or m.startswith(("rigidforge.ui", "rigidforge.viewport"))
+    )
     assert not leaked, leaked
     print("ok")
     """
@@ -71,6 +74,21 @@ def test_no_source_file_names_a_gui_package(package: str) -> None:
 def test_top_level_modules_are_headless() -> None:
     for name in ("pipeline.py", "cli.py", "__init__.py"):
         assert not _imported_roots(SRC / name) & set(BLOCKED), name
+
+
+@pytest.mark.parametrize("package", HEADLESS)
+def test_headless_packages_do_not_import_ui_or_viewport(package: str) -> None:
+    for path in sorted((SRC / package).rglob("*.py")):
+        text = path.read_text()
+        assert "rigidforge.ui" not in text and "rigidforge.viewport" not in text, path
+
+
+def test_gui_packages_have_their_own_ruff_config() -> None:
+    """ui/ and viewport/ lift the Qt/VTK bans but must keep the PyQt bans."""
+    for package in ("ui", "viewport"):
+        config = (SRC / package / "ruff.toml").read_text()
+        assert '"PyQt5"' in config and '"PyQt6"' in config
+        assert '"PySide6"' not in config
 
 
 def test_no_subpackage_named_io() -> None:

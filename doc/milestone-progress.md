@@ -46,7 +46,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | UI scaffold | TODO |
+| 1 | UI scaffold | DONE (needs GUI check) (commit "M2 task 1: UI scaffold") |
 | 2 | Background worker | TODO |
 | 3 | Viewport | TODO |
 | 4 | Project tree + selection model | TODO |
@@ -99,7 +99,16 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 ## GUI checks for the user
 
-(none yet)
+Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M2 task 1: UI scaffold (`uv run rforge-gui`)
+
+- [ ] `uv run rforge-gui` opens a window titled "RigidForge" with a "Viewport" placeholder in the centre, "Project" on the left, "Properties" and "Physics" tabbed on the right, and "Validation" and "Log" tabbed at the bottom.
+- [ ] Docks can be dragged to other edges, floated, tabbed together and closed; View menu toggles bring them back; View > Reset Layout restores the default.
+- [ ] File > Quit and Ctrl+Q close the window.
+- [ ] `mkdir /tmp/t.rforge && uv run rforge-gui /tmp/t.rforge`: title is "t.rforge - RigidForge". Rearrange docks and resize the window, quit, relaunch with the same path: layout and size come back (position is up to the compositor on Wayland). `/tmp/t.rforge/workspace.json` exists.
+- [ ] Write `{broken` into that `workspace.json` and relaunch: the window opens with the default layout and the Log dock says it used defaults.
+- [ ] HiDPI: fonts and dock title bars look sharp and correctly sized at your display scale.
 
 ## Run log
 
@@ -140,3 +149,4 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 - 2026-11-17: spike 1 done. PySide6 6.12 + vtk 9.7.2 + pyvistaqt 0.13.2 render on Wayland (GL 4.6 core, radeonsi); no second Qt binding; usd-core 26.11 is fine in either import order (closes that verify item). Offscreen Qt cannot render the viewport, so gui tests check scene contents, not pixels. Use `PySide6-Essentials`, not the meta-package. Findings are in design doc section 6, item 11. Next: spike 2 (face picking).
 - 2026-11-17: spike 2 done. Per-face tessellation plus `face_id` cell data plus `vtkCellPicker` mapped 718/718 picks to the correct `TopoDS_Face`, with exact cylinder axes. A boolean splits a cylinder into coaxial faces, so snapping must group faces by axis. On 100 hexapod parts (459k tris): 0.6 ms per pick, 17 ms per frame. OCP 8 names: `OCP.collections.IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher`, `TopoDS.Face`. Findings are in design doc section 6, item 12. Next: spike 3 (threading).
 - 2026-11-17: spike 3 done. A spawn process pool kept the UI live (max timer gap 21 ms) during a 21 s STEP read and mesh. The Signal from the done-callback thread is delivered on the Qt main thread. Cooperative cancel is useless inside OCCT calls (18.6 s late); killing the process cancels at once but breaks the executor, so task 2 recreates it (0.36 s). Serialise BREP before meshing (1.6 MB vs 38.9 MB). Use `isInParallel=True` (2x faster). Findings are in design doc section 6, item 13. All spikes done; next: task 1 (UI scaffold).
+- 2026-11-17: task 1 (UI scaffold) done, needs GUI check: `rigidforge.ui` (MainWindow, five docks, View menu, log dock, `workspace.json` load on open and save on close, `rforge-gui`). `gui` extra (PySide6-Essentials, vtk, pyvista, pyvistaqt) and `pytest-qt`; nested ruff configs for ui/, viewport/ and tests/ui; the layering test also rejects headless imports of ui/viewport. Headless tests: 16 new (workspace round-trip, corrupt and newer files, unknown keys; dock areas, layout round-trip through `workspace.json`, reset, bad blobs). Smoke-launched on Wayland. All checks pass (339 passed, 1 skipped). Next: task 2 (background worker).
