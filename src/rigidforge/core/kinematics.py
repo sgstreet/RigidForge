@@ -1,0 +1,92 @@
+"""Forward kinematics over the model's joint tree (M2 task 4; used by the viewport and sliders).
+
+Convention (as in the exporters, URDF style): a joint's ``origin`` is its frame in the parent
+link's frame, and the child link's frame is the joint frame after the joint's motion:
+
+    T_child = T_parent @ origin @ motion(q)
+
+where ``motion`` is a rotation by ``q`` about ``axis`` (revolute, continuous), a translation
+by ``q`` along ``axis`` (prismatic), or the identity (fixed and other types).
+
+This works on models that do not validate yet (the GUI shows models while they are being
+built): links that are not reachable from a root, links in a cycle, and links with several
+parent joints are placed at the identity or at the first path found, and never raise.
+"""
+
+import math
+from collections.abc import Mapping
+from uuid import UUID
+
+import numpy as np
+from numpy.typing import NDArray
+
+from rigidforge.core.model import Joint, JointType, Part, RobotModel
+from rigidforge.core.transforms import matrix_from_pose
+
+type Matrix4 = NDArray[np.float64]
+
+
+def joint_motion(joint: Joint, q: float) -> Matrix4:
+    """The 4x4 motion of ``joint`` at position ``q`` (radians or metres), in its own frame."""
+    motion = np.eye(4)
+    if q == 0.0 or joint.type not in (
+        JointType.REVOLUTE,
+        JointType.CONTINUOUS,
+        JointType.PRISMATIC,
+    ):
+        return motion
+    axis = np.asarray(joint.axis, dtype=np.float64)
+    norm = float(np.linalg.norm(axis))
+    if not math.isfinite(norm) or norm == 0.0:
+        return motion
+    axis = axis / norm
+    if joint.type == JointType.PRISMATIC:
+        motion[:3, 3] = axis * q
+        return motion
+    x, y, z = axis
+    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    motion[:3, :3] = np.eye(3) + math.sin(q) * k + (1.0 - math.cos(q)) * (k @ k)
+    return motion
+
+
+def link_world_transforms(
+    model: RobotModel, positions: Mapping[UUID, float] | None = None
+) -> dict[UUID, Matrix4]:
+    """World (root-frame) transform of every link, with joints at ``positions`` (default 0).
+
+    Roots (links that are no joint's child) sit at the identity. Every link gets an entry.
+    """
+    positions = positions or {}
+    children: dict[UUID, list[Joint]] = {}
+    has_parent: set[UUID] = set()
+    for joint in model.joints:
+        children.setdefault(joint.parent, []).append(joint)
+        has_parent.add(joint.child)
+    world: dict[UUID, Matrix4] = {}
+    stack = [link.id for link in model.links if link.id not in has_parent]
+    for root in stack:
+        world[root] = np.eye(4)
+    while stack:
+        parent = stack.pop()
+        for joint in children.get(parent, []):
+            if joint.child in world:  # a cycle or a second parent: keep the first path
+                continue
+            q = float(positions.get(joint.id, 0.0))
+            world[joint.child] = (
+                world[parent] @ matrix_from_pose(joint.origin) @ joint_motion(joint, q)
+            )
+            stack.append(joint.child)
+    for link in model.links:
+        world.setdefault(link.id, np.eye(4))
+    return world
+
+
+def part_world_transform(part: Part, link_world: Mapping[UUID, Matrix4]) -> Matrix4:
+    """World transform of a part: its link's frame times its placement.
+
+    An unassigned part's placement is already in the world (import) frame.
+    """
+    placement = matrix_from_pose(part.placement)
+    if part.link is None:
+        return placement
+    return link_world.get(part.link, np.eye(4)) @ placement

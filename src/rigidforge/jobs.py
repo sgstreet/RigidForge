@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rigidforge.core.project import sha256_file
 from rigidforge.importers.step import StepLeaf, read_step
 from rigidforge.importers.tessellation import (
     DEFAULT_ANGULAR_DEFLECTION,
@@ -81,11 +82,21 @@ class LoadedStep:
     """Picklable result of ``load_step``: what ``StepImport`` holds, plus meshes."""
 
     path: Path
+    sha256: str
+    """Of the file's bytes: the key of its geometry and of its copy in ``assets/``."""
     root_name: str
     file_unit: str
     scale_to_si: float
     products: dict[str, LoadedProduct]
     leaves: list[StepLeaf]
+
+    def product_of(self, leaf: StepLeaf) -> LoadedProduct:
+        return self.products[leaf.product]
+
+    def leaf_at(self, path: tuple[str, ...] | list[str]) -> StepLeaf | None:
+        """The leaf with this instance-name path (``PartSource.assembly_path``), if any."""
+        key = tuple(path)
+        return next((leaf for leaf in self.leaves if leaf.path == key), None)
 
     @property
     def triangle_count(self) -> int:
@@ -100,6 +111,7 @@ def load_step(
 ) -> LoadedStep:
     """Read a STEP file and tessellate each product per face."""
     report_progress("read", 0.0)
+    digest = sha256_file(Path(path))
     imported = read_step(path, scale_to_si=scale_to_si)
     report_progress("tessellate", 0.0)
     products: dict[str, LoadedProduct] = {}
@@ -111,6 +123,7 @@ def load_step(
         report_progress("tessellate", (i + 1) / count)
     return LoadedStep(
         path=imported.path,
+        sha256=digest,
         root_name=imported.root_name,
         file_unit=imported.file_unit,
         scale_to_si=imported.scale_to_si,

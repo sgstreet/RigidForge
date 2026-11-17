@@ -5,14 +5,32 @@ Each triangle keeps its ``face_id`` cell array, so a pick maps back to a B-Rep f
 across a curved face and sharp at the edges between faces.
 """
 
+from dataclasses import dataclass
 from typing import cast
+from uuid import UUID
 
 import numpy as np
 import pyvista as pv
+from numpy.typing import NDArray
 
 from rigidforge.importers.tessellation import FaceMesh
 
 FACE_ID = "face_id"
+
+
+@dataclass(frozen=True)
+class PartDisplay:
+    """What the viewport needs to draw one part."""
+
+    part_id: UUID
+    name: str
+    mesh_key: str
+    """Shared by every part with the same geometry (file sha256 plus product)."""
+    mesh: FaceMesh
+    colour: tuple[float, float, float] | None
+    """Linear RGB from the file, or ``None``."""
+    transform: NDArray[np.float64]
+    """Part frame to world, 4x4."""
 
 
 def face_mesh_polydata(mesh: FaceMesh) -> pv.PolyData:

@@ -49,7 +49,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 1 | UI scaffold | DONE (needs GUI check) (commit "M2 task 1: UI scaffold") |
 | 2 | Background worker | DONE (needs GUI check) (commit "M2 task 2: background worker") |
 | 3 | Viewport | DONE (needs GUI check) (commit "M2 task 3: viewport") |
-| 4 | Project tree + selection model | TODO |
+| 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
 | 5 | Face picking | TODO |
 | 6 | Command layer + QUndoStack | TODO |
 | 7 | Joint creation by snapping | TODO |
@@ -132,6 +132,16 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] No `vtkOpenGLRenderWindow ... Failed to get red color buffer size` lines in the terminal at start-up (reported by the user 2026-11-17, now hidden).
 - [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 13 otherwise).
 
+### M2 task 4: project tree and selection
+
+- [ ] The Project dock shows "Links (0)", "Joints (0)" and "Unassigned parts (0)" before any import; group rows cannot be selected.
+- [ ] Import `xl330-Body.step`: "Unassigned parts (16)" lists the 16 parts (hover shows the assembly path and asset name).
+- [ ] Click a part in the 3D view (without dragging): it turns orange, its row is selected in the tree, and the status bar says "Selected <name>".
+- [ ] Ctrl+click another part: both are selected in the view and the tree. Ctrl+click one again: it is deselected.
+- [ ] Click empty background: the selection clears. A rotate-drag that starts on a part does not change the selection.
+- [ ] Select rows in the tree (click, Shift+click, Ctrl+click): the same parts turn orange in the view.
+- [ ] Collapse "Unassigned parts", import another file: the group stays collapsed, the count updates, and the selection is kept.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -178,3 +188,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user: the restyled look is a good enough base; continue. Task 2 (background worker) done, needs GUI check: `rigidforge.importers.tessellation` (per-face mesh with `face_id`, BREP bytes), `rigidforge.jobs` (picklable `load_step`/`tessellate_brep` and the progress channel), `rigidforge.ui.worker.WorkerService` (spawn pool; main-thread signals; cancel by killing the process and resubmitting the others; crash retry limit), File > Import STEP with status-bar progress and Cancel. Tests: tessellation (volume, winding, face mapping, BREP round trip), jobs in-process, the service under pytest-qt (main-thread delivery, progress, failure, cancel running and queued, crash, shutdown), window import and cancel. Wayland smoke run: 8 leg files in 0.7 s, max UI gap 25 ms. All checks pass (359 passed, 1 skipped). Next: task 3 (viewport).
 - 2026-11-17: task 3 (viewport) done, needs GUI check: `rigidforge.viewport` (scene: PolyData with `face_id` and point normals; widget: `QtInteractor` with gradient, axes, hint text, one actor per leaf with shared per-product meshes and `user_matrix`, linear-to-sRGB STEP colours, `scene_bounds`, isometric `reset_camera`, camera state in `workspace.json`). Imports now appear in the viewport; View > Reset Camera (Home). Tests: 19 new (scene and widget headless; window import and camera round trip). Wayland grab of the XL330 looks right. All checks pass (378 passed, 1 skipped). Next: task 4 (project tree + selection model).
 - 2026-11-17: user reported VTK's four `Failed to get <colour> buffer size (1282)` warnings at start-up. The viewport now uses a `QtInteractor` subclass that shows only VTK errors during `initializeGL` and restores the level afterwards (verified on Wayland: start-up quiet, later VTK warnings still print). All checks pass (379 passed, 1 skipped).
+- 2026-11-17: task 4 (project tree + selection model) done, needs GUI check: `core.kinematics` (FK, robust to unfinished models), `ui.document.ProjectDocument` (model, geometry by sha256, imports as unassigned parts with asset copy or pending copy), `ui.selection.SelectionModel`, `ui.project_tree.ProjectTree` (links with parts, joints, unassigned; two-way selection; expansion kept), viewport keyed by part UUID with `sync`, orange highlight and click/Ctrl-click picking. `LoadedStep` carries `sha256`; `candidate_parts` takes a protocol. Tests: 16 new. Wayland grab shows tree and view selected together. All checks pass (394 passed, 1 skipped). Next: task 5 (face picking) or 6 (commands); both are unblocked.

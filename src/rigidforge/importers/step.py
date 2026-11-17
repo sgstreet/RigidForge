@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -184,8 +184,25 @@ def read_step(path: Path | str, *, scale_to_si: float | None = None) -> StepImpo
     )
 
 
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class ImportedLeaves(Protocol):
+    """What ``candidate_parts`` needs: ``StepImport``, or ``rigidforge.jobs.LoadedStep``."""
+
+    @property
+    def scale_to_si(self) -> float: ...
+
+    @property
+    def leaves(self) -> list[StepLeaf]: ...
+
+    def product_of(self, leaf: StepLeaf) -> _Named: ...
+
+
 def candidate_parts(
-    imported: StepImport, asset: str, sha256: str, original_path: str | None = None
+    imported: ImportedLeaves, asset: str, sha256: str, original_path: str | None = None
 ) -> list[Part]:
     """One unassigned ``Part`` per leaf, placed in the import root frame (metres).
 

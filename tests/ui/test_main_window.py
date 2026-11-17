@@ -128,7 +128,7 @@ def test_style_and_logging_rules(qtbot: QtBot) -> None:
     assert app.styleSheet() == STYLESHEET
     window = _window(qtbot)
     for spec in DOCKS:
-        if spec.key != "log":
+        if spec.key not in ("log", "project"):
             assert spec.empty_text
     assert window.docks["project"].width() >= 250
 
@@ -140,7 +140,7 @@ def test_import_step_runs_in_the_worker(qtbot: QtBot) -> None:
     window = _window(qtbot)
     window.import_step(HEXAPOD / "xl330-drive-horn.step")
     assert window.progress_bar.isVisible()
-    qtbot.waitUntil(lambda: bool(window.loaded), timeout=60_000)
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
     assert "Loaded xl330-drive-horn.step" in window.log_view.toPlainText()
     assert not window.progress_bar.isVisible()
 
@@ -154,14 +154,14 @@ def test_import_can_be_cancelled_and_bad_file_fails(qtbot: QtBot, tmp_path: Path
     window.import_step(HEXAPOD / "xl330-Body.step")
     window.cancel_imports()
     qtbot.waitUntil(lambda: "cancelled" in window.log_view.toPlainText(), timeout=10_000)
-    assert not window.loaded
+    assert not window.document.model.parts
     assert not window.cancel_button.isVisible()
 
 
 def test_imported_parts_appear_in_the_viewport(qtbot: QtBot) -> None:
     window = _window(qtbot)
     window.import_step(HEXAPOD / "xl330-Body.step")
-    qtbot.waitUntil(lambda: bool(window.loaded), timeout=60_000)
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
     assert len(window.viewport.parts) == 16
     bounds = window.viewport.scene_bounds()
     assert bounds is not None
@@ -182,3 +182,21 @@ def test_camera_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path)
     assert restored.keys() == saved.keys()
     for key, value in saved.items():
         assert restored[key] == pytest.approx(value)
+
+
+def test_tree_and_viewport_share_the_selection(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "xl330-Body.step")
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    parts = window.document.model.parts
+    assert len(window.tree.selected_ids()) == 0
+    window._on_part_clicked(parts[2].id, False)  # as a viewport click would
+    assert window.selection.ids == {parts[2].id}
+    assert window.tree.selected_ids() == {parts[2].id}
+    assert window.viewport.highlighted == {parts[2].id}
+    assert "Selected" in window.statusBar().currentMessage()
+    window._on_part_clicked(parts[5].id, True)  # Ctrl-click adds
+    assert window.tree.selected_ids() == {parts[2].id, parts[5].id}
+    window._on_part_clicked(None, False)  # click on empty space clears
+    assert window.selection.ids == frozenset()
+    assert window.viewport.highlighted == frozenset()

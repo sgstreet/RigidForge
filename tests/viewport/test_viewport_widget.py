@@ -1,6 +1,7 @@
 """Viewport scene contents and camera, headless (M2 task 3). Pixels are checked by hand."""
 
 import math
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,8 @@ pytest.importorskip("pyvistaqt")
 from pytestqt.qtbot import QtBot
 
 from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.viewport.scene import PartDisplay
+from rigidforge.viewport.theme import SELECTED_COLOUR
 from rigidforge.viewport.widget import Viewport
 
 pytestmark = pytest.mark.gui
@@ -31,37 +34,52 @@ def viewport(qtbot: QtBot):  # type: ignore[no-untyped-def]
     widget.close_viewport()
 
 
+def displays(loaded: LoadedStep) -> list[PartDisplay]:
+    """One display per placed leaf, as ``ProjectDocument.part_displays`` makes them."""
+    return [
+        PartDisplay(
+            part_id=uuid.uuid4(),
+            name=loaded.product_of(leaf).name,
+            mesh_key=f"{loaded.sha256}:{leaf.product}",
+            mesh=loaded.product_of(leaf).mesh,
+            colour=loaded.product_of(leaf).colour,
+            transform=leaf.transform,
+        )
+        for leaf in loaded.leaves
+    ]
+
+
 def _hint_shown(viewport: Viewport) -> bool:
     return "empty_hint" in viewport.plotter.renderer.actors
 
 
-def test_one_actor_per_placed_leaf(viewport: Viewport, servo: LoadedStep) -> None:
+def test_one_actor_per_part(viewport: Viewport, servo: LoadedStep) -> None:
     assert _hint_shown(viewport)
-    keys = viewport.add_step(servo)
-    assert len(keys) == len(servo.leaves) == 16
+    items = displays(servo)
+    viewport.sync(items)
+    assert len(viewport.parts) == len(servo.leaves) == 16
     assert not _hint_shown(viewport)
-    for key, leaf in zip(keys, servo.leaves, strict=True):
-        part = viewport.parts[key]
-        assert part.leaf_path == leaf.path and part.product == leaf.product
-        assert np.allclose(part.actor.user_matrix, leaf.transform)
+    for item in items:
+        part = viewport.parts[item.part_id]
+        assert np.allclose(part.actor.user_matrix, item.transform)
         assert viewport.part_at_actor(part.actor) is part
         dataset = part.actor.mapper.dataset
-        assert dataset.n_cells == servo.products[leaf.product].mesh.triangle_count
+        assert dataset.n_cells == item.mesh.triangle_count
         assert "face_id" in dataset.cell_data
 
 
 def test_instances_share_geometry(viewport: Viewport, servo: LoadedStep) -> None:
-    viewport.add_step(servo)
-    by_product: dict[str, set[str]] = {}
+    viewport.sync(displays(servo))
+    by_key: dict[str, set[str]] = {}
     for part in viewport.parts.values():
-        by_product.setdefault(part.product, set()).add(part.actor.mapper.dataset.memory_address)
-    assert all(len(ids) == 1 for ids in by_product.values())
-    assert len(by_product) == len(servo.products)
+        by_key.setdefault(part.mesh_key, set()).add(part.actor.mapper.dataset.memory_address)
+    assert all(len(addresses) == 1 for addresses in by_key.values())
+    assert len(by_key) == len(servo.products)
 
 
 def test_scene_bounds_cover_the_transformed_parts(viewport: Viewport, servo: LoadedStep) -> None:
     assert viewport.scene_bounds() is None
-    viewport.add_step(servo)
+    viewport.sync(displays(servo))
     bounds = viewport.scene_bounds()
     assert bounds is not None
     corners = []
@@ -75,17 +93,74 @@ def test_scene_bounds_cover_the_transformed_parts(viewport: Viewport, servo: Loa
     assert np.all(high - low < 0.1)  # metres: the servo is a few centimetres
 
 
-def test_two_files_and_clear(viewport: Viewport, servo: LoadedStep) -> None:
-    first = viewport.add_step(servo)
-    second = viewport.add_step(load_step(HEXAPOD / "coxa-frame.step"))
-    assert first[0].startswith("0/") and second == ["1/0"]
+def test_sync_adds_moves_and_removes(viewport: Viewport, servo: LoadedStep) -> None:
+    items = displays(servo)
+    viewport.sync(items)
+    moved = items[0]
+    shifted = moved.transform.copy()
+    shifted[:3, 3] += (0.1, 0.0, 0.0)
+    kept = [PartDisplay(**{**moved.__dict__, "transform": shifted}), *items[1:5]]
+    viewport.sync(kept)
+    assert set(viewport.parts) == {d.part_id for d in kept}
+    assert np.allclose(viewport.parts[moved.part_id].actor.user_matrix, shifted)
+    names = [n for n in viewport.plotter.renderer.actors if n.startswith("part:")]
+    assert len(names) == 5
+    assert len(viewport._meshes) == len({d.mesh_key for d in kept})
     viewport.clear()
-    assert viewport.parts == {} and _hint_shown(viewport)
-    assert not any(name.startswith("part:") for name in viewport.plotter.renderer.actors)
+    assert viewport.parts == {} and _hint_shown(viewport) and viewport._meshes == {}
+
+
+def test_highlight_recolours_selected_parts(viewport: Viewport, servo: LoadedStep) -> None:
+    items = displays(servo)
+    viewport.sync(items)
+    chosen = {items[0].part_id, items[3].part_id}
+    viewport.highlight(chosen | {uuid.uuid4()})  # unknown ids are ignored
+    assert viewport.highlighted == chosen
+    for part_id, view in viewport.parts.items():
+        expected = SELECTED_COLOUR if part_id in chosen else view.colour
+        assert view.actor.prop.color.float_rgb == pytest.approx(expected, abs=1e-2)
+    viewport.sync(items[1:])  # a removed part leaves the highlight
+    assert viewport.highlighted == {items[3].part_id}
+
+
+def test_pick_part_at_its_projected_centre(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    from vtkmodules.vtkRenderingCore import vtkCoordinate
+
+    viewport.resize(800, 600)
+    viewport.show()
+    qtbot.waitExposed(viewport)
+    items = displays(servo)
+    viewport.sync(items)
+    viewport.reset_camera()
+    housing = max(items, key=lambda d: d.mesh.triangle_count)
+    centre = viewport.parts[housing.part_id].actor.GetCenter()
+    coordinate = vtkCoordinate()
+    coordinate.SetCoordinateSystemToWorld()
+    coordinate.SetValue(*centre)
+    x, y = coordinate.GetComputedDisplayValue(viewport.plotter.renderer)
+    picked = viewport.pick_part(x, y)
+    assert picked in viewport.parts
+    assert viewport.pick_part(1, 1) is None  # the background corner
+    received: list[tuple[object, bool]] = []
+    viewport.part_clicked.connect(lambda pid, add: received.append((pid, add)))
+    interactor = viewport.plotter.iren.interactor
+    interactor.SetEventInformation(x, y, 0, 0)
+    viewport._on_left_press()
+    viewport._on_left_release()
+    interactor.SetEventInformation(x, y, 1, 0)  # Ctrl held
+    viewport._on_left_press()
+    viewport._on_left_release()
+    interactor.SetEventInformation(x, y, 0, 0)
+    viewport._on_left_press()
+    interactor.SetEventInformation(x + 20, y, 0, 0)  # a drag, not a click
+    viewport._on_left_release()
+    assert received == [(picked, False), (picked, True)]
 
 
 def test_reset_camera_frames_everything(viewport: Viewport, servo: LoadedStep) -> None:
-    viewport.add_step(servo)
+    viewport.sync(displays(servo))
     viewport.reset_camera()
     bounds = viewport.scene_bounds()
     assert bounds is not None
@@ -102,7 +177,7 @@ def test_reset_camera_frames_everything(viewport: Viewport, servo: LoadedStep) -
 
 
 def test_camera_state_round_trip(viewport: Viewport, servo: LoadedStep) -> None:
-    viewport.add_step(servo)
+    viewport.sync(displays(servo))
     viewport.reset_camera()
     saved = viewport.camera_state()
     viewport.plotter.camera.position = (1.0, 2.0, 3.0)

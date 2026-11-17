@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
@@ -24,6 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.ui.document import ProjectDocument
+from rigidforge.ui.project_tree import ProjectTree
+from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.worker import WorkerService
 from rigidforge.ui.workspace import (
     Workspace,
@@ -55,7 +59,7 @@ DOCKS: tuple[DockSpec, ...] = (
         "project",
         "Project",
         Qt.DockWidgetArea.LeftDockWidgetArea,
-        "No project open.\nImported parts, links and joints will be listed here.",
+        "",
     ),
     DockSpec(
         "properties",
@@ -96,8 +100,8 @@ class MainWindow(QMainWindow):
         self.project_dir = project_dir
         self.workspace = Workspace()
         self.docks: dict[str, QDockWidget] = {}
-        self.loaded: list[LoadedStep] = []
-        """STEP files loaded this session (shown in the viewport from task 3)."""
+        self.document = ProjectDocument(project_dir, self)
+        self.selection = SelectionModel(self)
         self._imports: dict[int, tuple[Path, float]] = {}
 
         self.worker = WorkerService(parent=self)
@@ -115,6 +119,10 @@ class MainWindow(QMainWindow):
         self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
         self.viewport = Viewport()
         self.setCentralWidget(self.viewport)
+        self.tree = ProjectTree(self.document, self.selection)
+        self.document.changed.connect(self._on_document_changed)
+        self.selection.changed.connect(self._on_selection_changed)
+        self.viewport.part_clicked.connect(self._on_part_clicked)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("log_view")
@@ -142,6 +150,8 @@ class MainWindow(QMainWindow):
         dock.setObjectName(dock_object_name(spec.key))
         if spec.key == "log":
             dock.setWidget(self.log_view)
+        elif spec.key == "project":
+            dock.setWidget(self.tree)
         else:
             empty = QLabel(spec.empty_text)
             empty.setObjectName("empty_state")
@@ -257,9 +267,9 @@ class MainWindow(QMainWindow):
         if entry is None or not isinstance(result, LoadedStep):
             return
         path, started = entry
-        self.loaded.append(result)
-        self.viewport.add_step(result)
-        if len(self.loaded) == 1:
+        first = not self.viewport.parts
+        self.document.add_step(result, path)
+        if first:
             self.viewport.reset_camera()
         self.log(
             f"Loaded {path.name}: {len(result.products)} parts, {len(result.leaves)} instances, "
@@ -275,6 +285,38 @@ class MainWindow(QMainWindow):
         entry = self._finish_import(job_id)
         if entry is not None:
             self.log(f"Import of {entry[0].name} cancelled")
+
+    # -- model, selection and viewport ----------------------------------------------------
+
+    def _on_document_changed(self) -> None:
+        self.viewport.sync(self.document.part_displays())
+        self.selection.prune(self.document.all_ids())
+
+    def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
+        """Highlight selected parts, and every part of a selected link."""
+        parts: set[UUID] = set()
+        for item_id in ids:
+            if self.document.part(item_id) is not None:
+                parts.add(item_id)
+            elif self.document.link(item_id) is not None:
+                parts.update(p.id for p in self.document.parts_of_link(item_id))
+        self.viewport.highlight(parts)
+        if len(ids) == 1:
+            (only,) = ids
+            self.statusBar().showMessage(f"Selected {self.document.display_name(only)}")
+        elif ids:
+            self.statusBar().showMessage(f"{len(ids)} items selected")
+        else:
+            self.statusBar().clearMessage()
+
+    def _on_part_clicked(self, part_id: UUID | None, additive: bool) -> None:
+        if part_id is None:
+            if not additive:
+                self.selection.clear()
+        elif additive:
+            self.selection.toggle(part_id)
+        else:
+            self.selection.set({part_id})
 
     # -- layout and workspace ------------------------------------------------------------
 
