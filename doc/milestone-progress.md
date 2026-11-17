@@ -48,7 +48,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 |---|---|---|
 | 1 | UI scaffold | DONE (needs GUI check) (commit "M2 task 1: UI scaffold") |
 | 2 | Background worker | DONE (needs GUI check) (commit "M2 task 2: background worker") |
-| 3 | Viewport | TODO |
+| 3 | Viewport | DONE (needs GUI check) (commit "M2 task 3: viewport") |
 | 4 | Project tree + selection model | TODO |
 | 5 | Face picking | TODO |
 | 6 | Command layer + QUndoStack | TODO |
@@ -119,6 +119,18 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Import a file that is not STEP (rename any text file to `.step`): the Log reports the failure and the app keeps working.
 - [ ] Quit during an import: the app closes at once, with no leftover `python` processes (`pgrep -af multiprocessing` prints nothing).
 
+### M2 task 3: viewport
+
+- [ ] On start the viewport shows the gradient, the axes marker in the lower left, and the hint "Import a STEP file to start".
+- [ ] Import `tests/data/hexapod-leg/xl330-Body.step`: the servo appears (black housing, green PCB, white connector), fitted in an isometric view with z up; the hint disappears.
+- [ ] Left-drag rotates, middle-drag (or Shift+left) pans, the wheel zooms; motion is smooth.
+- [ ] Curved faces look smooth, edges between faces look crisp, and no faces are missing or inside-out (holes and bosses look right).
+- [ ] View > Reset Camera (Home key) fits the view again after rotating away.
+- [ ] Import `coxa-frame.step` as well: it is added without the view jumping.
+- [ ] With a project directory (`uv run rforge-gui /tmp/t.rforge`): rotate the view, quit, relaunch: the camera comes back.
+- [ ] Resizing the window and dragging docks does not distort or blank the 3D view; HiDPI looks sharp.
+- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 13 otherwise).
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -163,3 +175,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: task 1 (UI scaffold) done, needs GUI check: `rigidforge.ui` (MainWindow, five docks, View menu, log dock, `workspace.json` load on open and save on close, `rforge-gui`). `gui` extra (PySide6-Essentials, vtk, pyvista, pyvistaqt) and `pytest-qt`; nested ruff configs for ui/, viewport/ and tests/ui; the layering test also rejects headless imports of ui/viewport. Headless tests: 16 new (workspace round-trip, corrupt and newer files, unknown keys; dock areas, layout round-trip through `workspace.json`, reset, bad blobs). Smoke-launched on Wayland. All checks pass (339 passed, 1 skipped). Next: task 2 (background worker).
 - 2026-11-17: user GUI check of task 1: works, looks plain, Wayland textinput warnings. Added `rigidforge.ui.style` (Fusion, palette-role stylesheet re-applied on light/dark change, 300/160 px default dock sizes, tabs on top, guidance text in empty panels, dark gradient viewport placeholder) and a logging rule silencing `qt.qpa.wayland.textinput` warnings. Checked by window grabs on Wayland in light and dark. All checks pass (340 passed, 1 skipped).
 - 2026-11-17: user: the restyled look is a good enough base; continue. Task 2 (background worker) done, needs GUI check: `rigidforge.importers.tessellation` (per-face mesh with `face_id`, BREP bytes), `rigidforge.jobs` (picklable `load_step`/`tessellate_brep` and the progress channel), `rigidforge.ui.worker.WorkerService` (spawn pool; main-thread signals; cancel by killing the process and resubmitting the others; crash retry limit), File > Import STEP with status-bar progress and Cancel. Tests: tessellation (volume, winding, face mapping, BREP round trip), jobs in-process, the service under pytest-qt (main-thread delivery, progress, failure, cancel running and queued, crash, shutdown), window import and cancel. Wayland smoke run: 8 leg files in 0.7 s, max UI gap 25 ms. All checks pass (359 passed, 1 skipped). Next: task 3 (viewport).
+- 2026-11-17: task 3 (viewport) done, needs GUI check: `rigidforge.viewport` (scene: PolyData with `face_id` and point normals; widget: `QtInteractor` with gradient, axes, hint text, one actor per leaf with shared per-product meshes and `user_matrix`, linear-to-sRGB STEP colours, `scene_bounds`, isometric `reset_camera`, camera state in `workspace.json`). Imports now appear in the viewport; View > Reset Camera (Home). Tests: 19 new (scene and widget headless; window import and camera round trip). Wayland grab of the XL330 looks right. All checks pass (378 passed, 1 skipped). Next: task 4 (project tree + selection model).

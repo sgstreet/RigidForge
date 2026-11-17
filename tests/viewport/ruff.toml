@@ -1,0 +1,7 @@
+# GUI tests (like ui/ and viewport/) may import PySide6, pyvista and VTK (CLAUDE.md, layering).
+# This replaces the root banned-api table, keeping only the PyQt bans.
+extend = "../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"PyQt5".msg = "PySide6 only: never use PyQt (use Signal/Slot, not pyqtSignal)."
+"PyQt6".msg = "PySide6 only: never use PyQt (use Signal/Slot, not pyqtSignal)."

@@ -2,17 +2,11 @@
 
 Colours come from palette roles, so the same stylesheet works in light and dark mode
 (Fusion follows the desktop colour scheme through the xdg-desktop-portal theme on GNOME).
-The viewport background colours are shared with the 3D view (task 3), so the placeholder
-and the real viewport look the same.
+The viewport's own colours live in ``rigidforge.viewport.theme``.
 """
 
 from PySide6.QtCore import QLoggingCategory
 from PySide6.QtWidgets import QApplication
-
-VIEWPORT_TOP = "#5b6b7f"
-"""Viewport background gradient, top colour."""
-VIEWPORT_BOTTOM = "#1f252d"
-"""Viewport background gradient, bottom colour."""
 
 LOGGING_RULES = (
     # Qt's Wayland text-input-v3 code warns on every focus change when no text field has
@@ -20,47 +14,39 @@ LOGGING_RULES = (
     "qt.qpa.wayland.textinput.warning=false"
 )
 
-STYLESHEET = f"""
-QMainWindow::separator {{
+STYLESHEET = """
+QMainWindow::separator {
     background: palette(window);
     width: 4px;
     height: 4px;
-}}
-QMainWindow::separator:hover {{
+}
+QMainWindow::separator:hover {
     background: palette(highlight);
-}}
-QDockWidget {{
+}
+QDockWidget {
     font-weight: 600;
-}}
-QDockWidget::title {{
+}
+QDockWidget::title {
     background: palette(window);
     padding: 5px 8px;
     text-align: left;
-}}
-QDockWidget > QWidget {{
+}
+QDockWidget > QWidget {
     background: palette(base);
     border: 1px solid palette(mid);
     font-weight: normal;
-}}
-QLabel#empty_state {{
+}
+QLabel#empty_state {
     color: palette(placeholder-text);
     padding: 16px;
-}}
-QFrame#viewport_placeholder {{
-    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                stop: 0 {VIEWPORT_TOP}, stop: 1 {VIEWPORT_BOTTOM});
-}}
-QFrame#viewport_placeholder QLabel {{
-    color: rgba(255, 255, 255, 150);
-    background: transparent;
-}}
-QPlainTextEdit#log_view {{
+}
+QPlainTextEdit#log_view {
     border: none;
     font-family: monospace;
-}}
-QStatusBar {{
+}
+QStatusBar {
     border-top: 1px solid palette(mid);
-}}
+}
 """
 
 

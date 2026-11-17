@@ -1,8 +1,7 @@
-"""Main window: central viewport area, dock layout, and ``workspace.json`` load/save (M2 task 1).
+"""Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
-The docks hold placeholders until their tasks fill them in: the project tree (task 4),
-properties (task 8), physics and validation (task 9), and the log. The central widget
-becomes the viewport in task 3.
+The docks hold empty-state text until their tasks fill them in: the project tree (task 4),
+properties (task 8), physics and validation (task 9). The log dock is live.
 """
 
 import time
@@ -15,14 +14,12 @@ from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
-    QFrame,
     QLabel,
     QMainWindow,
     QPlainTextEdit,
     QProgressBar,
     QTabWidget,
     QToolButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -35,6 +32,7 @@ from rigidforge.ui.workspace import (
     load_workspace,
     save_workspace,
 )
+from rigidforge.viewport.widget import Viewport
 
 LAYOUT_VERSION = 1
 """Passed to ``saveState``/``restoreState``. Bump it when the dock set changes, so an old
@@ -115,7 +113,8 @@ class MainWindow(QMainWindow):
             | QMainWindow.DockOption.GroupedDragging
         )
         self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
-        self.setCentralWidget(self._viewport_placeholder())
+        self.viewport = Viewport()
+        self.setCentralWidget(self.viewport)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("log_view")
@@ -137,17 +136,6 @@ class MainWindow(QMainWindow):
             self.load_workspace()
 
     # -- construction --------------------------------------------------------------------
-
-    @staticmethod
-    def _viewport_placeholder() -> QFrame:
-        """Stands in for the 3D view until task 3, with the same background."""
-        frame = QFrame()
-        frame.setObjectName("viewport_placeholder")
-        layout = QVBoxLayout(frame)
-        label = QLabel("Import a STEP or mesh file to start.")
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(label)
-        return frame
 
     def _add_dock(self, spec: DockSpec) -> None:
         dock = QDockWidget(spec.title, self)
@@ -184,6 +172,12 @@ class MainWindow(QMainWindow):
         file_menu.addAction(quit_action)
 
         view_menu = bar.addMenu("&View")
+        reset_camera = QAction("Reset &Camera", self)
+        reset_camera.setObjectName("action_reset_camera")
+        reset_camera.setShortcut(QKeySequence("Home"))
+        reset_camera.triggered.connect(self.viewport.reset_camera)
+        view_menu.addAction(reset_camera)
+        view_menu.addSeparator()
         for spec in DOCKS:
             view_menu.addAction(self.docks[spec.key].toggleViewAction())
         view_menu.addSeparator()
@@ -264,6 +258,9 @@ class MainWindow(QMainWindow):
             return
         path, started = entry
         self.loaded.append(result)
+        self.viewport.add_step(result)
+        if len(self.loaded) == 1:
+            self.viewport.reset_camera()
         self.log(
             f"Loaded {path.name}: {len(result.products)} parts, {len(result.leaves)} instances, "
             f"{result.triangle_count} triangles in {time.perf_counter() - started:.1f} s"
@@ -296,6 +293,7 @@ class MainWindow(QMainWindow):
             update={
                 "window_geometry": encode_blob(bytes(self.saveGeometry().data())),
                 "window_state": encode_blob(bytes(self.saveState(LAYOUT_VERSION).data())),
+                "camera": self.viewport.camera_state(),
             }
         )
 
@@ -308,6 +306,8 @@ class MainWindow(QMainWindow):
         state = decode_blob(workspace.window_state)
         if state is not None and not self.restoreState(QByteArray(state), LAYOUT_VERSION):
             self.log("Saved panel layout is from another version; using the default layout")
+        if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
+            self.log("Saved camera was not usable; using the default view")
 
     def load_workspace(self) -> None:
         if self.project_dir is None:
@@ -332,4 +332,5 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.save_workspace()
         self.worker.shutdown()
+        self.viewport.close_viewport()
         super().closeEvent(event)

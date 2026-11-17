@@ -2,6 +2,7 @@
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -42,9 +43,7 @@ def test_docks_and_default_areas(qtbot: QtBot) -> None:
         assert window.dockWidgetArea(dock) == spec.area
         assert dock.isVisible() or window.tabifiedDockWidgets(dock)
     assert window.docks["physics"] in window.tabifiedDockWidgets(window.docks["properties"])
-    central = window.centralWidget()
-    assert central is not None
-    assert central.objectName() == "viewport_placeholder"
+    assert window.centralWidget() is window.viewport
 
 
 def test_layout_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path) -> None:
@@ -64,14 +63,16 @@ def test_layout_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path)
 
 
 def test_close_keeps_other_workspace_state(qtbot: QtBot, tmp_path: Path) -> None:
-    save_workspace(tmp_path, Workspace(camera={"zoom": 2.0}))
+    joint = uuid.uuid4()
+    save_workspace(tmp_path, Workspace(joint_sliders={joint: 0.5}))
     data = json.loads((tmp_path / WORKSPACE_FILE).read_text())
     data["future_panel"] = [1]
     (tmp_path / WORKSPACE_FILE).write_text(json.dumps(data))
     window = _window(qtbot, tmp_path)
     window.close()
     saved = json.loads((tmp_path / WORKSPACE_FILE).read_text())
-    assert saved["camera"] == {"zoom": 2.0}
+    assert saved["joint_sliders"] == {str(joint): 0.5}
+    assert set(saved["camera"]) >= {"position", "focal_point", "view_up"}
     assert saved["future_panel"] == [1]
     assert saved["window_state"]
 
@@ -155,3 +156,29 @@ def test_import_can_be_cancelled_and_bad_file_fails(qtbot: QtBot, tmp_path: Path
     qtbot.waitUntil(lambda: "cancelled" in window.log_view.toPlainText(), timeout=10_000)
     assert not window.loaded
     assert not window.cancel_button.isVisible()
+
+
+def test_imported_parts_appear_in_the_viewport(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "xl330-Body.step")
+    qtbot.waitUntil(lambda: bool(window.loaded), timeout=60_000)
+    assert len(window.viewport.parts) == 16
+    bounds = window.viewport.scene_bounds()
+    assert bounds is not None
+    centre = (bounds[0::2] + bounds[1::2]) / 2
+    assert window.viewport.plotter.camera.focal_point == pytest.approx(tuple(centre))
+
+
+def test_camera_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path) -> None:
+    first = _window(qtbot, tmp_path)
+    camera = first.viewport.plotter.camera
+    camera.position = (0.3, -0.2, 0.25)
+    camera.focal_point = (0.01, 0.02, 0.0)
+    camera.up = (0.0, 0.0, 1.0)
+    saved = first.viewport.camera_state()
+    first.close()
+    second = _window(qtbot, tmp_path)
+    restored = second.viewport.camera_state()
+    assert restored.keys() == saved.keys()
+    for key, value in saved.items():
+        assert restored[key] == pytest.approx(value)
