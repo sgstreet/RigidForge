@@ -59,6 +59,7 @@ def test_load_step_matches_the_importer_and_pickles() -> None:
     for product in loaded.products.values():
         assert product.mesh.triangle_count > 0
         assert product.mesh.untriangulated_faces == ()
+        assert len(product.faces) == product.mesh.face_count
         assert b"Triangulations 0\n" in product.brep  # BREP sent without meshes
     assert loaded.triangle_count == sum(p.mesh.triangle_count for p in loaded.products.values())
     clone = pickle.loads(pickle.dumps(loaded))

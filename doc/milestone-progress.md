@@ -51,7 +51,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 2 | Background worker | DONE (needs GUI check) (commit "M2 task 2: background worker") |
 | 3 | Viewport | DONE (needs GUI check) (commit "M2 task 3: viewport") |
 | 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
-| 5 | Face picking | TODO |
+| 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
 | 6 | Command layer + QUndoStack | TODO |
 | 7 | Joint creation by snapping | TODO |
 | 8 | Property panel | TODO |
@@ -147,6 +147,15 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Click a pin in the 3D view: its connector expands in the tree to show the selected row.
 - [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for task 13 (polish).
 
+### M2 task 5: face picking
+
+- [ ] Import `coxa-frame.step`, click its top face: the face turns cyan, a yellow arrow points up from where you clicked, and the status bar reads "coxa-frame, face N: plane, normal (0.000, 0.000, 1.000), area ... mm²".
+- [ ] Rotate so you can see inside one of the bores and click its wall: the wall turns cyan, a yellow axis line runs through the bore (visible even where the solid hides it), and the status bar gives "cylinder r ... mm, axis ... through ... mm" with a plausible radius.
+- [ ] Try a countersink or a fillet if the parts have them (cone, torus) and a curved organic face (B-spline: "BSplineSurface surface, area ...").
+- [ ] Ctrl+click another part: the face overlay and axis disappear and both parts are selected. Clicking empty space clears everything.
+- [ ] Select a different part in the tree: the face overlay disappears.
+- [ ] Rotating the view keeps the overlay glued to the face, with no flicker or z-fighting; the axis line stays on top.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -196,3 +205,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: task 4 (project tree + selection model) done, needs GUI check: `core.kinematics` (FK, robust to unfinished models), `ui.document.ProjectDocument` (model, geometry by sha256, imports as unassigned parts with asset copy or pending copy), `ui.selection.SelectionModel`, `ui.project_tree.ProjectTree` (links with parts, joints, unassigned; two-way selection; expansion kept), viewport keyed by part UUID with `sync`, orange highlight and click/Ctrl-click picking. `LoadedStep` carries `sha256`; `candidate_parts` takes a protocol. Tests: 16 new. Wayland grab shows tree and view selected together. All checks pass (394 passed, 1 skipped). Next: task 5 (face picking) or 6 (commands); both are unblocked.
 - 2026-11-17: user asked when a multi-part STEP file becomes one entity; agreed plan recorded (tree grouping now, "Make link from selection" in task 6). Task 4 follow-up: unassigned parts grouped by file and STEP sub-assembly, instance names as row labels, selecting a file or sub-assembly node selects all its parts, selections from the view reveal collapsed rows, user expansion kept. Tests: 4 new. Wayland grab: one click on the XL330 file node selects all 16 parts. All checks pass (398 passed, 1 skipped).
 - 2026-11-17: user: leave the selection highlight colour for task 13; noted on task 13 together with the black-part contrast item.
+- 2026-11-17: task 5 (face picking) done, needs GUI check: `importers.faces` (per-face kind, area, centroid, normal/axis/radius/half-angle/minor radius/centre, computed in the worker, `transformed` to world), `Viewport.pick` and `clicked(Pick, ctrl)`, cyan face overlay with polygon offset, yellow axis or normal drawn in a top renderer layer sized to the scene, `MainWindow.picked_face` and a status bar description; a plane's origin is the clicked point. Wayland grabs: top face of the coxa frame with its normal, and a 2 mm side bore with its axis visible through the solid. Note for task 7: a short bore seen end-on is hard to click; snapping should also accept its edge circle. Tests: 10 new. All checks pass (406 passed, 1 skipped). Next: task 6 (command layer + undo, with Make link from selection).

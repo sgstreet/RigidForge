@@ -43,7 +43,8 @@ class FaceMesh:
         return int(self.triangles.shape[0])
 
 
-def _face_map(shape: Any) -> Any:
+def face_map(shape: Any) -> Any:
+    """The shape's faces in ``face_id`` order (1-based ``FindKey``, as OCCT maps are)."""
     from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher
     from OCP.TopAbs import TopAbs_ShapeEnum
     from OCP.TopExp import TopExp
@@ -57,7 +58,7 @@ def face_at(shape: Any, face_id: int) -> Any:
     """The ``TopoDS_Face`` with this ``face_id``. Raises ``IndexError`` if out of range."""
     from OCP.TopoDS import TopoDS
 
-    faces = _face_map(shape)
+    faces = face_map(shape)
     if not 0 <= face_id < faces.Extent():
         raise IndexError(f"face_id {face_id} out of range (shape has {faces.Extent()} faces)")
     return TopoDS.Face(faces.FindKey(face_id + 1))
@@ -82,7 +83,7 @@ def tessellate(
     if not (linear_deflection > 0.0 and angular_deflection > 0.0):
         raise ValueError("deflections must be positive")
     BRepMesh_IncrementalMesh(shape, linear_deflection, False, angular_deflection, True)
-    faces = _face_map(shape)
+    faces = face_map(shape)
     points: list[NDArray[np.float64]] = []
     triangles: list[NDArray[np.int32]] = []
     face_ids: list[NDArray[np.int32]] = []

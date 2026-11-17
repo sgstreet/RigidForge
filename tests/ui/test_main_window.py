@@ -185,18 +185,67 @@ def test_camera_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path)
 
 
 def test_tree_and_viewport_share_the_selection(qtbot: QtBot) -> None:
+    from rigidforge.viewport.widget import Pick
+
     window = _window(qtbot)
     window.import_step(HEXAPOD / "xl330-Body.step")
     qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
     parts = window.document.model.parts
     assert len(window.tree.selected_ids()) == 0
-    window._on_part_clicked(parts[2].id, False)  # as a viewport click would
+    window._on_viewport_clicked(Pick(parts[2].id, 0, (0, 0, 0)), False)  # a viewport click
     assert window.selection.ids == {parts[2].id}
     assert window.tree.selected_ids() == {parts[2].id}
     assert window.viewport.highlighted == {parts[2].id}
-    assert "Selected" in window.statusBar().currentMessage()
-    window._on_part_clicked(parts[5].id, True)  # Ctrl-click adds
+    assert window.picked_face is not None and window.viewport.shown_face == (parts[2].id, 0)
+    assert ", face 0: " in window.statusBar().currentMessage()
+    window._on_viewport_clicked(Pick(parts[5].id, 0, (0, 0, 0)), True)  # Ctrl-click adds
     assert window.tree.selected_ids() == {parts[2].id, parts[5].id}
-    window._on_part_clicked(None, False)  # click on empty space clears
+    assert window.picked_face is None and window.viewport.shown_face is None
+    window._on_viewport_clicked(None, False)  # click on empty space clears
     assert window.selection.ids == frozenset()
     assert window.viewport.highlighted == frozenset()
+
+
+def test_picked_face_is_described_in_world_coordinates(qtbot: QtBot) -> None:
+    from rigidforge.importers.faces import SurfaceKind
+    from rigidforge.viewport.widget import Pick
+
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "xl330-Body.step")
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    doc = window.document
+    for part in doc.model.parts:
+        loaded = doc.geometry[part.source.sha256]
+        leaf = loaded.leaf_at(part.source.assembly_path)
+        assert leaf is not None
+        faces = loaded.product_of(leaf).faces
+        cylinders = [f for f in faces if f.kind == SurfaceKind.CYLINDER]
+        if cylinders:
+            break
+    face = cylinders[0]
+    window._on_viewport_clicked(Pick(part.id, face.index, (0, 0, 0)), False)
+    assert window.picked_face is not None
+    _, _, world = window.picked_face
+    expected = face.transformed(leaf.transform)
+    assert world.origin == pytest.approx(expected.origin)
+    assert world.direction == pytest.approx(expected.direction)
+    assert "cylinder r" in window.statusBar().currentMessage()
+    window.selection.clear()  # deselecting in the tree drops the picked face
+    assert window.picked_face is None and window.viewport.shown_face is None
+
+
+def test_plane_pick_uses_the_clicked_point(qtbot: QtBot) -> None:
+    from rigidforge.importers.faces import SurfaceKind
+    from rigidforge.viewport.widget import Pick
+
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "coxa-frame.step")
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    part = window.document.model.parts[0]
+    loaded = window.document.geometry[part.source.sha256]
+    plane = next(
+        f for f in loaded.product_of(loaded.leaves[0]).faces if f.kind == SurfaceKind.PLANE
+    )
+    window._on_viewport_clicked(Pick(part.id, plane.index, (0.001, 0.002, 0.003)), False)
+    assert window.picked_face is not None
+    assert window.picked_face[2].origin == (0.001, 0.002, 0.003)

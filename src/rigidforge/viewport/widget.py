@@ -5,9 +5,11 @@ with the part's world transform as ``user_matrix``. Parts with the same geometry
 ``pv.PolyData`` (keyed by ``PartDisplay.mesh_key``), so instancing costs no extra memory.
 
 Selection: ``highlight(ids)`` recolours the selected parts. A left click without dragging
-picks the part under the cursor (``vtkCellPicker``) and emits ``part_clicked(part_id or None,
-additive)``, where ``additive`` is true with Ctrl held. The main window maps that onto the
-shared ``SelectionModel``. Face picking (task 5) builds on the same picker.
+picks under the cursor (``vtkCellPicker``) and emits ``clicked(Pick or None, additive)``,
+where ``additive`` is true with Ctrl held. A ``Pick`` names the part, the B-Rep face (from
+the picked triangle's ``face_id`` cell data) and the world point. The main window maps that
+onto the shared ``SelectionModel`` and calls ``show_face`` to overlay the picked face, with
+its axis or normal drawn from the face description (task 5).
 
 Everything here runs on the main thread. Meshes arrive from worker processes as numpy
 arrays (``rigidforge.jobs.LoadedStep``).
@@ -27,11 +29,19 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from pyvistaqt import QtInteractor
 from vtkmodules.vtkCommonCore import vtkLogger
-from vtkmodules.vtkRenderingCore import vtkCellPicker
+from vtkmodules.vtkRenderingCore import (
+    vtkActor,
+    vtkCellPicker,
+    vtkPolyDataMapper,
+    vtkRenderer,
+)
 
-from rigidforge.viewport.scene import PartDisplay, face_mesh_polydata, linear_to_srgb
+from rigidforge.importers.faces import AXIAL, FaceInfo, SurfaceKind
+from rigidforge.viewport.scene import FACE_ID, PartDisplay, face_mesh_polydata, linear_to_srgb
 from rigidforge.viewport.theme import (
+    AXIS_COLOUR,
     DEFAULT_PART_COLOUR,
+    FACE_COLOUR,
     HINT_TEXT_COLOUR,
     SELECTED_COLOUR,
     VIEWPORT_BOTTOM,
@@ -44,6 +54,16 @@ _CAMERA_KEYS = ("position", "focal_point", "view_up")
 CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
 PICK_TOLERANCE = 0.0005
+_FACE_NAME = "picked_face"
+
+
+@dataclass(frozen=True)
+class Pick:
+    """What a click hit: a part, one of its B-Rep faces, and the world point."""
+
+    part_id: UUID
+    face_id: int
+    point: tuple[float, float, float]
 
 
 @contextmanager
@@ -90,8 +110,8 @@ def _address(actor: Any) -> str:
 class Viewport(QWidget):
     """Hosts the VTK render window. Call ``close_viewport`` before the widget is destroyed."""
 
-    part_clicked = Signal(object, bool)
-    """(part UUID, or ``None`` for empty space; True if Ctrl was held)."""
+    clicked = Signal(object, bool)
+    """(``Pick``, or ``None`` for empty space; True if Ctrl was held)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -110,6 +130,17 @@ class Viewport(QWidget):
         self._picker = vtkCellPicker()
         self._picker.SetTolerance(PICK_TOLERANCE)
         self._press: tuple[int, int] | None = None
+        self.shown_face: tuple[UUID, int] | None = None
+        # Axis lines and normal arrows draw in a second layer on top of the parts, so the
+        # axis of a small bore stays visible through the solid around it.
+        self._overlay = vtkRenderer()
+        self._overlay.SetLayer(1)
+        self._overlay.InteractiveOff()
+        self._overlay.SetActiveCamera(self.plotter.renderer.GetActiveCamera())
+        render_window = self.plotter.render_window
+        render_window.SetNumberOfLayers(max(2, render_window.GetNumberOfLayers()))
+        render_window.AddRenderer(self._overlay)
+        self._aid: vtkActor | None = None
         self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
         self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_left_release)
         self._show_hint(True)
@@ -136,6 +167,8 @@ class Viewport(QWidget):
         for key in [k for k in self._meshes if k not in used]:
             del self._meshes[key]
         self._highlighted &= frozenset(self.parts)
+        if self.shown_face is not None and self.shown_face[0] not in wanted:
+            self.clear_face(render=False)
         self._apply_colours()
         self._show_hint(not self.parts)
         self.plotter.render()
@@ -221,12 +254,80 @@ class Viewport(QWidget):
             selected = part_id in self._highlighted
             view.actor.prop.color = SELECTED_COLOUR if selected else view.colour
 
-    def pick_part(self, x: int, y: int) -> UUID | None:
-        """The part under display position (x, y), VTK convention (origin bottom left)."""
+    def pick(self, x: int, y: int) -> Pick | None:
+        """What is under display position (x, y), VTK convention (origin bottom left)."""
         if not self._picker.Pick(x, y, 0, self.plotter.renderer):
             return None
         view = self.part_at_actor(self._picker.GetActor())
-        return view.part_id if view is not None else None
+        cell = self._picker.GetCellId()
+        if view is None or cell < 0:
+            return None
+        face_ids = view.actor.mapper.dataset.cell_data[FACE_ID]
+        point = tuple(float(v) for v in self._picker.GetPickPosition())
+        return Pick(view.part_id, int(face_ids[cell]), (point[0], point[1], point[2]))
+
+    def pick_part(self, x: int, y: int) -> UUID | None:
+        hit = self.pick(x, y)
+        return hit.part_id if hit is not None else None
+
+    # -- picked face ---------------------------------------------------------------------
+
+    def show_face(self, part_id: UUID, face_id: int, info: FaceInfo | None = None) -> bool:
+        """Overlay one face of a part; ``info`` (in world coordinates) adds its axis or normal.
+
+        Returns False (and shows nothing) if the part or face is unknown.
+        """
+        self.clear_face(render=False)
+        view = self.parts.get(part_id)
+        if view is None:
+            return False
+        mesh = view.actor.mapper.dataset
+        cells = np.flatnonzero(np.asarray(mesh.cell_data[FACE_ID]) == face_id)
+        if cells.size == 0:
+            return False
+        overlay = self.plotter.add_mesh(
+            mesh.extract_cells(cells),
+            color=FACE_COLOUR,
+            name=_FACE_NAME,
+            pickable=False,
+            reset_camera=False,
+            render=False,
+        )
+        overlay.user_matrix = view.actor.user_matrix
+        overlay.mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        overlay.mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2.0, -2.0)
+        bounds = self.scene_bounds()
+        scene = float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.0
+        aid = _face_aid(info, scene) if info is not None else None
+        if aid is not None:
+            mapper = vtkPolyDataMapper()
+            mapper.SetInputData(aid)
+            mapper.ScalarVisibilityOff()  # pv.Line carries a "Distance" array
+            self._aid = vtkActor()
+            self._aid.SetMapper(mapper)
+            self._aid.PickableOff()
+            prop = self._aid.GetProperty()
+            prop.SetColor(*AXIS_COLOUR)
+            prop.SetLineWidth(3.0)
+            prop.LightingOff()
+            self._overlay.AddActor(self._aid)
+        self.shown_face = (part_id, face_id)
+        self.plotter.render()
+        return True
+
+    @property
+    def face_aid(self) -> vtkActor | None:
+        """The axis line or normal arrow of the shown face, if any (in the overlay layer)."""
+        return self._aid
+
+    def clear_face(self, render: bool = True) -> None:
+        self.plotter.remove_actor(_FACE_NAME, render=False)
+        if self._aid is not None:
+            self._overlay.RemoveActor(self._aid)
+            self._aid = None
+        self.shown_face = None
+        if render:
+            self.plotter.render()
 
     def _event_position(self) -> tuple[int, int]:
         x, y = self.plotter.iren.interactor.GetEventPosition()
@@ -243,7 +344,7 @@ class Viewport(QWidget):
         if abs(x - start[0]) > CLICK_SLOP_PX or abs(y - start[1]) > CLICK_SLOP_PX:
             return  # a drag: the camera moved
         additive = bool(self.plotter.iren.interactor.GetControlKey())
-        self.part_clicked.emit(self.pick_part(x, y), additive)
+        self.clicked.emit(self.pick(x, y), additive)
 
     # -- camera --------------------------------------------------------------------------
 
@@ -305,3 +406,19 @@ class Viewport(QWidget):
     def close_viewport(self) -> None:
         """Release the VTK render window (call from the main window's close event)."""
         self.plotter.close()
+
+
+def _face_aid(info: FaceInfo, scene: float = 0.0) -> pv.PolyData | None:
+    """An axis line through an axial face, or a normal arrow on a plane (world coords).
+
+    Sized from the face, but at least a fraction of the scene, so a 2 mm bore in a 10 cm part
+    still gets a line long enough to see.
+    """
+    size = max(math.sqrt(info.area), (info.radius or 0.0) * 2.0, 0.15 * scene, 1e-4)
+    if info.kind in AXIAL and info.origin is not None and info.direction is not None:
+        origin, axis = np.asarray(info.origin), np.asarray(info.direction)
+        half = max(size, (info.radius or 0.0) * 3.0)
+        return pv.Line(origin - half * axis, origin + half * axis)
+    if info.kind == SurfaceKind.PLANE and info.origin is not None and info.direction is not None:
+        return pv.Arrow(start=info.origin, direction=info.direction, scale=0.5 * size)
+    return None

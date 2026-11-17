@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, Signal
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import Joint, Link, Part, RobotModel
 from rigidforge.core.project import add_asset, asset_name
+from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
 from rigidforge.jobs import LoadedStep
 from rigidforge.viewport.scene import PartDisplay
@@ -102,6 +103,21 @@ class ProjectDocument(QObject):
                 )
             )
         return displays
+
+    def face_info(self, part_id: UUID, face_id: int) -> FaceInfo | None:
+        """Description of one face of a part, in world coordinates (joints at zero)."""
+        part = self.part(part_id)
+        if part is None:
+            return None
+        loaded = self.geometry.get(part.source.sha256)
+        leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+        if loaded is None or leaf is None:
+            return None
+        faces = loaded.product_of(leaf).faces
+        if not 0 <= face_id < len(faces):
+            return None
+        world = part_world_transform(part, link_world_transforms(self.model))
+        return faces[face_id].transformed(world)
 
     # -- edits ---------------------------------------------------------------------------
 

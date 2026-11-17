@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from rigidforge.core.project import sha256_file
+from rigidforge.importers.faces import FaceInfo, describe_faces
 from rigidforge.importers.step import StepLeaf, read_step
 from rigidforge.importers.tessellation import (
     DEFAULT_ANGULAR_DEFLECTION,
@@ -75,6 +76,8 @@ class LoadedProduct:
     colour: tuple[float, float, float] | None
     brep: bytes
     mesh: FaceMesh
+    faces: tuple[FaceInfo, ...] = ()
+    """One description per B-Rep face, indexed by ``face_id`` (for picking and snapping)."""
 
 
 @dataclass(frozen=True)
@@ -119,7 +122,8 @@ def load_step(
     for i, (key, product) in enumerate(imported.products.items()):
         brep = shape_to_brep(product.shape)  # before meshing, so no triangles are written
         mesh = tessellate(product.shape, linear_deflection, angular_deflection)
-        products[key] = LoadedProduct(key, product.name, product.colour, brep, mesh)
+        faces = describe_faces(product.shape)
+        products[key] = LoadedProduct(key, product.name, product.colour, brep, mesh, faces)
         report_progress("tessellate", (i + 1) / count)
     return LoadedStep(
         path=imported.path,

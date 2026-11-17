@@ -144,7 +144,7 @@ def test_pick_part_at_its_projected_centre(
     assert picked in viewport.parts
     assert viewport.pick_part(1, 1) is None  # the background corner
     received: list[tuple[object, bool]] = []
-    viewport.part_clicked.connect(lambda pid, add: received.append((pid, add)))
+    viewport.clicked.connect(lambda hit, add: received.append((hit and hit.part_id, add)))
     interactor = viewport.plotter.iren.interactor
     interactor.SetEventInformation(x, y, 0, 0)
     viewport._on_left_press()
@@ -223,3 +223,63 @@ def test_vtk_quiet_block_restores_verbosity(viewport: Viewport) -> None:
     with pytest.raises(RuntimeError), vtk_errors_only():
         raise RuntimeError
     assert vtkLogger.GetCurrentVerbosityCutoff() == before
+
+
+def _box_display() -> PartDisplay:
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from rigidforge.importers.tessellation import tessellate
+
+    mesh = tessellate(BRepPrimAPI_MakeBox(0.04, 0.03, 0.02).Shape())
+    return PartDisplay(uuid.uuid4(), "box", "box", mesh, None, np.eye(4))
+
+
+def _shown(viewport: Viewport, qtbot: QtBot) -> None:
+    viewport.resize(800, 600)
+    viewport.show()
+    qtbot.waitExposed(viewport)
+
+
+def test_pick_reports_the_face_under_the_cursor(qtbot: QtBot, viewport: Viewport) -> None:
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from rigidforge.importers.faces import describe_faces
+
+    _shown(viewport, qtbot)
+    box = _box_display()
+    viewport.sync([box])
+    viewport.plotter.view_xy()  # looking down -z: the top face (z = 0.02) faces the camera
+    viewport.plotter.reset_camera()
+    x, y = (int(v / 2) for v in viewport.plotter.window_size)
+    hit = viewport.pick(x, y)
+    assert hit is not None and hit.part_id == box.part_id
+    faces = describe_faces(BRepPrimAPI_MakeBox(0.04, 0.03, 0.02).Shape())
+    top = faces[hit.face_id]
+    assert top.direction == pytest.approx((0, 0, 1))
+    assert hit.point[2] == pytest.approx(0.02, abs=1e-6)
+
+
+def test_show_face_overlays_one_face_with_its_aid(viewport: Viewport) -> None:
+    from rigidforge.importers.faces import FaceInfo, SurfaceKind
+
+    box = _box_display()
+    viewport.sync([box])
+    face = int(box.mesh.face_id[0])
+    info = FaceInfo(
+        face, SurfaceKind.PLANE, 1e-4, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+    )
+    assert viewport.show_face(box.part_id, face, info)
+    actors = viewport.plotter.renderer.actors
+    overlay = actors["picked_face"]
+    assert overlay.mapper.dataset.n_cells == int(np.sum(box.mesh.face_id == face))
+    assert not overlay.GetPickable() and viewport.face_aid is not None
+    assert viewport.face_aid.GetMapper().GetInput().n_points > 0
+    assert not viewport.face_aid.GetMapper().GetScalarVisibility()
+    assert viewport.shown_face == (box.part_id, face)
+    assert not viewport.show_face(box.part_id, 999)
+    assert "picked_face" not in viewport.plotter.renderer.actors
+    viewport.show_face(box.part_id, face)  # no info: overlay only
+    assert viewport.face_aid is None
+    viewport.sync([])  # removing the part removes its face overlay
+    assert viewport.shown_face is None and "picked_face" not in viewport.plotter.renderer.actors
+    assert viewport.face_aid is None

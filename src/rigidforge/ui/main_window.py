@@ -5,7 +5,7 @@ properties (task 8), physics and validation (task 9). The log dock is live.
 """
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -24,10 +24,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.importers.faces import FaceInfo, SurfaceKind
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.ui.document import ProjectDocument
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.text import describe_face
 from rigidforge.ui.worker import WorkerService
 from rigidforge.ui.workspace import (
     Workspace,
@@ -36,7 +38,7 @@ from rigidforge.ui.workspace import (
     load_workspace,
     save_workspace,
 )
-from rigidforge.viewport.widget import Viewport
+from rigidforge.viewport.widget import Pick, Viewport
 
 LAYOUT_VERSION = 1
 """Passed to ``saveState``/``restoreState``. Bump it when the dock set changes, so an old
@@ -101,6 +103,8 @@ class MainWindow(QMainWindow):
         self.workspace = Workspace()
         self.docks: dict[str, QDockWidget] = {}
         self.document = ProjectDocument(project_dir, self)
+        self.picked_face: tuple[UUID, int, FaceInfo] | None = None
+        """The last picked face (part, face id, world description), for joint snapping."""
         self.selection = SelectionModel(self)
         self._imports: dict[int, tuple[Path, float]] = {}
 
@@ -122,7 +126,7 @@ class MainWindow(QMainWindow):
         self.tree = ProjectTree(self.document, self.selection)
         self.document.changed.connect(self._on_document_changed)
         self.selection.changed.connect(self._on_selection_changed)
-        self.viewport.part_clicked.connect(self._on_part_clicked)
+        self.viewport.clicked.connect(self._on_viewport_clicked)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("log_view")
@@ -301,6 +305,10 @@ class MainWindow(QMainWindow):
             elif self.document.link(item_id) is not None:
                 parts.update(p.id for p in self.document.parts_of_link(item_id))
         self.viewport.highlight(parts)
+        if self.picked_face is not None and self.picked_face[0] not in parts:
+            self._set_picked_face(None)
+        if self.picked_face is not None:
+            return  # the status bar describes the picked face
         if len(ids) == 1:
             (only,) = ids
             self.statusBar().showMessage(f"Selected {self.document.display_name(only)}")
@@ -309,14 +317,34 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().clearMessage()
 
-    def _on_part_clicked(self, part_id: UUID | None, additive: bool) -> None:
-        if part_id is None:
+    def _on_viewport_clicked(self, pick: Pick | None, additive: bool) -> None:
+        """Click selects a part and picks its face; Ctrl+click toggles; empty space clears."""
+        if pick is None:
             if not additive:
+                self._set_picked_face(None)
                 self.selection.clear()
         elif additive:
-            self.selection.toggle(part_id)
+            self._set_picked_face(None)
+            self.selection.toggle(pick.part_id)
         else:
-            self.selection.set({part_id})
+            info = self.document.face_info(pick.part_id, pick.face_id)
+            if info is not None and info.kind == SurfaceKind.PLANE:
+                # A plane's centroid can lie off the face (a frame, a ring): use the click.
+                info = replace(info, origin=pick.point)
+            self._set_picked_face((pick.part_id, pick.face_id, info) if info else None)
+            self.selection.set({pick.part_id})
+            if info is None:
+                self.viewport.show_face(pick.part_id, pick.face_id)
+
+    def _set_picked_face(self, picked: tuple[UUID, int, FaceInfo] | None) -> None:
+        self.picked_face = picked
+        if picked is None:
+            self.viewport.clear_face()
+            return
+        part_id, face_id, info = picked
+        self.viewport.show_face(part_id, face_id, info)
+        name = self.document.display_name(part_id)
+        self.statusBar().showMessage(f"{name}, face {face_id}: {describe_face(info)}")
 
     # -- layout and workspace ------------------------------------------------------------
 
