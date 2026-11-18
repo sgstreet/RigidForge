@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy as np
+from numpy.typing import NDArray
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoStack
 
@@ -148,6 +149,31 @@ class ProjectDocument(QObject):
             return []
         world = part_world_transform(part, link_world_transforms(self.model))
         return [face.transformed(world) for face in loaded.product_of(leaf).faces]
+
+    def import_motion(self, link_id: UUID) -> NDArray[np.float64] | None:
+        """The world motion that puts a link's parts back where they were imported.
+
+        A part's imported position is its leaf placement in its source file (kept with the
+        loaded geometry). Returns the identity if the link has not moved, and ``None`` if its
+        parts cannot all go back by one rigid motion (for example parts from two files that
+        were mated separately) or their geometry is not loaded.
+        """
+        world = link_world_transforms(self.model)
+        motion: NDArray[np.float64] | None = None
+        for part in self.parts_of_link(link_id):
+            loaded = self.geometry.get(part.source.sha256)
+            leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+            if leaf is None:
+                return None
+            current = part_world_transform(part, world)
+            if part.mirror is not None:
+                return None
+            this = leaf.transform @ np.linalg.inv(current)
+            if motion is None:
+                motion = this
+            elif not np.allclose(this, motion, atol=1e-9):
+                return None
+        return motion
 
     def joint_displays(self) -> list[JointDisplay]:
         """World frame and axis of every joint whose parent is a link (joints at zero)."""

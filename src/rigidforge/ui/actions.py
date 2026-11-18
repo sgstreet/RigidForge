@@ -3,11 +3,16 @@
 Each action turns the current selection into one undoable ``ProjectDocument.execute`` call
 built on ``rigidforge.core.edits``. Actions enable themselves from the selection. An edit the
 model refuses (``EditError``) is reported through ``report`` and changes nothing.
+
+Deleting a joint also returns its child link to where its parts were imported, undoing the
+mate that made the joint (``ProjectDocument.import_motion``).
 """
 
 from collections.abc import Callable
 from uuid import UUID
 
+import numpy as np
+from numpy.typing import NDArray
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QInputDialog, QMenu, QWidget
@@ -120,10 +125,26 @@ class EditActions(QObject):
         parts = self._of_kind(ItemKind.PART)
         if not (joints or links or parts):
             return
+        # Deleting a joint undoes its mate: the child link (and what is jointed below it)
+        # goes back to where its parts were imported. Motions are computed now, on the
+        # current model; removing joints does not move anything, so they stay valid.
+        returns: list[tuple[UUID, NDArray[np.float64]]] = []
+        for joint_id in joints:
+            joint = self.document.joint(joint_id)
+            if joint is None or joint.child in links:
+                continue
+            motion = self.document.import_motion(joint.child)
+            if motion is None:
+                name = self.document.display_name(joint.child)
+                self.report(f"Delete joint: {name} stays where it is (no single import position)")
+            elif not np.allclose(motion, np.eye(4), atol=1e-12):
+                returns.append((joint.child, motion))
 
         def edit(model: RobotModel) -> None:
             for joint in joints:
                 edits.remove_joint(model, joint)
+            for link_id, motion in returns:
+                edits.move_link(model, link_id, motion)
             for link in links:
                 edits.remove_link(model, link)
             edits.remove_parts(model, parts)

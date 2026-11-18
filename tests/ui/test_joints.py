@@ -172,3 +172,27 @@ def test_mate_is_refused_when_it_cannot_work(qtbot: QtBot) -> None:
     window.edit_actions.do_unassign()
     assert window._mate_pick(_top_face_pick(window, "coxa")) is None
     assert "not in a link" in window.log_view.toPlainText()
+
+
+def test_deleting_a_joint_returns_the_child_to_its_import_position(qtbot: QtBot) -> None:
+    window = _window_with_links(qtbot)
+    doc = window.document
+    servo_link, coxa_link = (lk.id for lk in doc.model.links)
+    imported = {d.part_id: d.transform.copy() for d in doc.part_displays()}
+    parent = window._mate_pick(_top_face_pick(window, "xl330"))
+    child = window._mate_pick(_top_face_pick(window, "coxa"))
+    assert parent is not None and child is not None
+    spec = JointSpec(servo_link, coxa_link, JointType.FIXED, "mount", None, angle=0.4)
+    joint_id = window.add_joint_by_mate(parent, child, spec)
+    assert joint_id is not None
+    mated = {d.part_id: d.transform.copy() for d in doc.part_displays()}
+    assert not np.allclose(mated[child.part], imported[child.part])
+    window.selection.set({joint_id})
+    window.edit_actions.do_remove()
+    assert doc.model.joints == []
+    now = {d.part_id: d.transform for d in doc.part_displays()}
+    assert all(np.allclose(now[k], imported[k], atol=1e-12) for k in imported)
+    window.edit_actions.undo.trigger()
+    restored = {d.part_id: d.transform for d in doc.part_displays()}
+    assert len(doc.model.joints) == 1
+    assert all(np.allclose(restored[k], mated[k], atol=1e-12) for k in mated)
