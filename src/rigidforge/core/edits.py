@@ -7,8 +7,7 @@ exactly.
 Geometry is preserved: assigning parts to a link, adding a joint or moving a link's frame
 re-expresses the affected placements and joint origins, so no part moves in the world
 (evaluated with every joint at zero, as the viewport shows them). Parts change where they
-are stored, never where they are. The one exception is ``move_link``, which moves a link
-on purpose (for a mate).
+are stored, never where they are.
 
 Errors are ``EditError`` (unknown ids, a joint that would make a cycle or give a link a
 second parent, names already taken), so the GUI can refuse an edit with a message.
@@ -151,26 +150,6 @@ def _rebase_orphans(model: RobotModel, world_before: dict[UUID, NDArray[np.float
         old = world_before.get(link.id)
         if link.id not in children and old is not None:
             _rebase(model, link.id, old, np.eye(4))
-
-
-def move_link(model: RobotModel, link_id: UUID, motion: NDArray[np.float64]) -> None:
-    """Move a root link, its parts and everything jointed below it by a world ``motion``.
-
-    Unlike the other edits this *does* move geometry: it is how a mate brings a separately
-    imported part to its partner. A link that has a parent joint is moved by editing that
-    joint instead.
-    """
-    _link(model, link_id)
-    if any(j.child == link_id for j in model.joints):
-        raise EditError("only a link without a parent joint can be moved")
-    world = link_world_transforms(model)[link_id]
-    change = np.linalg.inv(world) @ np.asarray(motion, dtype=np.float64) @ world
-    for part in model.parts:
-        if part.link == link_id:
-            part.placement = _pose(change @ matrix_from_pose(part.placement))
-    for joint in model.joints:
-        if joint.parent == link_id:
-            joint.origin = _pose(change @ matrix_from_pose(joint.origin))
 
 
 # --- parts ---------------------------------------------------------------------------------

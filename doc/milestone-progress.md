@@ -12,7 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
-- 2026-11-17: user made a joint but "the part did not snap into position" (horn and servo are separate STEP files at their own origins; the one-pick joint never moves anything). Proposed a two-pick mate (parent face, child face; child link moves so the features meet; rotate/offset/flip with live preview; one undo step). User: the one-pick mode would be confusing, so drop it. Recorded in `doc/milestones.md` task 7; task 7 reopened.
+- 2026-11-18: after trying the two-pick mate (and "delete joint returns the child"), the user asked to undo the joint mate selection and restore the previous behaviour: "we need to develop a better method and model". Reverted 4791f57, 41d912f and ba8ee5a in one commit; the code is back to 11ffa23 (one-pick Ctrl+J, visibility and Unhide kept). Mating is now an open design item (design doc section 8, CLAUDE.md open items, milestones task 7) to be designed with the user before any rebuild.
 - 2026-11-17: the user could not pick a servo horn link hidden by the servo link; asked for a link visibility toggle and whether a link can be dragged elsewhere in the viewport. Done: visibility (tree checkboxes, Hide H, Isolate Shift+H, Show All Alt+H, saved in workspace.json; hidden parts are unpickable). Dragging: not done; a view-only offset would make picks disagree with the model, and moving geometry is a model edit (exact link frames come in task 8). User decided (2026-11-17): no dragging; hiding is enough.
 - 2026-11-17: is it intended that an empty link stays in the tree? Answer: yes (frame-only links, links about to be refilled; auto-deleting would drop joints), but empty links should be visible. User agreed to: a `link_without_mass` validation warning (stronger message for a moving link) and "(empty)" in grey in the tree.
 - 2026-11-17: when is a multi-part STEP file treated as one entity? Answer (user, in chat): yes to the proposal. (1) Task 4 follow-up: group unassigned parts in the tree by source file and STEP assembly hierarchy, and make selecting a file or sub-assembly node select all its parts. (2) Task 6 gains "Make link from selection" and moving parts between links (undoable); a link is the single rigid body. (3) No "import as one link" option. Recorded in `doc/milestones.md` tasks 4 and 6.
@@ -56,7 +56,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
 | 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
-| 7 | Joint creation by snapping | DONE (needs GUI check) (commits "M2 task 7: joint creation by snapping", "M2 task 7: two-pick mate") |
+| 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | TODO |
 | 9 | Live physics/validation panel | TODO |
 | 10 | Joint slider preview | TODO |
@@ -169,16 +169,14 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Menu items are greyed out when they do not apply (for example Make Link with nothing selected).
 - [ ] Edit > Add Link (or move every part out of a link): the link shows as "name (empty)" in grey, with a tooltip saying it has no mass; moving a part in removes the marker.
 
-### M2 task 7: joint creation by mating (reworked)
+### M2 task 7: joint creation by snapping
 
-- [ ] Import `xl330-Body.step` and `xl330-drive-horn.step`; make each a link (click the file node, Ctrl+L); rename them "servo" and "horn" (F2).
-- [ ] Ctrl+J: the status bar asks for a face on the parent. Click the servo's top face right beside the output shaft; it asks for the child. Click the horn's hub underside (the flat ring around its bore), rotating the view or hiding the servo (H) if needed. Esc at any point cancels.
-- [ ] The dialog says parent "cylinder r=0.0025" (the shaft), child a cylinder at the horn's axis, and "face to face". While it is open, the horn appears seated on the shaft in the 3D view; changing Rotate, Offset or Flip updates the preview at once.
-- [ ] OK: the horn stays seated, the joint triad sits on the shaft axis, "Joints (1)" shows `horn_joint (revolute: servo → horn)`. The servo has not moved.
-- [ ] Ctrl+Z puts the horn back where it was imported and removes the joint; Ctrl+Shift+Z redoes both.
-- [ ] Select the joint and press Del: the joint goes and the horn returns to where it was imported; Ctrl+Z brings back both the joint and the mated horn.
-- [ ] Refusals (Log): child on the same link as the parent; a child that already has a joint; a part not in a link.
-- [ ] Bore-to-shaft: pick a cylindrical wall on each side: the rule says "coaxial".
+- [ ] Import `xl330-Body.step` and `coxa-frame.step`, make each a link (click file node, Ctrl+L). Click the large hole at the coxa frame's servo end (or the flat face right next to it): the status bar describes the face; Edit > Add Joint at Picked Face (Ctrl+J) is enabled.
+- [ ] Ctrl+J: the dialog says what it snapped to (a cylinder with a plausible radius; clicking the flat face next to a hole should still snap to the hole), offers the servo link as parent, and the coxa frame as child. Choose revolute, OK.
+- [ ] A triad appears at the hole (x red, y green, z blue along the hole axis) with a white axis line, visible through the part; nothing moves; "Joints (1)" lists it and it is selected (thicker triad).
+- [ ] Try "Reverse the axis direction": the triad's z flips. Try fixed and prismatic (limits in mm).
+- [ ] Ctrl+J again on the same child: refused with a message in the Log. Picking a part that is not in a link: refused.
+- [ ] Ctrl+Z removes the joint and its triad; Ctrl+Shift+Z brings it back.
 - [ ] (visibility, added 2026-11-17) Untick the servo link in the tree (or select it and press H): the servo disappears, its parts turn grey in the tree, and clicks reach the horn behind it. Shift+H isolates the selection; Alt+H (Unhide) unhides the selected items, or everything if none of them is hidden; H then Alt+H restores what was just hidden. Hidden items come back hidden after reopening a project directory.
 
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
@@ -238,6 +236,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user request during task 7 checks: link visibility. Added `ui.view_state.ViewState`, viewport `set_visible` (hidden parts not drawn or picked, camera fits visible), tree checkboxes with greyed parts under hidden links, Hide/Isolate/Show All actions, `Workspace.hidden`. Tests: 4 new, including a click reaching a part behind a hidden one. Wayland grab with the servo link hidden. All checks pass (435 passed, 1 skipped).
 - 2026-11-17: user: no link dragging in the viewport; hiding is enough.
 - 2026-11-17: user: replace Show All with Unhide. Alt+H now unhides the selected items (and a selected part's hidden link), or everything if none is hidden; Hide keeps the selection so H, Alt+H round-trips.
-- 2026-11-17: task 7 reopened for the two-pick mate (user report: the part did not snap into position).
-- 2026-11-17: task 7 reworked as a two-pick mate (commit 4791f57): `core.mating` (face-to-face and coaxial rules, flip/angle/offset, joint frame at the parent feature), `edits.move_link`, plane picks record their normal, snapping by nearest rim (a nearest-axis rule picked a 0.23 mm spline chamfer on the horn), Ctrl+J joint mode (parent then child pick, Esc cancels), `JointDialog` with live preview of the mate. One-pick mode removed. Tests: 7 new or rewritten. Wayland trial: drive horn mated onto the servo shaft. All checks pass (442 passed, 1 skipped). This progress entry was committed separately because a script error left it out of 4791f57. Next: task 8 (property panel).
-- 2026-11-17: user report: deleting a joint left the child link where the mate had put it. Delete now returns the child (and its subtree) to its import position in the same undoable step (`ProjectDocument.import_motion`); a link that cannot go back rigidly stays put with a Log message. Test: 1 new. All checks pass (443 passed, 1 skipped).
+- 2026-11-18: user: revert the joint mate. Reverted the two-pick mate and delete-restores-child commits; behaviour is the one-pick joint of d311b88 again, with visibility and Unhide kept. Mating recorded as an open design item. All checks pass. Task 7 stays DONE (needs GUI check) for the one-pick flow; the loop moves on to task 8, but must not build any mating behaviour until the design is agreed.

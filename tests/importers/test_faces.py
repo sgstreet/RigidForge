@@ -108,21 +108,3 @@ def test_no_snap_on_a_sphere() -> None:
 
     faces = describe_faces(BRepPrimAPI_MakeSphere(0.01).Shape())
     assert snap_target(faces, 0, (0.01, 0.0, 0.0)) is None
-
-
-def test_snap_prefers_the_feature_whose_rim_is_nearest_the_click() -> None:
-    from rigidforge.importers.faces import FaceInfo, snap_target
-
-    plane = FaceInfo(0, SurfaceKind.PLANE, 1e-3, (0, 0, 0), (0, 0, 0), (0, 0, 1))
-    bore = FaceInfo(
-        1, SurfaceKind.CYLINDER, 1e-4, (0, 0, -0.002), (0, 0, -0.002), (0, 0, 1), 0.0025
-    )
-    tooth = FaceInfo(
-        2, SurfaceKind.CONE, 1e-7, (0.0019, 0, -0.001), (0.0019, 0, -0.001), (0, 0, 1), 0.0002
-    )
-    small = FaceInfo(
-        3, SurfaceKind.CYLINDER, 1e-6, (0, 0, -0.004), (0, 0, -0.004), (0, 0, 1), 0.0011
-    )
-    target = snap_target([plane, bore, tooth, small], 0, (0.0028, 0.0, 0.0))
-    assert target is not None and target.face_index == 1  # not the closer-axis tooth or hole
-    assert target.origin == pytest.approx((0.0, 0.0, 0.0))

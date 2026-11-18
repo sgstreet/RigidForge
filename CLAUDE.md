@@ -15,6 +15,7 @@ These are unresolved in the design doc (section 8). Do not treat them as settled
 - **Isaac Sim target version** and its USD layer conventions. Pin the version in `pyproject.toml` or a constants file once confirmed.
 - **Xacro import semantics** (section 5) are proposed, not confirmed: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance.
 - **CAD re-import matching and change-report rules** (section 7) are proposed, not confirmed. Re-import itself is a required feature.
+- **Joint mating** (section 8): how a joint brings a separately imported child onto its parent, and what the model stores about it. A first design was reverted on 2026-11-18; design it with the user before building.
 
 Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
 

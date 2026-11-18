@@ -1,8 +1,7 @@
-"""Dialog for a joint made by mating two picked faces (M2 task 7).
+"""Dialog for a joint snapped to a picked face (M2 task 7).
 
-The parent and child come from the two picks. The dialog adjusts the mate (flip, rotate
-about the axis, offset along it), previewed live in the viewport, and sets the joint type,
-name, axis direction and limits. Angles are entered in degrees and lengths in millimetres; the
+The frame comes from the snap (origin and axis); the dialog chooses the links, the type,
+the name and the limits. Angles are entered in degrees and lengths in millimetres; the
 model stores radians and metres. Defaults satisfy validation and the exporters (revolute
 and prismatic joints need limits, effort and velocity).
 """
@@ -11,7 +10,6 @@ import math
 from dataclasses import dataclass
 from uuid import UUID
 
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -41,14 +39,7 @@ class JointSpec:
     type: JointType
     name: str
     limits: JointLimits | None
-    reverse: bool = False
-    """Reverse the joint's motion axis (does not move the child)."""
     flip: bool = False
-    """Mate the child the other way round."""
-    angle: float = 0.0
-    """Radians: turn the child about the joint axis."""
-    offset: float = 0.0
-    """Metres: move the child along the joint axis (a gap between mated faces)."""
 
 
 def limits_for(
@@ -69,34 +60,32 @@ def limits_for(
 
 
 class JointDialog(QDialog):
-    """Joint settings after both picks. ``preview_changed`` fires when the mate changes."""
-
-    preview_changed = Signal()
-
     def __init__(
         self,
-        parent_link: tuple[UUID, str],
-        child_link: tuple[UUID, str],
-        parent_text: str,
-        child_text: str,
-        rule: str,
+        links: list[tuple[UUID, str]],
+        child: UUID,
+        parents: list[UUID],
+        snap_text: str,
         default_name: str,
         parent: QWidget | None = None,
     ) -> None:
+        """``links`` are (id, name) for every link, ``parents`` the ids allowed as parent."""
         super().__init__(parent)
         self.setWindowTitle("Add Joint")
         self.setObjectName("joint_dialog")
-        self._parent_id, self._child_id = parent_link[0], child_link[0]
         form = QFormLayout(self)
-        form.addRow("Parent:", self._label(f"{parent_link[1]}: {parent_text}"))
-        form.addRow("Child:", self._label(f"{child_link[1]}: {child_text}"))
-        form.addRow("Mate:", self._label(rule))
-        self.flip_box = QCheckBox("Flip the child")
-        self.angle_spin = self._spin(-360.0, 360.0)
-        self.offset_spin = self._spin(-1e4, 1e4)
-        form.addRow("", self.flip_box)
-        form.addRow("Rotate about axis (deg):", self.angle_spin)
-        form.addRow("Offset along axis (mm):", self.offset_spin)
+        snap = QLabel(snap_text)
+        snap.setWordWrap(True)
+        form.addRow("Snapped to:", snap)
+        names = dict(links)
+        self.parent_box = QComboBox()
+        for link_id in parents:
+            self.parent_box.addItem(names[link_id], link_id)
+        self.child_box = QComboBox()
+        self.child_box.addItem(names[child], child)
+        self.child_box.setEnabled(False)
+        form.addRow("Parent link:", self.parent_box)
+        form.addRow("Child link:", self.child_box)
         self.type_box = QComboBox()
         for joint_type in (
             JointType.REVOLUTE,
@@ -108,8 +97,8 @@ class JointDialog(QDialog):
         form.addRow("Type:", self.type_box)
         self.name_edit = QLineEdit(default_name)
         form.addRow("Name:", self.name_edit)
-        self.reverse_box = QCheckBox("Reverse the joint axis")
-        form.addRow("", self.reverse_box)
+        self.flip_box = QCheckBox("Reverse the axis direction")
+        form.addRow("", self.flip_box)
         self.lower_spin = self._spin(-1e6, 1e6)
         self.upper_spin = self._spin(-1e6, 1e6)
         self.effort = self._spin(0.0, 1e9, DEFAULT_EFFORT)
@@ -127,17 +116,9 @@ class JointDialog(QDialog):
         form.addRow(buttons)
         self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.type_box.currentIndexChanged.connect(self._type_changed)
+        self.parent_box.currentIndexChanged.connect(self._validate)
         self.name_edit.textChanged.connect(self._validate)
-        self.flip_box.toggled.connect(self.preview_changed)
-        self.angle_spin.valueChanged.connect(self.preview_changed)
-        self.offset_spin.valueChanged.connect(self.preview_changed)
         self._type_changed()
-
-    @staticmethod
-    def _label(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setWordWrap(True)
-        return label
 
     @staticmethod
     def _spin(low: float, high: float, value: float = 0.0) -> QDoubleSpinBox:
@@ -161,12 +142,13 @@ class JointDialog(QDialog):
         self.upper_spin.setValue(defaults[1])
         for widget in (self.lower_spin, self.upper_spin):
             widget.setEnabled(limited)
-        for widget in (self.effort, self.velocity, self.reverse_box):
+        for widget in (self.effort, self.velocity, self.flip_box):
             widget.setEnabled(dynamic)
         self._validate()
 
     def _validate(self) -> None:
-        self.ok_button.setEnabled(bool(self.name_edit.text().strip()))
+        ok = self.parent_box.count() > 0 and bool(self.name_edit.text().strip())
+        self.ok_button.setEnabled(ok)
 
     def joint_type(self) -> JointType:
         return JointType(self.type_box.currentData())
@@ -181,13 +163,10 @@ class JointDialog(QDialog):
             self.velocity.value(),
         )
         return JointSpec(
-            parent=self._parent_id,
-            child=self._child_id,
+            parent=self.parent_box.currentData(),
+            child=self.child_box.currentData(),
             type=joint_type,
             name=self.name_edit.text().strip(),
             limits=limits,
-            reverse=self.reverse_box.isChecked() and joint_type != JointType.FIXED,
-            flip=self.flip_box.isChecked(),
-            angle=math.radians(self.angle_spin.value()),
-            offset=self.offset_spin.value() / 1000,
+            flip=self.flip_box.isChecked() and joint_type != JointType.FIXED,
         )
