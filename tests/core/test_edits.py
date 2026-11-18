@@ -162,3 +162,18 @@ def test_a_built_chain_validates() -> None:
     for parent, child in itertools.pairwise(links):
         edits.add_joint(model, parent.id, child.id, JointType.FIXED)
     assert not [i for i in validate(model).issues if i.severity.value == "error"]
+
+
+def test_move_link_moves_its_parts_and_subtree() -> None:
+    model = _model(3)
+    a, b, c = (edits.make_link_from_parts(model, [p.id]) for p in model.parts)
+    edits.add_joint(model, b.id, c.id, JointType.FIXED, _frame((0.1, 0, 0), 0.3))
+    before = _world(model)
+    motion = _frame((0.0, 0.5, 0.0), 1.2)
+    edits.move_link(model, b.id, motion)
+    after = _world(model)
+    for part in model.parts:
+        expected = before[part.id] if part.link == a.id else motion @ before[part.id]
+        assert np.allclose(after[part.id], expected)
+    with pytest.raises(EditError, match="parent joint"):
+        edits.move_link(model, c.id, motion)

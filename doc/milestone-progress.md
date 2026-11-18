@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-17: user made a joint but "the part did not snap into position" (horn and servo are separate STEP files at their own origins; the one-pick joint never moves anything). Proposed a two-pick mate (parent face, child face; child link moves so the features meet; rotate/offset/flip with live preview; one undo step). User: the one-pick mode would be confusing, so drop it. Recorded in `doc/milestones.md` task 7; task 7 reopened.
 - 2026-11-17: the user could not pick a servo horn link hidden by the servo link; asked for a link visibility toggle and whether a link can be dragged elsewhere in the viewport. Done: visibility (tree checkboxes, Hide H, Isolate Shift+H, Show All Alt+H, saved in workspace.json; hidden parts are unpickable). Dragging: not done; a view-only offset would make picks disagree with the model, and moving geometry is a model edit (exact link frames come in task 8). User decided (2026-11-17): no dragging; hiding is enough.
 - 2026-11-17: is it intended that an empty link stays in the tree? Answer: yes (frame-only links, links about to be refilled; auto-deleting would drop joints), but empty links should be visible. User agreed to: a `link_without_mass` validation warning (stronger message for a moving link) and "(empty)" in grey in the tree.
 - 2026-11-17: when is a multi-part STEP file treated as one entity? Answer (user, in chat): yes to the proposal. (1) Task 4 follow-up: group unassigned parts in the tree by source file and STEP assembly hierarchy, and make selecting a file or sub-assembly node select all its parts. (2) Task 6 gains "Make link from selection" and moving parts between links (undoable); a link is the single rigid body. (3) No "import as one link" option. Recorded in `doc/milestones.md` tasks 4 and 6.
@@ -55,7 +56,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 4 | Project tree + selection model | DONE (needs GUI check) (commit "M2 task 4: project tree and selection model") |
 | 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
-| 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
+| 7 | Joint creation by snapping | IN PROGRESS (rework: two-pick mate) |
 | 8 | Property panel | TODO |
 | 9 | Live physics/validation panel | TODO |
 | 10 | Joint slider preview | TODO |
@@ -235,3 +236,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user request during task 7 checks: link visibility. Added `ui.view_state.ViewState`, viewport `set_visible` (hidden parts not drawn or picked, camera fits visible), tree checkboxes with greyed parts under hidden links, Hide/Isolate/Show All actions, `Workspace.hidden`. Tests: 4 new, including a click reaching a part behind a hidden one. Wayland grab with the servo link hidden. All checks pass (435 passed, 1 skipped).
 - 2026-11-17: user: no link dragging in the viewport; hiding is enough.
 - 2026-11-17: user: replace Show All with Unhide. Alt+H now unhides the selected items (and a selected part's hidden link), or everything if none is hidden; Hide keeps the selection so H, Alt+H round-trips.
+- 2026-11-17: task 7 reopened for the two-pick mate (user report: the part did not snap into position).
