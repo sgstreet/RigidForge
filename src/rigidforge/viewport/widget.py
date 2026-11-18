@@ -134,6 +134,8 @@ class Viewport(QWidget):
         self._meshes: dict[str, pv.PolyData] = {}
         self._by_actor: dict[str, UUID] = {}
         self._highlighted: frozenset[UUID] = frozenset()
+        self._visible: frozenset[UUID] | None = None
+        """Parts to show, or ``None`` for all."""
         self._picker = vtkCellPicker()
         self._picker.SetTolerance(PICK_TOLERANCE)
         self._press: tuple[int, int] | None = None
@@ -177,6 +179,7 @@ class Viewport(QWidget):
         for key in [k for k in self._meshes if k not in used]:
             del self._meshes[key]
         self._highlighted &= frozenset(self.parts)
+        self._apply_visibility()
         if self.shown_face is not None and self.shown_face[0] not in wanted:
             self.clear_face(render=False)
         self._apply_colours()
@@ -219,11 +222,32 @@ class Viewport(QWidget):
         part_id = self._by_actor.get(_address(actor)) if actor is not None else None
         return self.parts.get(part_id) if part_id is not None else None
 
+    def set_visible(self, part_ids: Iterable[UUID] | None) -> None:
+        """Show only these parts (``None``: all). Hidden parts cannot be picked."""
+        self._visible = None if part_ids is None else frozenset(part_ids)
+        self._apply_visibility()
+        if self.shown_face is not None and not self.is_visible(self.shown_face[0]):
+            self.clear_face(render=False)
+        self.plotter.render()
+
+    def is_visible(self, part_id: UUID) -> bool:
+        return part_id in self.parts and (self._visible is None or part_id in self._visible)
+
+    def _apply_visibility(self) -> None:
+        for part_id, view in self.parts.items():
+            shown = self.is_visible(part_id)
+            view.actor.SetVisibility(shown)
+            view.actor.SetPickable(shown)
+
     def scene_bounds(self) -> NDArray[np.float64] | None:
-        """(xmin, xmax, ymin, ymax, zmin, zmax) of all parts, in metres, or ``None``."""
+        """(xmin, xmax, ymin, ymax, zmin, zmax) of the visible parts (all parts if none are
+        visible), in metres, or ``None`` when there are no parts."""
         if not self.parts:
             return None
-        bounds = np.array([part.actor.GetBounds() for part in self.parts.values()])
+        views = [v for pid, v in self.parts.items() if self.is_visible(pid)] or list(
+            self.parts.values()
+        )
+        bounds = np.array([part.actor.GetBounds() for part in views])
         return np.array(
             [
                 bounds[:, 0].min(),

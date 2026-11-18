@@ -36,6 +36,8 @@ class Workspace(BaseModel):
     camera: dict[str, Any] | None = None
     """Viewport camera (filled in by the viewport task)."""
     joint_sliders: dict[UUID, float] = Field(default_factory=dict[UUID, float])
+    hidden: list[UUID] = Field(default_factory=list[UUID])
+    """Links and parts hidden in the viewport (a view setting, not a model edit)."""
     """Joint preview values by joint UUID (filled in by the joint slider task)."""
 
 

@@ -9,6 +9,9 @@ The tree is rebuilt from the document on every change (models are small: hundred
 keeping what the user expanded or collapsed. Selection is two-way with ``SelectionModel``:
 selecting rows sets the shared selection, and a selection made elsewhere (the viewport)
 selects the matching part rows and reveals them.
+
+Link and part rows have a checkbox for visibility (``ViewState``); unticking hides the item
+in the viewport. Parts hidden only because their link is hidden are drawn greyed.
 """
 
 from pathlib import Path
@@ -21,6 +24,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeView, QWidge
 from rigidforge.core.model import Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.view_state import ViewState
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item UUID as a string (groups have none)."""
@@ -40,12 +44,14 @@ class ProjectTree(QTreeView):
         self,
         document: ProjectDocument,
         selection: SelectionModel,
+        view_state: ViewState | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("project_tree")
         self.document = document
         self.selection = selection
+        self.view_state = view_state or ViewState(self)
         self._model = QStandardItemModel(self)
         self.setModel(self._model)
         self.setHeaderHidden(True)
@@ -63,6 +69,8 @@ class ProjectTree(QTreeView):
         self.expanded.connect(lambda index: self._remember(index, collapsed=False))
         document.changed.connect(self.rebuild)
         selection.changed.connect(self._select_ids)
+        self.view_state.changed.connect(self._refresh_checks)
+        self._model.itemChanged.connect(self._on_item_changed)
         self.rebuild()
 
     # -- building ------------------------------------------------------------------------
@@ -105,6 +113,7 @@ class ProjectTree(QTreeView):
             self._restore_expansion()
         finally:
             self._syncing = False
+        self._refresh_checks()
         self._select_ids(self.selection.ids)
 
     def _group(self, key: str, title: str, count: int) -> QStandardItem:
@@ -122,7 +131,11 @@ class ProjectTree(QTreeView):
         item = QStandardItem(label)
         item.setData(str(item_id), ID_ROLE)
         item.setData(kind.value, KIND_ROLE)
-        item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if kind in (ItemKind.LINK, ItemKind.PART):
+            flags |= Qt.ItemFlag.ItemIsUserCheckable
+            item.setCheckState(Qt.CheckState.Checked)
+        item.setFlags(flags)
         self._items.setdefault(item_id, []).append(item)
         return item
 
@@ -165,6 +178,38 @@ class ProjectTree(QTreeView):
         for item, ids in nodes.values():
             item.setData(ids, PARTS_ROLE)
             item.setText(f"{item.text()} ({len(ids)})")
+
+    # -- visibility ----------------------------------------------------------------------
+
+    def _refresh_checks(self) -> None:
+        """Tick shown items, untick hidden ones, grey parts hidden through their link."""
+        hidden = self.view_state.hidden
+        model = self.document.model
+        normal = self.palette().brush(QPalette.ColorRole.Text)
+        grey = self.palette().brush(QPalette.ColorRole.PlaceholderText)
+        self._syncing = True
+        try:
+            for item_id, items in self._items.items():
+                for item in items:
+                    if not item.isCheckable():
+                        continue
+                    own = Qt.CheckState.Unchecked if item_id in hidden else Qt.CheckState.Checked
+                    if item.checkState() != own:
+                        item.setCheckState(own)
+                    if item.data(KIND_ROLE) == ItemKind.PART.value:
+                        shown = self.view_state.is_shown(model, item_id)
+                        item.setForeground(normal if shown else grey)
+        finally:
+            self._syncing = False
+
+    def _on_item_changed(self, item: QStandardItem) -> None:
+        if self._syncing or not item.isCheckable():
+            return
+        item_id = UUID(str(item.data(ID_ROLE)))
+        if item.checkState() == Qt.CheckState.Checked:
+            self.view_state.show({item_id})
+        else:
+            self.view_state.hide({item_id})
 
     # -- expansion -----------------------------------------------------------------------
 

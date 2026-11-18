@@ -35,6 +35,7 @@ from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.text import describe_face
+from rigidforge.ui.view_state import ViewState
 from rigidforge.ui.worker import WorkerService
 from rigidforge.ui.workspace import (
     Workspace,
@@ -128,7 +129,9 @@ class MainWindow(QMainWindow):
         self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas, QTabWidget.TabPosition.North)
         self.viewport = Viewport()
         self.setCentralWidget(self.viewport)
-        self.tree = ProjectTree(self.document, self.selection)
+        self.view_state = ViewState(self)
+        self.view_state.changed.connect(self._on_view_state_changed)
+        self.tree = ProjectTree(self.document, self.selection, self.view_state)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
@@ -206,6 +209,21 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.add_joint_action)
 
         view_menu = bar.addMenu("&View")
+        self.hide_action = QAction("&Hide Selected", self)
+        self.hide_action.setObjectName("action_hide")
+        self.hide_action.setShortcut(QKeySequence("H"))
+        self.hide_action.triggered.connect(self.hide_selected)
+        self.isolate_action = QAction("&Isolate Selected", self)
+        self.isolate_action.setObjectName("action_isolate")
+        self.isolate_action.setShortcut(QKeySequence("Shift+H"))
+        self.isolate_action.triggered.connect(self.isolate_selected)
+        self.show_all_action = QAction("&Show All", self)
+        self.show_all_action.setObjectName("action_show_all")
+        self.show_all_action.setShortcut(QKeySequence("Alt+H"))
+        self.show_all_action.triggered.connect(self.view_state.show_all)
+        for action in (self.hide_action, self.isolate_action, self.show_all_action):
+            view_menu.addAction(action)
+        view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
         reset_camera.setShortcut(QKeySequence("Home"))
@@ -256,6 +274,9 @@ class MainWindow(QMainWindow):
 
     def _tree_menu(self, position: QPoint) -> None:
         menu = self.edit_actions.context_menu(self.tree)
+        menu.addSeparator()
+        for action in (self.hide_action, self.isolate_action, self.show_all_action):
+            menu.addAction(action)
         menu.popup(self.tree.viewport().mapToGlobal(position))
 
     # -- messages ------------------------------------------------------------------------
@@ -328,6 +349,8 @@ class MainWindow(QMainWindow):
         self.viewport.sync(self.document.part_displays())
         self.viewport.sync_joints(self.document.joint_displays())
         self.selection.prune(self.document.all_ids())
+        self.view_state.prune(self.document.all_ids())
+        self._on_view_state_changed()
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
         """Highlight selected parts, and every part of a selected link."""
@@ -380,6 +403,30 @@ class MainWindow(QMainWindow):
         self.viewport.show_face(part_id, face_id, info)
         name = self.document.display_name(part_id)
         self.statusBar().showMessage(f"{name}, face {face_id}: {describe_face(info)}")
+
+    # -- visibility ----------------------------------------------------------------------
+
+    def _visibility_targets(self) -> set[UUID]:
+        doc = self.document
+        return {i for i in self.selection.ids if doc.kind_of(i) in (ItemKind.LINK, ItemKind.PART)}
+
+    def hide_selected(self) -> None:
+        """Hide the selected links and parts (then clear the selection: it is out of sight)."""
+        targets = self._visibility_targets()
+        if targets:
+            self.view_state.hide(targets)
+            self.selection.clear()
+
+    def isolate_selected(self) -> None:
+        targets = self._visibility_targets()
+        if targets:
+            self.view_state.isolate(self.document.model, targets)
+
+    def _on_view_state_changed(self) -> None:
+        visible = self.view_state.visible_parts(self.document.model)
+        self.viewport.set_visible(visible)
+        if self.picked_face is not None and self.picked_face[0] not in visible:
+            self._set_picked_face(None)
 
     # -- joints ----------------------------------------------------------------------------
 
@@ -476,6 +523,7 @@ class MainWindow(QMainWindow):
                 "window_geometry": encode_blob(bytes(self.saveGeometry().data())),
                 "window_state": encode_blob(bytes(self.saveState(LAYOUT_VERSION).data())),
                 "camera": self.viewport.camera_state(),
+                "hidden": sorted(self.view_state.hidden, key=str),
             }
         )
 
@@ -488,6 +536,7 @@ class MainWindow(QMainWindow):
         state = decode_blob(workspace.window_state)
         if state is not None and not self.restoreState(QByteArray(state), LAYOUT_VERSION):
             self.log("Saved panel layout is from another version; using the default layout")
+        self.view_state.set_hidden(workspace.hidden)
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

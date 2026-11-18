@@ -1,0 +1,134 @@
+"""Hiding links and parts (M2, requested during task 7 checks), headless."""
+
+import uuid
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import Qt
+from pytestqt.qtbot import QtBot
+
+from rigidforge.core import edits
+from rigidforge.core.model import Part, PartSource, RobotModel, SourceKind
+from rigidforge.ui.view_state import ViewState
+from rigidforge.ui.workspace import WORKSPACE_FILE
+from rigidforge.viewport.scene import PartDisplay
+from rigidforge.viewport.widget import Viewport
+
+pytestmark = pytest.mark.gui
+
+HEXAPOD = Path(__file__).parent.parent / "data" / "hexapod-leg"
+
+
+def _model() -> RobotModel:
+    source = PartSource(kind=SourceKind.STEP, asset="a.step", sha256="0" * 64)
+    model = RobotModel(name="m", parts=[Part(name=f"p{i}", source=source) for i in range(4)])
+    edits.make_link_from_parts(model, [model.parts[0].id, model.parts[1].id], "a")
+    return model
+
+
+def test_view_state_rules(qtbot: QtBot) -> None:
+    model = _model()
+    link = model.links[0]
+    p0, p1, p2, p3 = (p.id for p in model.parts)
+    view = ViewState()
+    seen: list[None] = []
+    view.changed.connect(lambda: seen.append(None))
+    view.hide({link.id})
+    assert view.visible_parts(model) == {p2, p3}  # the link hides its parts
+    view.hide({link.id})
+    assert len(seen) == 1  # no change, no signal
+    view.show({link.id})
+    view.hide({p3})
+    assert view.visible_parts(model) == {p0, p1, p2}
+    view.isolate(model, {p0})
+    assert view.visible_parts(model) == {p0}
+    view.isolate(model, {link.id})
+    assert view.visible_parts(model) == {p0, p1}
+    view.show_all()
+    assert view.visible_parts(model) == {p0, p1, p2, p3}
+    view.hide({uuid.uuid4(), p2})
+    view.prune({p.id for p in model.parts})
+    assert view.hidden == {p2}
+
+
+def _box(offset_z: float) -> PartDisplay:
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from rigidforge.importers.tessellation import tessellate
+
+    mesh = tessellate(BRepPrimAPI_MakeBox(0.02, 0.02, 0.01).Shape())
+    transform = np.eye(4)
+    transform[2, 3] = offset_z
+    return PartDisplay(uuid.uuid4(), "box", "box", mesh, None, transform)
+
+
+def test_hidden_parts_are_not_drawn_or_picked(qtbot: QtBot) -> None:
+    viewport = Viewport()
+    qtbot.addWidget(viewport)
+    viewport.resize(600, 600)
+    viewport.show()
+    qtbot.waitExposed(viewport)
+    lower, upper = _box(0.0), _box(0.02)  # stacked; the camera looks down -z
+    viewport.sync([lower, upper])
+    viewport.plotter.view_xy()
+    viewport.plotter.reset_camera()
+    x, y = (int(v / 2) for v in viewport.plotter.window_size)
+    assert viewport.pick_part(x, y) == upper.part_id
+    viewport.set_visible({lower.part_id})
+    assert not viewport.parts[upper.part_id].actor.GetVisibility()
+    assert viewport.pick_part(x, y) == lower.part_id  # reaches the part behind
+    bounds = viewport.scene_bounds()
+    assert bounds is not None and bounds[5] == pytest.approx(0.01)  # fits the visible part
+    viewport.set_visible(None)
+    assert viewport.pick_part(x, y) == upper.part_id
+    viewport.close_viewport()
+
+
+def _window(qtbot: QtBot, project: Path | None = None):  # type: ignore[no-untyped-def]
+    from rigidforge.ui.main_window import MainWindow
+
+    window = MainWindow(project)
+    qtbot.addWidget(window)
+    window.show()
+    window.import_step(HEXAPOD / "xl330-Body.step")
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    return window
+
+
+def test_hide_isolate_show_all_and_tree_checkboxes(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    doc, viewport = window.document, window.viewport
+    parts = [p.id for p in doc.model.parts]
+    window.selection.set(set(parts[:8]))
+    link = window.edit_actions.do_make_link()
+    assert link is not None
+    window.selection.set({link})
+    window.hide_selected()
+    assert window.selection.ids == frozenset()
+    assert {pid for pid in parts if viewport.is_visible(pid)} == set(parts[8:])
+    (row,) = window.tree._items[link]
+    assert row.checkState() == Qt.CheckState.Unchecked
+    child_rows = [window.tree._items[pid][0] for pid in parts[:8]]
+    assert all(r.checkState() == Qt.CheckState.Checked for r in child_rows)  # own state kept
+    row.setCheckState(Qt.CheckState.Checked)  # ticking the box shows the link again
+    assert window.view_state.hidden == frozenset()
+    window.selection.set({parts[9]})
+    window.isolate_selected()
+    assert {pid for pid in parts if viewport.is_visible(pid)} == {parts[9]}
+    window.show_all_action.trigger()
+    assert all(viewport.is_visible(pid) for pid in parts)
+
+
+def test_hidden_items_round_trip_through_workspace(qtbot: QtBot, tmp_path: Path) -> None:
+    import json
+
+    window = _window(qtbot, tmp_path)
+    part = window.document.model.parts[3].id
+    window.view_state.hide({part})
+    window.close()
+    saved = json.loads((tmp_path / WORKSPACE_FILE).read_text())
+    assert saved["hidden"] == [str(part)]
