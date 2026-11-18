@@ -108,7 +108,7 @@ def test_hide_isolate_show_all_and_tree_checkboxes(qtbot: QtBot) -> None:
     assert link is not None
     window.selection.set({link})
     window.hide_selected()
-    assert window.selection.ids == frozenset()
+    assert window.selection.ids == {link}  # kept, so Unhide can restore it
     assert {pid for pid in parts if viewport.is_visible(pid)} == set(parts[8:])
     (row,) = window.tree._items[link]
     assert row.checkState() == Qt.CheckState.Unchecked
@@ -116,10 +116,21 @@ def test_hide_isolate_show_all_and_tree_checkboxes(qtbot: QtBot) -> None:
     assert all(r.checkState() == Qt.CheckState.Checked for r in child_rows)  # own state kept
     row.setCheckState(Qt.CheckState.Checked)  # ticking the box shows the link again
     assert window.view_state.hidden == frozenset()
+    window.selection.set({link})
+    window.hide_selected()
+    window.unhide_action.trigger()  # H then Alt+H restores the selection
+    assert window.view_state.hidden == frozenset()
     window.selection.set({parts[9]})
     window.isolate_selected()
     assert {pid for pid in parts if viewport.is_visible(pid)} == {parts[9]}
-    window.show_all_action.trigger()
+    window.selection.set({parts[10]})
+    window.unhide_action.trigger()  # only that part comes back
+    assert {pid for pid in parts if viewport.is_visible(pid)} == {parts[9], parts[10]}
+    window.selection.set({parts[0]})  # a part hidden through its link: unhides the link
+    window.unhide_action.trigger()
+    assert viewport.is_visible(parts[0]) and link not in window.view_state.hidden
+    window.selection.set({parts[9]})  # nothing selected is hidden: unhide everything
+    window.unhide_action.trigger()
     assert all(viewport.is_visible(pid) for pid in parts)
 
 

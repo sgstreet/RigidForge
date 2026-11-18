@@ -217,11 +217,12 @@ class MainWindow(QMainWindow):
         self.isolate_action.setObjectName("action_isolate")
         self.isolate_action.setShortcut(QKeySequence("Shift+H"))
         self.isolate_action.triggered.connect(self.isolate_selected)
-        self.show_all_action = QAction("&Show All", self)
-        self.show_all_action.setObjectName("action_show_all")
-        self.show_all_action.setShortcut(QKeySequence("Alt+H"))
-        self.show_all_action.triggered.connect(self.view_state.show_all)
-        for action in (self.hide_action, self.isolate_action, self.show_all_action):
+        self.unhide_action = QAction("&Unhide", self)
+        self.unhide_action.setObjectName("action_unhide")
+        self.unhide_action.setShortcut(QKeySequence("Alt+H"))
+        self.unhide_action.setToolTip("Unhide the selected items, or everything if none is hidden")
+        self.unhide_action.triggered.connect(self.unhide_selected)
+        for action in (self.hide_action, self.isolate_action, self.unhide_action):
             view_menu.addAction(action)
         view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
@@ -275,7 +276,7 @@ class MainWindow(QMainWindow):
     def _tree_menu(self, position: QPoint) -> None:
         menu = self.edit_actions.context_menu(self.tree)
         menu.addSeparator()
-        for action in (self.hide_action, self.isolate_action, self.show_all_action):
+        for action in (self.hide_action, self.isolate_action, self.unhide_action):
             menu.addAction(action)
         menu.popup(self.tree.viewport().mapToGlobal(position))
 
@@ -411,11 +412,24 @@ class MainWindow(QMainWindow):
         return {i for i in self.selection.ids if doc.kind_of(i) in (ItemKind.LINK, ItemKind.PART)}
 
     def hide_selected(self) -> None:
-        """Hide the selected links and parts (then clear the selection: it is out of sight)."""
+        """Hide the selected links and parts. The selection stays, so Unhide restores them."""
         targets = self._visibility_targets()
         if targets:
             self.view_state.hide(targets)
-            self.selection.clear()
+
+    def unhide_selected(self) -> None:
+        """Unhide the selected links and parts (a part's hidden link too); if none of the
+        selection is hidden, unhide everything."""
+        targets = self._visibility_targets()
+        for item_id in list(targets):
+            part = self.document.part(item_id)
+            if part is not None and part.link is not None:
+                targets.add(part.link)
+        affected = targets & self.view_state.hidden
+        if affected:
+            self.view_state.show(affected)
+        else:
+            self.view_state.show_all()
 
     def isolate_selected(self) -> None:
         targets = self._visibility_targets()
