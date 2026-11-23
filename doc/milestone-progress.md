@@ -66,7 +66,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
-| 9 | Mating design (design with the user first, then build) | TODO |
+| 9 | Mating design (design with the user first, then build) | DEFERRED (user, 2026-11-23: "later"; the loop skips it and does not ask until the user starts the design) |
 | 10 | Live physics/validation panel | TODO |
 | 11 | Joint slider preview | TODO |
 | 12 | Save/open/recover | TODO |
@@ -261,3 +261,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-23: paused before task 8: four untracked STEP files (`coxa-link`, `femur-link`, `tibia-link`, `test-leg-link`) in `tests/data/hexapod-leg/` that no task explains; inspected read-only (complete link assemblies with fasteners) and asked what they are for and whether to commit them. Nothing else changed.
 - 2026-11-23: answer applied: committed the four link STEP files as fixtures and noted them in `doc/milestones.md`. Continuing with task 8.
 - 2026-11-23: task 8 (property panel) done, needs GUI check: `ui.property_panel.PropertyPanel` in the Properties dock (part: name, mass source and value, override; link: name, override; joint: name, type, axis, origin in mm and RPY degrees, limits, dynamics; multi-part mass edits), display units with SI storage, merged undo per field, refused edits shown in the panel. Fixed a segfault (QScrollArea.setWidget deleting the editor mid-signal) by detaching the old form with deleteLater. Moved `rpy_from_rotation` to `core.transforms` and added `rotation_from_rpy`. Tests: 7 new. Wayland grab with `coxa-link.step`: density 318 kg/m³ set on a frame. All checks pass (442 passed, 1 skipped). Next: task 9 (mating design), which needs the design agreed with the user first.
+- 2026-11-23: user: design the mating (task 9) later. Task 9 marked DEFERRED; the loop skips it and continues with tasks that do not depend on it (10, 11, 12, 13), and must not build any mating behaviour.
