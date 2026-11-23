@@ -62,6 +62,8 @@ class ProjectTree(QTreeView):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._items: dict[UUID, list[QStandardItem]] = {}
+        self._nodes: list[QStandardItem] = []
+        """File and sub-assembly rows, whose checkbox summarises their parts."""
         self._groups: dict[str, QStandardItem] = {}
         self._collapsed: set[str] = set()
         self._expanded: set[str] = set()
@@ -83,6 +85,7 @@ class ProjectTree(QTreeView):
         try:
             self._model.clear()
             self._items.clear()
+            self._nodes.clear()
             self._groups.clear()
             doc = self.document
             links = self._group(GROUP_LINKS, "Links", len(doc.model.links))
@@ -164,8 +167,16 @@ class ProjectTree(QTreeView):
                 item.setData(ASSEMBLY, KIND_ROLE)
                 item.setData(is_file, FILE_ROLE)
                 item.setToolTip(tooltip)
-                item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                # Checkable like the part rows beside it, so the names line up; the tick
+                # shows and sets the visibility of every part under the node.
+                item.setFlags(
+                    Qt.ItemFlag.ItemIsEnabled
+                    | Qt.ItemFlag.ItemIsSelectable
+                    | Qt.ItemFlag.ItemIsUserCheckable
+                )
+                item.setCheckState(Qt.CheckState.Checked)
                 under.appendRow(item)
+                self._nodes.append(item)
                 nodes[key] = (item, [])
             return nodes[key][0]
 
@@ -208,11 +219,29 @@ class ProjectTree(QTreeView):
                     if item.data(KIND_ROLE) == ItemKind.PART.value:
                         shown = self.view_state.is_shown(model, item_id)
                         item.setForeground(normal if shown else grey)
+            for node in self._nodes:
+                ids = [UUID(str(v)) for v in node.data(PARTS_ROLE) or []]
+                hidden_count = sum(1 for i in ids if i in hidden)
+                if hidden_count == 0:
+                    state = Qt.CheckState.Checked
+                elif hidden_count == len(ids):
+                    state = Qt.CheckState.Unchecked
+                else:
+                    state = Qt.CheckState.PartiallyChecked
+                if node.checkState() != state:
+                    node.setCheckState(state)
         finally:
             self._syncing = False
 
     def _on_item_changed(self, item: QStandardItem) -> None:
         if self._syncing or not item.isCheckable():
+            return
+        if item.data(KIND_ROLE) == ASSEMBLY:
+            ids = {UUID(str(v)) for v in item.data(PARTS_ROLE) or []}
+            if item.checkState() == Qt.CheckState.Unchecked:
+                self.view_state.hide(ids)
+            else:  # ticking a partial or empty box shows them all
+                self.view_state.show(ids)
             return
         item_id = UUID(str(item.data(ID_ROLE)))
         if item.checkState() == Qt.CheckState.Checked:

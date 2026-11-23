@@ -13,7 +13,9 @@ Errors are ``EditError`` (unknown ids, a joint that would make a cycle or give a
 second parent, names already taken), so the GUI can refuse an edit with a message.
 """
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Sequence
+from pathlib import PurePath
 from typing import Any
 from uuid import UUID
 
@@ -171,13 +173,47 @@ def assign_parts(model: RobotModel, part_ids: Iterable[UUID], link_id: UUID | No
         part.placement = _pose(inverse @ placed)
 
 
+_INSTANCE_SUFFIX = re.compile(r":\d+$")
+_ASSET_HASH = re.compile(r"-[0-9a-f]{12}$")
+
+
+def suggest_link_name(parts: Sequence[Part]) -> str:
+    """A name for a link made from these parts.
+
+    - The deepest STEP sub-assembly they all share, without its ``:n`` instance suffix
+      (a servo's 16 parts give ``coxa-servo``; one part gives its own instance name).
+    - Otherwise, if they all come from one file, the file's name without extension.
+    - Otherwise the first part's name.
+    """
+    if not parts:
+        return "link"
+    sources = {(p.source.sha256, p.source.asset) for p in parts}
+    if len(sources) == 1:
+        paths = [p.source.assembly_path for p in parts]
+        common: list[str] = []
+        for level in zip(*paths, strict=False):
+            if len(set(level)) != 1:
+                break
+            common.append(level[0])
+        if common:
+            return _INSTANCE_SUFFIX.sub("", common[-1]) or common[-1]
+        source = parts[0].source
+        if source.original_path:
+            return PurePath(source.original_path).stem
+        return _ASSET_HASH.sub("", PurePath(source.asset).stem)
+    return parts[0].name or "link"
+
+
 def make_link_from_parts(model: RobotModel, part_ids: Iterable[UUID], name: str = "") -> Link:
-    """A new root link holding these parts (one rigid body), named after the first part."""
+    """A new root link holding these parts (one rigid body).
+
+    Without a ``name`` the link is named by ``suggest_link_name``.
+    """
     ids = list(dict.fromkeys(part_ids))
     if not ids:
         raise EditError("select at least one part")
     parts = [_part(model, i) for i in ids]
-    link = add_link(model, name or parts[0].name or "link")
+    link = add_link(model, name or suggest_link_name(parts))
     assign_parts(model, ids, link.id)
     return link
 

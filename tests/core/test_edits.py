@@ -65,7 +65,7 @@ def test_make_link_from_parts_keeps_them_in_place() -> None:
     model = _model()
     before = _world(model)
     link = edits.make_link_from_parts(model, [model.parts[0].id, model.parts[2].id])
-    assert link.name == "p0"
+    assert link.name == "a"  # all from a.step, no shared sub-assembly: the file's name
     assert [p.link for p in model.parts] == [link.id, None, link.id, None]
     assert _same_world(before, _world(model))
     with pytest.raises(EditError):
@@ -162,3 +162,31 @@ def test_a_built_chain_validates() -> None:
     for parent, child in itertools.pairwise(links):
         edits.add_joint(model, parent.id, child.id, JointType.FIXED)
     assert not [i for i in validate(model).issues if i.severity.value == "error"]
+
+
+def test_suggest_link_name() -> None:
+    def part(
+        path: list[str],
+        asset: str = "test-leg-link-0123456789ab.step",
+        sha: str = "1" * 64,
+        original: str | None = "/cad/test-leg-link.step",
+    ) -> Part:
+        source = PartSource(
+            kind=SourceKind.STEP,
+            asset=asset,
+            sha256=sha,
+            assembly_path=path,
+            original_path=original,
+        )
+        return Part(name=path[-1].split(":")[0] if path else "single", source=source)
+
+    servo = [part(["coxa-servo:1", "XL330_DC15_A01_CASE_M:1"]), part(["coxa-servo:1", "pin:2"])]
+    assert edits.suggest_link_name(servo) == "coxa-servo"
+    whole_file = [*servo, part(["test-fixture-frame:1"])]
+    assert edits.suggest_link_name(whole_file) == "test-leg-link"
+    assert edits.suggest_link_name([part(["coxa-frame:2"])]) == "coxa-frame"
+    no_original = [part(["a:1"], original=None), part(["b:1"], original=None)]
+    assert edits.suggest_link_name(no_original) == "test-leg-link"  # from the asset name
+    other_file = part(["x:1"], asset="other-ffffffffffff.step", sha="2" * 64)
+    assert edits.suggest_link_name([servo[0], other_file]) == "XL330_DC15_A01_CASE_M"
+    assert edits.suggest_link_name([]) == "link"

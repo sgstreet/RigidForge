@@ -143,3 +143,23 @@ def test_hidden_items_round_trip_through_workspace(qtbot: QtBot, tmp_path: Path)
     window.close()
     saved = json.loads((tmp_path / WORKSPACE_FILE).read_text())
     assert saved["hidden"] == [str(part)]
+
+
+def test_file_and_sub_assembly_rows_have_tristate_visibility(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    tree, view = window.tree, window.view_state
+    model = tree.model()
+    file_node = model.index(0, 0, model.index(2, 0))
+    file_item = model.itemFromIndex(file_node)  # type: ignore[attr-defined]
+    assert file_item.isCheckable() and file_item.checkState() == Qt.CheckState.Checked
+    connector = model.index(model.rowCount(file_node) - 1, 0, file_node)
+    connector_item = model.itemFromIndex(connector)  # type: ignore[attr-defined]
+    connector_item.setCheckState(Qt.CheckState.Unchecked)  # hides its 4 parts
+    parts = window.document.model.parts
+    assert {p.id for p in parts[-4:]} <= view.hidden
+    assert file_item.checkState() == Qt.CheckState.PartiallyChecked
+    file_item.setCheckState(Qt.CheckState.Checked)  # shows everything again
+    assert view.hidden == frozenset()
+    assert connector_item.checkState() == Qt.CheckState.Checked
+    file_item.setCheckState(Qt.CheckState.Unchecked)
+    assert all(not window.viewport.is_visible(p.id) for p in parts)
