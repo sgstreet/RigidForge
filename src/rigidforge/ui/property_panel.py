@@ -1,0 +1,496 @@
+"""Property panel: edit the selected link, joint or part (M2 task 8).
+
+Every change is one undoable ``ProjectDocument.execute`` call with a merge key per item and
+field, so stepping a spin box or retyping a value folds into one undo step. Spin boxes have
+keyboard tracking off: a value is applied on Enter, focus out or an arrow step, not on each
+keystroke. A refused edit (``EditError``, for example a duplicate name) is shown in the panel
+and the form is reset to the model's values.
+
+Display units (the model is SI): lengths in mm, angles in degrees, mass in g, inertia in
+g·mm² (1 g·mm² = 1e-9 kg·m²), density in kg/m³, effort in N·m or N, velocity in rad/s or m/s.
+
+Several selected parts share one mass editor ("applies to N parts"), so a density can be set
+on every frame of a link at once. Other mixed selections show a count only.
+"""
+
+import math
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from rigidforge.core import edits
+from rigidforge.core.geometry import InertiaTensor, Pose
+from rigidforge.core.model import (
+    Density,
+    InertialOverride,
+    Joint,
+    JointDynamics,
+    JointLimits,
+    JointType,
+    Link,
+    Massless,
+    MassSource,
+    MeasuredMass,
+    Part,
+    RobotModel,
+)
+from rigidforge.core.transforms import (
+    matrix_from_pose,
+    pose_from_matrix,
+    rotation_from_rpy,
+    rpy_from_rotation,
+)
+from rigidforge.ui.document import ItemKind, ProjectDocument
+from rigidforge.ui.selection import SelectionModel
+
+MM = 1000.0
+G = 1000.0
+G_MM2 = 1e9
+"""kg·m² to g·mm²."""
+DEFAULT_DENSITY = 1000.0
+"""kg/m³ when switching a part to density (water; set the real material)."""
+DEFAULT_LIMITS = {
+    JointType.REVOLUTE: (-math.pi / 2, math.pi / 2),
+    JointType.PRISMATIC: (0.0, 0.01),
+}
+
+MASS_SOURCES = ("Not set", "Density", "Measured mass", "Massless")
+
+
+def mass_source_label(source: MassSource | None) -> str:
+    if isinstance(source, Density):
+        return "Density"
+    if isinstance(source, MeasuredMass):
+        return "Measured mass"
+    if isinstance(source, Massless):
+        return "Massless"
+    return "Not set"
+
+
+def limits_for_type(joint_type: JointType, current: JointLimits | None) -> JointLimits | None:
+    """Limits after a type change: kept for the same kind of motion, defaults otherwise."""
+    if joint_type not in DEFAULT_LIMITS:
+        return None
+    lower, upper = DEFAULT_LIMITS[joint_type]
+    effort = current.effort if current and current.effort is not None else 1.0
+    velocity = current.velocity if current and current.velocity is not None else 1.0
+    return JointLimits(lower=lower, upper=upper, effort=effort, velocity=velocity)
+
+
+def _spin(
+    value: float, low: float = -1e9, high: float = 1e9, decimals: int = 4, step: float = 1.0
+) -> QDoubleSpinBox:
+    spin = QDoubleSpinBox()
+    spin.setRange(low, high)
+    spin.setDecimals(decimals)
+    spin.setSingleStep(step)
+    spin.setKeyboardTracking(False)
+    spin.setMinimumWidth(56)
+    spin.setValue(value)
+    return spin
+
+
+def _wrapped(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setWordWrap(True)
+    return label
+
+
+class PropertyPanel(QScrollArea):
+    def __init__(
+        self,
+        document: ProjectDocument,
+        selection: SelectionModel,
+        empty_text: str,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("property_panel")
+        self.setWidgetResizable(True)
+        # Fit the dock's width: long rows wrap instead of scrolling sideways.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document = document
+        self.selection = selection
+        self.empty_text = empty_text
+        self._applying = False
+        self.error = ""
+        self.fields: dict[str, QWidget] = {}
+        """Editors by a stable key (for tests and focus handling)."""
+        selection.changed.connect(lambda _ids: self.rebuild())
+        document.changed.connect(self._on_document_changed)
+        self.rebuild()
+
+    # -- plumbing ------------------------------------------------------------------------
+
+    def _on_document_changed(self) -> None:
+        if not self._applying:
+            self.rebuild()
+
+    def _apply(self, text: str, merge_key: str, edit: Callable[[RobotModel], Any]) -> bool:
+        self._applying = True
+        try:
+            self.document.execute(text, edit, merge_key)
+            self.error = ""
+            ok = True
+        except (edits.EditError, ValueError) as exc:
+            self.error = str(exc).splitlines()[0]
+            ok = False
+        finally:
+            self._applying = False
+        self.rebuild()  # show what the model holds now (and the error, if any)
+        return ok
+
+    def _set(self, item_id: UUID, field: str, value: Any, text: str) -> bool:
+        return self._apply(
+            text, f"{item_id}:{field}", lambda m: edits.set_fields(m, item_id, **{field: value})
+        )
+
+    # -- building ------------------------------------------------------------------------
+
+    def rebuild(self) -> None:
+        self.fields = {}
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        doc, ids = self.document, self.selection.ids
+        kinds = {doc.kind_of(i) for i in ids}
+        if not ids or None in kinds:
+            self._message(layout, self.empty_text)
+        elif len(ids) == 1:
+            (item_id,) = ids
+            if (part := doc.part(item_id)) is not None:
+                self._part_form(layout, [part])
+            elif (link := doc.link(item_id)) is not None:
+                self._link_form(layout, link)
+            elif (joint := doc.joint(item_id)) is not None:
+                self._joint_form(layout, joint)
+        elif kinds == {ItemKind.PART}:
+            parts = [p for p in doc.model.parts if p.id in ids]
+            self._part_form(layout, parts)
+        else:
+            self._message(layout, f"{len(ids)} items selected. Select one item, or only parts.")
+        if self.error:
+            error = QLabel(self.error)
+            error.setObjectName("property_error")
+            error.setWordWrap(True)
+            error.setStyleSheet("color: palette(highlight); font-weight: 600;")
+            layout.addWidget(error)
+        # The edit that triggered this rebuild usually comes from a signal of a widget in the
+        # old form. setWidget would delete that widget while its signal is still running
+        # (a crash), so detach the old form and let Qt delete it once control returns.
+        old = self.takeWidget()
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        self.setWidget(body)
+
+    def _message(self, layout: QVBoxLayout, text: str) -> None:
+        label = QLabel(text)
+        label.setObjectName("empty_state")
+        label.setWordWrap(True)
+        layout.addWidget(label)
+
+    def _group(self, layout: QVBoxLayout, title: str) -> QFormLayout:
+        box = QGroupBox(title)
+        form = QFormLayout(box)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        layout.addWidget(box)
+        return form
+
+    def _name_row(self, form: QFormLayout, item_id: UUID, name: str) -> None:
+        edit = QLineEdit(name)
+        self.fields["name"] = edit
+
+        def commit() -> None:
+            new = edit.text().strip()
+            if new != name:
+                self._set(item_id, "name", new, f"Rename {name}")
+
+        edit.editingFinished.connect(commit)
+        form.addRow("Name:", edit)
+
+    def _vector_row(
+        self,
+        form: QFormLayout,
+        label: str,
+        key: str,
+        values: tuple[float, float, float],
+        on_change: Callable[[tuple[float, float, float]], object],
+        decimals: int = 4,
+    ) -> None:
+        row = QWidget()
+        box = QHBoxLayout(row)
+        box.setContentsMargins(0, 0, 0, 0)
+        spins = [_spin(v, decimals=decimals) for v in values]
+        for i, spin in enumerate(spins):
+            self.fields[f"{key}.{'xyz'[i]}"] = spin
+            box.addWidget(spin)
+
+        def changed() -> None:
+            x, y, z = (s.value() for s in spins)
+            on_change((x, y, z))
+
+        for spin in spins:
+            spin.valueChanged.connect(changed)
+        form.addRow(label, row)
+
+    # -- parts ---------------------------------------------------------------------------
+
+    def _part_form(self, layout: QVBoxLayout, parts: list[Part]) -> None:
+        first = parts[0]
+        many = len(parts) > 1
+        form = self._group(layout, f"Part ({len(parts)} selected)" if many else "Part")
+        if many:
+            form.addRow(_wrapped(f"Mass edits apply to all {len(parts)} parts."))
+        else:
+            self._name_row(form, first.id, first.name)
+            path = " / ".join(first.source.assembly_path) or "(single shape)"
+            form.addRow("Source:", _wrapped(f"{first.source.asset}\n{path}"))
+            link = self.document.link(first.link) if first.link else None
+            form.addRow("Link:", _wrapped(link.name if link else "(unassigned)"))
+        mass = self._group(layout, "Mass")
+        combo = QComboBox()
+        combo.addItems(MASS_SOURCES)
+        combo.setCurrentText(mass_source_label(first.mass))
+        self.fields["mass_source"] = combo
+        mass.addRow("Source:", combo)
+        ids = [p.id for p in parts]
+        what = f"{len(parts)} parts" if many else first.name
+
+        def set_mass(source: MassSource | None, field: str) -> None:
+            def edit(model: RobotModel) -> None:
+                for part_id in ids:
+                    edits.set_fields(model, part_id, mass=source)
+
+            self._apply(f"Set mass of {what}", f"{','.join(map(str, ids))}:{field}", edit)
+
+        def source_changed(label: str) -> None:
+            source: MassSource | None = {
+                "Density": Density(density=DEFAULT_DENSITY),
+                "Measured mass": MeasuredMass(mass=0.001),
+                "Massless": Massless(),
+            }.get(label)
+            set_mass(source, "mass_source")
+
+        combo.currentTextChanged.connect(source_changed)
+        if isinstance(first.mass, Density):
+            spin = _spin(first.mass.density, 0.0, 1e6, 2, 10.0)
+            self.fields["density"] = spin
+            spin.valueChanged.connect(lambda v: set_mass(Density(density=v), "density"))
+            mass.addRow("Density (kg/m³):", spin)
+        elif isinstance(first.mass, MeasuredMass):
+            spin = _spin(first.mass.mass * G, 0.0, 1e9, 3, 0.1)
+            self.fields["measured_mass"] = spin
+            spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
+            mass.addRow("Measured mass (g):", spin)
+        if not many:
+            self._override_group(layout, first.id, first.inertial_override, "part file frame")
+
+    # -- links ---------------------------------------------------------------------------
+
+    def _link_form(self, layout: QVBoxLayout, link: Link) -> None:
+        form = self._group(layout, "Link")
+        self._name_row(form, link.id, link.name)
+        parts = self.document.parts_of_link(link.id)
+        form.addRow("Parts:", QLabel(str(len(parts))))
+        self._override_group(layout, link.id, link.inertial_override, "link frame")
+
+    # -- inertia override ----------------------------------------------------------------
+
+    def _override_group(
+        self, layout: QVBoxLayout, item_id: UUID, current: InertialOverride | None, frame: str
+    ) -> None:
+        box = QGroupBox("Override mass properties")
+        box.setCheckable(True)
+        box.setChecked(current is not None)
+        self.fields["override"] = box
+        form = QFormLayout(box)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        layout.addWidget(box)
+
+        def set_override(value: InertialOverride | None, field: str) -> None:
+            self._apply(
+                "Edit inertia override",
+                f"{item_id}:override:{field}",
+                lambda m: edits.set_fields(m, item_id, inertial_override=value),
+            )
+
+        def toggled(on: bool) -> None:
+            if on and current is None:
+                start = InertialOverride(
+                    mass=0.001,
+                    com=(0.0, 0.0, 0.0),
+                    inertia=InertiaTensor(ixx=1e-9, iyy=1e-9, izz=1e-9),
+                )
+                set_override(start, "toggle")
+            elif not on and current is not None:
+                set_override(None, "toggle")
+
+        box.toggled.connect(toggled)
+        if current is None:
+            form.addRow(_wrapped("Uses the computed mass, CoM and inertia of the geometry."))
+            return
+        form.addRow(_wrapped(f"CoM and tensor in the {frame}, about the CoM."))
+        mass = _spin(current.mass * G, 0.0, 1e9, 4, 0.1)
+        self.fields["override.mass"] = mass
+        mass.valueChanged.connect(
+            lambda v: set_override(current.model_copy(update={"mass": v / G}), "mass")
+        )
+        form.addRow("Mass (g):", mass)
+        com = tuple(v * MM for v in current.com)
+        self._vector_row(
+            form,
+            "CoM (mm):",
+            "override.com",
+            (com[0], com[1], com[2]),
+            lambda v: set_override(
+                current.model_copy(update={"com": tuple(c / MM for c in v)}), "com"
+            ),
+        )
+        tensor = current.inertia
+        names = ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")
+        for name in names:
+            spin = _spin(getattr(tensor, name) * G_MM2, -1e12, 1e12, 4, 1.0)
+            self.fields[f"override.{name}"] = spin
+
+            def changed(value: float, key: str = name) -> None:
+                values = {n: getattr(tensor, n) for n in names}
+                values[key] = value / G_MM2
+                set_override(current.model_copy(update={"inertia": InertiaTensor(**values)}), key)
+
+            spin.valueChanged.connect(changed)
+            form.addRow(f"{name.upper()} (g·mm²):", spin)
+        source = QLineEdit(current.source or "")
+        self.fields["override.source"] = source
+
+        def source_done() -> None:
+            text = source.text().strip() or None
+            if text != current.source:
+                set_override(current.model_copy(update={"source": text}), "source")
+
+        source.editingFinished.connect(source_done)
+        form.addRow("Source note:", source)
+
+    # -- joints --------------------------------------------------------------------------
+
+    def _joint_form(self, layout: QVBoxLayout, joint: Joint) -> None:
+        doc = self.document
+        form = self._group(layout, "Joint")
+        self._name_row(form, joint.id, joint.name)
+        form.addRow(
+            "Links:", QLabel(f"{doc.display_name(joint.parent)} → {doc.display_name(joint.child)}")
+        )
+        type_box = QComboBox()
+        for joint_type in JointType:
+            type_box.addItem(joint_type.value, joint_type)
+        type_box.setCurrentIndex(type_box.findData(joint.type))
+        self.fields["type"] = type_box
+
+        def type_changed(_index: int) -> None:
+            new = JointType(type_box.currentData())
+            limits = limits_for_type(new, joint.limits)
+            self._apply(
+                f"Set {joint.name} type",
+                f"{joint.id}:type",
+                lambda m: edits.set_fields(m, joint.id, type=new, limits=limits),
+            )
+
+        type_box.currentIndexChanged.connect(type_changed)
+        form.addRow("Type:", type_box)
+        if joint.type != JointType.FIXED:
+            self._vector_row(
+                form,
+                "Axis (joint frame):",
+                "axis",
+                joint.axis,
+                lambda v: self._set(joint.id, "axis", v, f"Set {joint.name} axis"),
+            )
+
+        origin = self._group(layout, "Origin (in the parent link frame)")
+        matrix = matrix_from_pose(joint.origin)
+        xyz = tuple(float(v) * MM for v in matrix[:3, 3])
+        rpy = tuple(math.degrees(a) for a in rpy_from_rotation(matrix[:3, :3]))
+
+        def set_origin(
+            new_xyz: tuple[float, ...] | None, new_rpy: tuple[float, ...] | None
+        ) -> None:
+            t = np.eye(4)
+            t[:3, :3] = rotation_from_rpy(*(math.radians(a) for a in (new_rpy or rpy)))
+            t[:3, 3] = [v / MM for v in (new_xyz or xyz)]
+            pose: Pose = pose_from_matrix(t)
+            self._set(joint.id, "origin", pose, f"Move {joint.name}")
+
+        self._vector_row(
+            origin,
+            "Position (mm):",
+            "origin.xyz",
+            (xyz[0], xyz[1], xyz[2]),
+            lambda v: set_origin(v, None),
+        )
+        self._vector_row(
+            origin,
+            "Roll, pitch, yaw (deg):",
+            "origin.rpy",
+            (rpy[0], rpy[1], rpy[2]),
+            lambda v: set_origin(None, v),
+        )
+
+        if joint.type in (JointType.REVOLUTE, JointType.PRISMATIC) and joint.limits:
+            self._limits_group(layout, joint, joint.limits)
+        if joint.type != JointType.FIXED:
+            self._dynamics_group(layout, joint)
+
+    def _limits_group(self, layout: QVBoxLayout, joint: Joint, limits: JointLimits) -> None:
+        form = self._group(layout, "Limits")
+        revolute = joint.type == JointType.REVOLUTE
+        scale = (180.0 / math.pi) if revolute else MM
+        unit = "deg" if revolute else "mm"
+
+        def set_limits(field: str, value: float) -> None:
+            new = limits.model_copy(update={field: value})
+            self._set(joint.id, "limits", new, f"Set {joint.name} limits")
+
+        for field, label in (("lower", f"Lower ({unit}):"), ("upper", f"Upper ({unit}):")):
+            spin = _spin(getattr(limits, field) * scale, decimals=3)
+            self.fields[f"limits.{field}"] = spin
+            spin.valueChanged.connect(lambda v, f=field: set_limits(f, v / scale))
+            form.addRow(label, spin)
+        effort_unit = "N·m" if revolute else "N"
+        velocity_unit = "rad/s" if revolute else "m/s"
+        for field, label in (
+            ("effort", f"Effort ({effort_unit}):"),
+            ("velocity", f"Velocity ({velocity_unit}):"),
+        ):
+            spin = _spin(getattr(limits, field) or 0.0, 0.0, 1e9, 4, 0.1)
+            self.fields[f"limits.{field}"] = spin
+            spin.valueChanged.connect(lambda v, f=field: set_limits(f, v))
+            form.addRow(label, spin)
+
+    def _dynamics_group(self, layout: QVBoxLayout, joint: Joint) -> None:
+        form = self._group(layout, "Dynamics")
+        dynamics = joint.dynamics or JointDynamics()
+
+        def set_dynamics(field: str, value: float) -> None:
+            new = dynamics.model_copy(update={field: value})
+            self._set(joint.id, "dynamics", new, f"Set {joint.name} dynamics")
+
+        for field in ("damping", "friction"):
+            spin = _spin(getattr(dynamics, field), 0.0, 1e9, 4, 0.01)
+            self.fields[f"dynamics.{field}"] = spin
+            spin.valueChanged.connect(lambda v, f=field: set_dynamics(f, v))
+            form.addRow(f"{field.capitalize()}:", spin)

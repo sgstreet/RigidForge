@@ -65,7 +65,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 5 | Face picking | DONE (needs GUI check) (commit "M2 task 5: face picking") |
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
-| 8 | Property panel | TODO |
+| 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
 | 9 | Mating design (design with the user first, then build) | TODO |
 | 10 | Live physics/validation panel | TODO |
 | 11 | Joint slider preview | TODO |
@@ -188,6 +188,16 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Ctrl+Z removes the joint and its triad; Ctrl+Shift+Z brings it back.
 - [ ] (visibility, added 2026-11-17) Untick the servo link in the tree (or select it and press H): the servo disappears, its parts turn grey in the tree, and clicks reach the horn behind it. Shift+H isolates the selection; Alt+H (Unhide) unhides the selected items, or everything if none of them is hidden; H then Alt+H restores what was just hidden. Hidden items come back hidden after reopening a project directory.
 
+### M2 task 8: property panel
+
+- [ ] Select nothing: the Properties dock says "Select a part, link or joint to edit its properties."
+- [ ] Import `coxa-link.step`, select `coxa-frame:1`: the panel shows its name, source and instance path, and "(unassigned)". Set Mass source to Density and type 318 + Enter: Ctrl+Z undoes the whole value change in one step and the field shows the old value.
+- [ ] Select both frame halves (Ctrl+click): "Mass edits apply to all 2 parts"; set the density once for both.
+- [ ] Make a link, tick "Override mass properties": mass, CoM (mm) and six tensor fields (g·mm²) appear; enter the XL330 values (18 g, Ixx 2555.525 …); untick removes the override.
+- [ ] Select a joint: change type, limits (degrees), origin (mm and roll/pitch/yaw degrees: the child moves and its triad follows), axis, damping. Fixed hides the limits; prismatic shows them in mm.
+- [ ] Rename a link to an existing name: a red message in the panel, nothing changes.
+- [ ] The panel never needs a horizontal scroll bar at the default dock width; long rows wrap.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -250,3 +260,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-23: user: renumber. The mating design is task 9; the old tasks 9 to 13 are now 10 to 14 (physics/validation 10, joint sliders 11, save/open 12, export dialog 13, polish 14). Forward references in the design doc, checklists and docstrings were updated; earlier run-log entries keep the numbers that were current when written.
 - 2026-11-23: paused before task 8: four untracked STEP files (`coxa-link`, `femur-link`, `tibia-link`, `test-leg-link`) in `tests/data/hexapod-leg/` that no task explains; inspected read-only (complete link assemblies with fasteners) and asked what they are for and whether to commit them. Nothing else changed.
 - 2026-11-23: answer applied: committed the four link STEP files as fixtures and noted them in `doc/milestones.md`. Continuing with task 8.
+- 2026-11-23: task 8 (property panel) done, needs GUI check: `ui.property_panel.PropertyPanel` in the Properties dock (part: name, mass source and value, override; link: name, override; joint: name, type, axis, origin in mm and RPY degrees, limits, dynamics; multi-part mass edits), display units with SI storage, merged undo per field, refused edits shown in the panel. Fixed a segfault (QScrollArea.setWidget deleting the editor mid-signal) by detaching the old form with deleteLater. Moved `rpy_from_rotation` to `core.transforms` and added `rotation_from_rpy`. Tests: 7 new. Wayland grab with `coxa-link.step`: density 318 kg/m³ set on a frame. All checks pass (442 passed, 1 skipped). Next: task 9 (mating design), which needs the design agreed with the user first.

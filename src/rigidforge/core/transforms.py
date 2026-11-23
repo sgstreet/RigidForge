@@ -119,3 +119,31 @@ def frame_from_axis(
     frame[:3, 2] = z
     frame[:3, 3] = np.asarray(origin, dtype=np.float64)
     return frame
+
+
+def rpy_from_rotation(rot: np.ndarray) -> tuple[float, float, float]:
+    """URDF roll, pitch, yaw (``R = Rz(yaw) Ry(pitch) Rx(roll)``) of a rotation matrix."""
+    r = np.asarray(rot, dtype=np.float64)
+    s = float(-r[2, 0])
+    if abs(s) < 1.0 - 1e-12:
+        pitch = math.asin(s)
+        return (
+            math.atan2(float(r[2, 1]), float(r[2, 2])),
+            pitch,
+            math.atan2(float(r[1, 0]), float(r[0, 0])),
+        )
+    # Gimbal lock: only roll + yaw (or roll - yaw) is determined; put it all in roll.
+    if s > 0.0:
+        return (math.atan2(float(r[0, 1]), float(r[1, 1])), math.pi / 2, 0.0)
+    return (math.atan2(-float(r[0, 1]), float(r[1, 1])), -math.pi / 2, 0.0)
+
+
+def rotation_from_rpy(roll: float, pitch: float, yaw: float) -> NDArray[np.float64]:
+    """Rotation matrix ``R = Rz(yaw) Ry(pitch) Rx(roll)`` (URDF convention)."""
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]])
+    ry = np.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]])
+    rz = np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]])
+    return rz @ ry @ rx

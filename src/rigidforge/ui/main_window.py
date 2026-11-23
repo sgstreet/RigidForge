@@ -1,7 +1,7 @@
 """Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
-The docks hold empty-state text until their tasks fill them in: the project tree (task 4),
-properties (task 8), physics and validation (task 10). The log dock is live.
+The docks hold empty-state text until their tasks fill them in:
+physics and validation (task 10). The project tree, property panel and log dock are live.
 """
 
 import time
@@ -33,6 +33,7 @@ from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.project_tree import ProjectTree
+from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.text import describe_face
 from rigidforge.ui.view_state import ViewState
@@ -169,6 +170,9 @@ class MainWindow(QMainWindow):
             dock.setWidget(self.log_view)
         elif spec.key == "project":
             dock.setWidget(self.tree)
+        elif spec.key == "properties":
+            self.properties = PropertyPanel(self.document, self.selection, spec.empty_text)
+            dock.setWidget(self.properties)
         else:
             empty = QLabel(spec.empty_text)
             empty.setObjectName("empty_state")

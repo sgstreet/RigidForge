@@ -1,0 +1,180 @@
+"""Property panel (M2 task 8), headless: editors change the model through undoable edits."""
+
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit
+from pytestqt.qtbot import QtBot
+
+from rigidforge.core import edits
+from rigidforge.core.geometry import Pose
+from rigidforge.core.kinematics import link_world_transforms
+from rigidforge.core.model import (
+    Density,
+    JointLimits,
+    JointType,
+    MeasuredMass,
+    Part,
+    PartSource,
+    RobotModel,
+    SourceKind,
+)
+from rigidforge.ui.document import ProjectDocument
+from rigidforge.ui.property_panel import PropertyPanel
+from rigidforge.ui.selection import SelectionModel
+
+pytestmark = pytest.mark.gui
+
+
+def _setup(qtbot: QtBot) -> tuple[ProjectDocument, SelectionModel, PropertyPanel]:
+    doc = ProjectDocument()
+    source = PartSource(kind=SourceKind.STEP, asset="frame.step", sha256="0" * 64)
+    model = RobotModel(name="m", parts=[Part(name=f"p{i}", source=source) for i in range(3)])
+    base = edits.make_link_from_parts(model, [model.parts[0].id], "base")
+    arm = edits.make_link_from_parts(model, [model.parts[1].id], "arm")
+    limits = JointLimits(lower=-1.0, upper=1.0, effort=0.5, velocity=2.0)
+    edits.add_joint(model, base.id, arm.id, JointType.REVOLUTE, None, (0.0, 0.0, 1.0), limits, "j")
+    doc.set_model(model)
+    selection = SelectionModel()
+    panel = PropertyPanel(doc, selection, "Select something")
+    qtbot.addWidget(panel)
+    return doc, selection, panel
+
+
+def _spin(panel: PropertyPanel, key: str) -> QDoubleSpinBox:
+    widget = panel.fields[key]
+    assert isinstance(widget, QDoubleSpinBox)
+    return widget
+
+
+def _texts(panel: PropertyPanel) -> str:
+    body = panel.widget()
+    assert body is not None
+    return " ".join(label.text() for label in body.findChildren(QLabel))
+
+
+def test_empty_and_mixed_selections(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    assert "Select something" in _texts(panel)
+    selection.set({doc.model.links[0].id, doc.model.parts[2].id})
+    assert "2 items selected" in _texts(panel)
+
+
+def test_part_name_mass_source_and_density(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    part = doc.model.parts[2]
+    selection.set({part.id})
+    name = panel.fields["name"]
+    assert isinstance(name, QLineEdit)
+    name.setText("bracket")
+    name.editingFinished.emit()
+    assert doc.part(part.id).name == "bracket"  # type: ignore[union-attr]
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Density")
+    assert doc.part(part.id).mass == Density(density=1000.0)  # type: ignore[union-attr]
+    count = doc.undo_stack.count()
+    for value in (300.0, 310.0, 318.0):
+        _spin(panel, "density").setValue(value)
+    assert doc.part(part.id).mass == Density(density=318.0)  # type: ignore[union-attr]
+    assert doc.undo_stack.count() == count + 1  # typed values merge into one undo step
+    doc.undo_stack.undo()
+    assert doc.part(part.id).mass == Density(density=1000.0)  # type: ignore[union-attr]
+    assert _spin(panel, "density").value() == 1000.0  # the form follows undo
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Measured mass")
+    _spin(panel, "measured_mass").setValue(12.5)
+    assert doc.part(part.id).mass == MeasuredMass(mass=0.0125)  # type: ignore[union-attr]
+
+
+def test_density_for_several_parts_at_once(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    selection.set({p.id for p in doc.model.parts})
+    assert "all 3 parts" in _texts(panel)
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Density")
+    _spin(panel, "density").setValue(1240.0)
+    assert all(p.mass == Density(density=1240.0) for p in doc.model.parts)
+
+
+def test_inertia_override_units(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    link = doc.model.links[1]
+    selection.set({link.id})
+    box = panel.fields["override"]
+    assert isinstance(box, QGroupBox)
+    box.setChecked(True)
+    override = doc.link(link.id).inertial_override  # type: ignore[union-attr]
+    assert override is not None
+    _spin(panel, "override.mass").setValue(18.0)
+    _spin(panel, "override.ixx").setValue(2555.525)
+    _spin(panel, "override.com.y").setValue(-9.24)
+    override = doc.link(link.id).inertial_override  # type: ignore[union-attr]
+    assert override is not None
+    assert override.mass == pytest.approx(0.018)
+    assert override.inertia.ixx == pytest.approx(2.555525e-6)
+    assert override.com == pytest.approx((0.0, -0.00924, 0.0))
+    box = panel.fields["override"]
+    assert isinstance(box, QGroupBox)
+    box.setChecked(False)
+    assert doc.link(link.id).inertial_override is None  # type: ignore[union-attr]
+
+
+def test_joint_type_limits_origin_axis_dynamics(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    joint = doc.model.joints[0]
+    arm = joint.child
+    selection.set({joint.id})
+    _spin(panel, "limits.lower").setValue(-45.0)
+    assert doc.joint(joint.id).limits.lower == pytest.approx(-math.pi / 4)  # type: ignore[union-attr]
+    _spin(panel, "origin.xyz.x").setValue(43.5)
+    _spin(panel, "origin.rpy.z").setValue(90.0)
+    frame = link_world_transforms(doc.model)[arm]
+    assert frame[:3, 3] == pytest.approx((0.0435, 0.0, 0.0))
+    assert np.allclose(frame[:3, 0], (0.0, 1.0, 0.0), atol=1e-12)
+    _spin(panel, "axis.y").setValue(1.0)
+    _spin(panel, "axis.z").setValue(0.0)
+    assert doc.joint(joint.id).axis == (0.0, 1.0, 0.0)  # type: ignore[union-attr]
+    _spin(panel, "dynamics.damping").setValue(0.05)
+    assert doc.joint(joint.id).dynamics.damping == 0.05  # type: ignore[union-attr]
+    type_box = panel.fields["type"]
+    assert isinstance(type_box, QComboBox)
+    type_box.setCurrentIndex(type_box.findData(JointType.FIXED))
+    assert doc.joint(joint.id).limits is None  # type: ignore[union-attr]
+    assert "limits.lower" not in panel.fields
+    type_box = panel.fields["type"]
+    assert isinstance(type_box, QComboBox)
+    type_box.setCurrentIndex(type_box.findData(JointType.PRISMATIC))
+    limits = doc.joint(joint.id).limits  # type: ignore[union-attr]
+    assert limits is not None and limits.upper == pytest.approx(0.01)
+    assert _spin(panel, "limits.upper").value() == pytest.approx(10.0)  # shown in mm
+
+
+def test_refused_edit_shows_an_error_and_keeps_the_model(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    arm = doc.model.links[1]
+    selection.set({arm.id})
+    before = doc.model.model_copy(deep=True)
+    name = panel.fields["name"]
+    assert isinstance(name, QLineEdit)
+    name.setText("base")
+    name.editingFinished.emit()
+    assert doc.model == before
+    assert "already used" in panel.error and "already used" in _texts(panel)
+    name = panel.fields["name"]
+    assert isinstance(name, QLineEdit) and name.text() == "arm"
+
+
+def test_panel_is_in_the_properties_dock(qtbot: QtBot) -> None:
+    from rigidforge.ui.main_window import MainWindow
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    assert window.docks["properties"].widget() is window.properties
+    assert isinstance(Pose(), Pose)

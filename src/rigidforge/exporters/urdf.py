@@ -11,7 +11,6 @@ Output is deterministic: model order, ``repr`` floats with ``-0.0`` normalised, 
 attribute order. Features URDF cannot express (loop constraints) are reported as warnings.
 """
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -22,7 +21,7 @@ from lxml.etree import _Element as Element  # pyright: ignore[reportPrivateUsage
 
 from rigidforge.core.geometry import Pose
 from rigidforge.core.model import Joint, JointType, Link, RobotModel
-from rigidforge.core.transforms import rotation_from_quat
+from rigidforge.core.transforms import rotation_from_quat, rpy_from_rotation
 from rigidforge.core.validation import validate
 from rigidforge.exporters.common import MeshRef, format_number
 from rigidforge.physics.inertia import MassProperties
@@ -51,23 +50,6 @@ def _num(x: float) -> str:
 
 def _vec(v: Sequence[float]) -> str:
     return " ".join(_num(float(x)) for x in v)
-
-
-def rpy_from_rotation(rot: np.ndarray) -> tuple[float, float, float]:
-    """URDF roll, pitch, yaw (``R = Rz(yaw) Ry(pitch) Rx(roll)``) of a rotation matrix."""
-    r = np.asarray(rot, dtype=np.float64)
-    s = float(-r[2, 0])
-    if abs(s) < 1.0 - 1e-12:
-        pitch = math.asin(s)
-        return (
-            math.atan2(float(r[2, 1]), float(r[2, 2])),
-            pitch,
-            math.atan2(float(r[1, 0]), float(r[0, 0])),
-        )
-    # Gimbal lock: only roll + yaw (or roll - yaw) is determined; put it all in roll.
-    if s > 0.0:
-        return (math.atan2(float(r[0, 1]), float(r[1, 1])), math.pi / 2, 0.0)
-    return (math.atan2(-float(r[0, 1]), float(r[1, 1])), -math.pi / 2, 0.0)
 
 
 def _origin(parent: Element, xyz: Sequence[float], rot: np.ndarray) -> None:
