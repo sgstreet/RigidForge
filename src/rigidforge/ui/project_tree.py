@@ -1,7 +1,8 @@
 """Project tree: links (with their parts), joints and unassigned parts (M2 task 4).
 
-Unassigned parts are grouped by source file, then by the file's STEP assembly hierarchy
-(``PartSource.assembly_path``), and each part row shows its instance name. Selecting a file
+Parts are grouped by source file, then by the file's STEP assembly hierarchy
+(``PartSource.assembly_path``), under each link and under Unassigned parts alike, and each
+part row shows its instance name. Selecting a file
 or sub-assembly node selects all the parts under it, so a whole imported assembly is one
 click (for "Make link from selection" in task 6).
 
@@ -33,6 +34,8 @@ KIND_ROLE = Qt.ItemDataRole.UserRole + 2
 PARTS_ROLE = Qt.ItemDataRole.UserRole + 3
 """For assembly nodes: the UUID strings of every part under the node."""
 ASSEMBLY = "assembly"
+FILE_ROLE = Qt.ItemDataRole.UserRole + 4
+"""True on file nodes (the top of a file's grouping), False on sub-assembly nodes."""
 
 GROUP_LINKS = "links"
 GROUP_JOINTS = "joints"
@@ -97,8 +100,7 @@ class ProjectTree(QTreeView):
                         "No parts and no inertial override: this link has no mass.\n"
                         "Fine for a frame-only link; a moving link needs parts or an override."
                     )
-                for part in parts:
-                    row.appendRow(self._part_item(part))
+                self._add_by_file(row, parts, scope=f"link:{link.id}:")
                 links.appendRow(row)
             joints = self._group(GROUP_JOINTS, "Joints", len(doc.model.joints))
             for joint in doc.model.joints:
@@ -107,7 +109,7 @@ class ProjectTree(QTreeView):
                 joints.appendRow(self._item(label, joint.id, ItemKind.JOINT))
             unassigned_parts = doc.unassigned_parts()
             unassigned = self._group(GROUP_UNASSIGNED, "Unassigned parts", len(unassigned_parts))
-            self._add_by_file(unassigned, unassigned_parts)
+            self._add_by_file(unassigned, unassigned_parts, scope="unassigned:")
             for group in (links, joints, unassigned):
                 self._model.appendRow(group)
             self._restore_expansion()
@@ -145,15 +147,22 @@ class ProjectTree(QTreeView):
         item.setToolTip(f"{part.name}\n{path}\n{part.source.asset}")
         return item
 
-    def _add_by_file(self, parent: QStandardItem, parts: list[Part]) -> None:
-        """File nodes, then sub-assembly nodes, then part rows named by instance."""
+    def _add_by_file(self, parent: QStandardItem, parts: list[Part], scope: str) -> None:
+        """File nodes, then sub-assembly nodes, then part rows named by instance.
+
+        Used under each link and under Unassigned parts. ``scope`` keeps node keys (and so
+        remembered expansion) separate for each place a file appears.
+        """
         nodes: dict[str, tuple[QStandardItem, list[str]]] = {}
 
-        def node(key: str, label: str, under: QStandardItem, tooltip: str) -> QStandardItem:
+        def node(
+            key: str, label: str, under: QStandardItem, tooltip: str, is_file: bool = False
+        ) -> QStandardItem:
             if key not in nodes:
                 item = QStandardItem(label)
                 item.setData(key, ID_ROLE)
                 item.setData(ASSEMBLY, KIND_ROLE)
+                item.setData(is_file, FILE_ROLE)
                 item.setToolTip(tooltip)
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 under.appendRow(item)
@@ -163,8 +172,8 @@ class ProjectTree(QTreeView):
         for part in parts:
             source = part.source
             file_label = Path(source.original_path).name if source.original_path else source.asset
-            file_key = f"file:{source.sha256}:{source.asset}"
-            here = node(file_key, file_label, parent, source.asset)
+            file_key = f"{scope}file:{source.sha256}:{source.asset}"
+            here = node(file_key, file_label, parent, source.asset, is_file=True)
             chain = [file_key]
             for depth in range(len(source.assembly_path) - 1):
                 prefix = source.assembly_path[: depth + 1]
@@ -228,24 +237,24 @@ class ProjectTree(QTreeView):
         (self._expanded if collapsed else self._collapsed).discard(key)
 
     def _restore_expansion(self) -> None:
-        """Groups, links and files start expanded, sub-assemblies collapsed; the user's
+        """Groups, links and file nodes start expanded, sub-assemblies collapsed; the user's
         choices win."""
 
-        def walk(item: QStandardItem, depth: int) -> None:
+        def walk(item: QStandardItem) -> None:
             if not item.hasChildren():
                 return
             key = self._expansion_key(item.index())
-            default = not (item.data(KIND_ROLE) == ASSEMBLY and depth > 2)
+            default = not (item.data(KIND_ROLE) == ASSEMBLY and not item.data(FILE_ROLE))
             if key in self._collapsed:
                 default = False
             elif key in self._expanded:
                 default = True
             self.setExpanded(item.index(), default)
             for row in range(item.rowCount()):
-                walk(item.child(row), depth + 1)
+                walk(item.child(row))
 
         for row in range(self._model.rowCount()):
-            walk(self._model.item(row), 1)
+            walk(self._model.item(row))
 
     # -- selection -----------------------------------------------------------------------
 

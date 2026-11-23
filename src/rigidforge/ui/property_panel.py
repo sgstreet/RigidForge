@@ -302,7 +302,23 @@ class PropertyPanel(QScrollArea):
             form.addRow("Instance:", _wrapped(path))
             link = self.document.link(first.link) if first.link else None
             form.addRow("Link:", _wrapped(link.name if link else "(unassigned)"))
-        mass = self._group(layout, "Mass")
+        self._mass_group(layout, parts, "Mass")
+        if not many:
+            self._override_group(layout, first.id, first.inertial_override, "part file frame")
+
+    def _mass_group(
+        self, layout: QVBoxLayout, parts: list[Part], title: str, note: str | None = None
+    ) -> None:
+        """One mass editor for these parts; a change applies to every one of them."""
+        first = parts[0]
+        many = len(parts) > 1
+        mass = self._group(layout, title)
+        if note:
+            mass.addRow(_wrapped(note))
+        if many and len({repr(p.mass) for p in parts}) > 1:
+            mass.addRow(
+                _wrapped(f"The parts differ; showing {first.name}. A change applies to all.")
+            )
         combo = QComboBox()
         combo.addItems(MASS_SOURCES)
         combo.setCurrentText(mass_source_label(first.mass))
@@ -336,9 +352,7 @@ class PropertyPanel(QScrollArea):
             spin = _spin(first.mass.mass * G, 0.0, 1e9, 3, 0.1)
             self.fields["measured_mass"] = spin
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
-            mass.addRow("Measured mass (g):", spin)
-        if not many:
-            self._override_group(layout, first.id, first.inertial_override, "part file frame")
+            mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
 
     # -- links ---------------------------------------------------------------------------
 
@@ -347,6 +361,13 @@ class PropertyPanel(QScrollArea):
         self._name_row(form, link.id, link.name)
         parts = self.document.parts_of_link(link.id)
         form.addRow("Parts:", QLabel(str(len(parts))))
+        if parts:
+            note = (
+                "The override below is set, so these part masses are not used for this link."
+                if link.inertial_override is not None
+                else None
+            )
+            self._mass_group(layout, parts, f"Mass of its {len(parts)} parts", note)
         self._override_group(layout, link.id, link.inertial_override, "link frame")
 
     # -- inertia override ----------------------------------------------------------------

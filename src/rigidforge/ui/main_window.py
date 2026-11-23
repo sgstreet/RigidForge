@@ -356,6 +356,7 @@ class MainWindow(QMainWindow):
         self.selection.prune(self.document.all_ids())
         self.view_state.prune(self.document.all_ids())
         self._on_view_state_changed()
+        self._on_selection_changed(self.selection.ids)  # names in the status bar may change
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
         """Highlight selected parts, and every part of a selected link."""

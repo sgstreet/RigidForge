@@ -203,3 +203,36 @@ def test_long_names_wrap_and_rows_get_their_full_height(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: instance.height() >= instance.heightForWidth(instance.width()))
     assert instance.heightForWidth(instance.width()) > instance.fontMetrics().height() * 2
     assert panel.horizontalScrollBar().maximum() == 0
+
+
+def test_link_form_edits_the_mass_of_all_its_parts(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    link = doc.model.links[0]
+    source = doc.model.parts[2]
+    doc.execute("move", lambda m: edits.assign_parts(m, [source.id], link.id))
+    selection.set({link.id})
+    assert "Mass of its 2 parts" in " ".join(
+        b.title()
+        for b in panel.widget().findChildren(QGroupBox)  # type: ignore[union-attr]
+    )
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Density")
+    _spin(panel, "density").setValue(318.0)
+    assert all(p.mass == Density(density=318.0) for p in doc.parts_of_link(link.id))
+    assert doc.model.parts[1].mass is None  # the other link's part is untouched
+    box = panel.fields["override"]
+    assert isinstance(box, QGroupBox)
+    box.setChecked(True)
+    assert "not used for this link" in _texts(panel)
+
+
+def test_status_bar_follows_a_rename(qtbot: QtBot) -> None:
+    from rigidforge.ui.main_window import MainWindow
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    link = window.edit_actions.do_add_link()
+    assert link is not None
+    window.edit_actions.do_rename("coxa")
+    assert window.statusBar().currentMessage() == "Selected coxa"
