@@ -4,21 +4,22 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M2 (GUI over the M1 core)
 - **Branch:** `m2-gui`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-Four untracked STEP files appeared in `tests/data/hexapod-leg/` on 2026-11-20 (5.4 MB in total), and no task explains them, so the loop has not touched them and has not started task 8. Read-only inspection: each is a complete link assembly in millimetres, with fasteners.
-- `coxa-link.step` and `femur-link.step`: two frame halves, the XL330 servo (16 leaves), drive horn, idle horn, idle cap and M2 screws (39 leaves each).
-- `tibia-link.step`: two tibia frame halves, the shaft, a new `foot` part, horns, cap, M2 screws, button-head bolts and hex nuts (25 leaves).
-- `test-leg-link.step`: two `test-fixture-frame` halves, a coxa servo, brass M2 inserts and screws (34 leaves).
-
-What are they for, and may the loop commit them as test fixtures (one separate "test data" commit on `m2-gui`) and then continue with task 8?
-Recommended: yes, commit them as fixtures, and note in `doc/milestones.md` (hexapod leg fixture section) that they are pre-assembled links for the mating design (task 9) and for GUI testing; the loop will not change the M1 leg build that uses the individual part files.
-Answer:
+(none)
 
 ## Answered questions
 
+- 2026-11-23: Four untracked STEP files appeared in `tests/data/hexapod-leg/` on 2026-11-20 (5.4 MB in total), and no task explains them, so the loop has not touched them and has not started task 8. Read-only inspection: each is a complete link assembly in millimetres, with fasteners.
+    - `coxa-link.step` and `femur-link.step`: two frame halves, the XL330 servo (16 leaves), drive horn, idle horn, idle cap and M2 screws (39 leaves each).
+    - `tibia-link.step`: two tibia frame halves, the shaft, a new `foot` part, horns, cap, M2 screws, button-head bolts and hex nuts (25 leaves).
+    - `test-leg-link.step`: two `test-fixture-frame` halves, a coxa servo, brass M2 inserts and screws (34 leaves).
+    
+    What are they for, and may the loop commit them as test fixtures (one separate "test data" commit on `m2-gui`) and then continue with task 8?
+    Recommended: yes, commit them as fixtures, and note in `doc/milestones.md` (hexapod leg fixture section) that they are pre-assembled links for the mating design (task 9) and for GUI testing; the loop will not change the M1 leg build that uses the individual part files.
+    Answer: yes, commit them (user, in chat, 2026-11-23).
 - 2026-11-18: after trying the two-pick mate (and "delete joint returns the child"), the user asked to undo the joint mate selection and restore the previous behaviour: "we need to develop a better method and model". Reverted 4791f57, 41d912f and ba8ee5a in one commit; the code is back to 11ffa23 (one-pick Ctrl+J, visibility and Unhide kept). Mating is now an open design item (design doc section 8, CLAUDE.md open items, milestones task 7) to be designed with the user before any rebuild.
 - 2026-11-17: the user could not pick a servo horn link hidden by the servo link; asked for a link visibility toggle and whether a link can be dragged elsewhere in the viewport. Done: visibility (tree checkboxes, Hide H, Isolate Shift+H, Show All Alt+H, saved in workspace.json; hidden parts are unpickable). Dragging: not done; a view-only offset would make picks disagree with the model, and moving geometry is a model edit (exact link frames come in task 8). User decided (2026-11-17): no dragging; hiding is enough.
 - 2026-11-17: is it intended that an empty link stays in the tree? Answer: yes (frame-only links, links about to be refilled; auto-deleting would drop joints), but empty links should be visible. User agreed to: a `link_without_mass` validation warning (stronger message for a moving link) and "(empty)" in grey in the tree.
@@ -248,3 +249,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-23: user: add a task after task 8 for the mating design. Added as task 8a (numbered so that tasks 9 to 13, which docs and logs refer to by number, keep their numbers); depends on 7 and 8; its design must be agreed with the user before any code.
 - 2026-11-23: user: renumber. The mating design is task 9; the old tasks 9 to 13 are now 10 to 14 (physics/validation 10, joint sliders 11, save/open 12, export dialog 13, polish 14). Forward references in the design doc, checklists and docstrings were updated; earlier run-log entries keep the numbers that were current when written.
 - 2026-11-23: paused before task 8: four untracked STEP files (`coxa-link`, `femur-link`, `tibia-link`, `test-leg-link`) in `tests/data/hexapod-leg/` that no task explains; inspected read-only (complete link assemblies with fasteners) and asked what they are for and whether to commit them. Nothing else changed.
+- 2026-11-23: answer applied: committed the four link STEP files as fixtures and noted them in `doc/milestones.md`. Continuing with task 8.
