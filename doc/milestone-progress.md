@@ -4,11 +4,18 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M2 (GUI over the M1 core)
 - **Branch:** `m2-gui`
-- **Status:** READY
+- **Status:** BLOCKED
 
 ## Pending question
 
-(none)
+Four untracked STEP files appeared in `tests/data/hexapod-leg/` on 2026-11-20 (5.4 MB in total), and no task explains them, so the loop has not touched them and has not started task 8. Read-only inspection: each is a complete link assembly in millimetres, with fasteners.
+- `coxa-link.step` and `femur-link.step`: two frame halves, the XL330 servo (16 leaves), drive horn, idle horn, idle cap and M2 screws (39 leaves each).
+- `tibia-link.step`: two tibia frame halves, the shaft, a new `foot` part, horns, cap, M2 screws, button-head bolts and hex nuts (25 leaves).
+- `test-leg-link.step`: two `test-fixture-frame` halves, a coxa servo, brass M2 inserts and screws (34 leaves).
+
+What are they for, and may the loop commit them as test fixtures (one separate "test data" commit on `m2-gui`) and then continue with task 8?
+Recommended: yes, commit them as fixtures, and note in `doc/milestones.md` (hexapod leg fixture section) that they are pre-assembled links for the mating design (task 9) and for GUI testing; the loop will not change the M1 leg build that uses the individual part files.
+Answer:
 
 ## Answered questions
 
@@ -240,3 +247,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-18: user: revert the joint mate. Reverted the two-pick mate and delete-restores-child commits; behaviour is the one-pick joint of d311b88 again, with visibility and Unhide kept. Mating recorded as an open design item. All checks pass. Task 7 stays DONE (needs GUI check) for the one-pick flow; the loop moves on to task 8, but must not build any mating behaviour until the design is agreed.
 - 2026-11-23: user: add a task after task 8 for the mating design. Added as task 8a (numbered so that tasks 9 to 13, which docs and logs refer to by number, keep their numbers); depends on 7 and 8; its design must be agreed with the user before any code.
 - 2026-11-23: user: renumber. The mating design is task 9; the old tasks 9 to 13 are now 10 to 14 (physics/validation 10, joint sliders 11, save/open 12, export dialog 13, polish 14). Forward references in the design doc, checklists and docstrings were updated; earlier run-log entries keep the numbers that were current when written.
+- 2026-11-23: paused before task 8: four untracked STEP files (`coxa-link`, `femur-link`, `tibia-link`, `test-leg-link`) in `tests/data/hexapod-leg/` that no task explains; inspected read-only (complete link assemblies with fasteners) and asked what they are for and whether to commit them. Nothing else changed.
