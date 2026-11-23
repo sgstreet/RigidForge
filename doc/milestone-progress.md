@@ -58,6 +58,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | TODO |
+| 8a | Mating design (design with the user first, then build) | TODO |
 | 9 | Live physics/validation panel | TODO |
 | 10 | Joint slider preview | TODO |
 | 11 | Save/open/recover | TODO |
@@ -237,3 +238,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user: no link dragging in the viewport; hiding is enough.
 - 2026-11-17: user: replace Show All with Unhide. Alt+H now unhides the selected items (and a selected part's hidden link), or everything if none is hidden; Hide keeps the selection so H, Alt+H round-trips.
 - 2026-11-18: user: revert the joint mate. Reverted the two-pick mate and delete-restores-child commits; behaviour is the one-pick joint of d311b88 again, with visibility and Unhide kept. Mating recorded as an open design item. All checks pass. Task 7 stays DONE (needs GUI check) for the one-pick flow; the loop moves on to task 8, but must not build any mating behaviour until the design is agreed.
+- 2026-11-23: user: add a task after task 8 for the mating design. Added as task 8a (numbered so that tasks 9 to 13, which docs and logs refer to by number, keep their numbers); depends on 7 and 8; its design must be agreed with the user before any code.
