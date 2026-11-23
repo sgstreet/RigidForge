@@ -178,3 +178,28 @@ def test_panel_is_in_the_properties_dock(qtbot: QtBot) -> None:
     qtbot.addWidget(window)
     assert window.docks["properties"].widget() is window.properties
     assert isinstance(Pose(), Pose)
+
+
+def test_long_names_wrap_and_rows_get_their_full_height(qtbot: QtBot) -> None:
+    from rigidforge.ui.property_panel import ZWSP, breakable
+
+    assert breakable("a-b_c.d") == f"a-{ZWSP}b_{ZWSP}c.{ZWSP}d"
+    doc, selection, panel = _setup(qtbot)
+    long_path = ["xl330-servo:1", "XL330_B3B_EH:1", "94387A515-M2-8-JIS-Steel-PHS:1"]
+    part = doc.model.parts[2]
+    source = part.source.model_copy(
+        update={"assembly_path": long_path, "original_path": "/cad/coxa-link.step"}
+    )
+    doc.execute("src", lambda m: edits.set_fields(m, part.id, source=source))
+    panel.resize(240, 600)
+    panel.show()
+    qtbot.waitExposed(panel)
+    selection.set({part.id})
+    body = panel.widget()
+    assert body is not None
+    labels = {lab.text().replace(ZWSP, ""): lab for lab in body.findChildren(QLabel)}
+    assert "coxa-link.step" in labels
+    instance = labels[" / ".join(long_path)]
+    qtbot.waitUntil(lambda: instance.height() >= instance.heightForWidth(instance.width()))
+    assert instance.heightForWidth(instance.width()) > instance.fontMetrics().height() * 2
+    assert panel.horizontalScrollBar().maximum() == 0

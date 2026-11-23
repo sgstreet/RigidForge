@@ -15,11 +15,13 @@ on every frame of a link at once. Other mixed selections show a count only.
 
 import math
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import numpy as np
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -105,9 +107,20 @@ def _spin(
     return spin
 
 
+ZWSP = "\u200b"
+"""Zero-width space: a line-break opportunity that draws nothing."""
+
+
+def breakable(text: str) -> str:
+    """Allow long CAD names (no spaces) to wrap after - _ . / : characters."""
+    for ch in "-_./:":
+        text = text.replace(ch, ch + ZWSP)
+    return text
+
+
 def _wrapped(text: str) -> QLabel:
-    label = QLabel(text)
-    label.setWordWrap(True)
+    label = QLabel(breakable(text))
+    label.setWordWrap(True)  # not selectable: a copy would include the zero-width spaces
     return label
 
 
@@ -166,7 +179,6 @@ class PropertyPanel(QScrollArea):
         self.fields = {}
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         doc, ids = self.document, self.selection.ids
         kinds = {doc.kind_of(i) for i in ids}
         if not ids or None in kinds:
@@ -190,6 +202,9 @@ class PropertyPanel(QScrollArea):
             error.setWordWrap(True)
             error.setStyleSheet("color: palette(highlight); font-weight: 600;")
             layout.addWidget(error)
+        # A trailing stretch keeps the groups at the top. (Aligning the layout to the top
+        # instead would size each group from its sizeHint, ignoring wrapped rows' heights.)
+        layout.addStretch(1)
         # The edit that triggered this rebuild usually comes from a signal of a widget in the
         # old form. setWidget would delete that widget while its signal is still running
         # (a crash), so detach the old form and let Qt delete it once control returns.
@@ -198,6 +213,25 @@ class PropertyPanel(QScrollArea):
             old.hide()
             old.deleteLater()
         self.setWidget(body)
+        self._fit()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Give the form the height its wrapped rows need at the current width.
+
+        QScrollArea sizes its widget from ``sizeHint`` and ignores height-for-width, so
+        wrapped labels would keep one line of height and be cut off.
+        """
+        body = self.widget()
+        layout = body.layout() if body is not None else None
+        if body is None or layout is None:
+            return
+        width = self.viewport().width()
+        height = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else -1
+        body.setMinimumHeight(max(height, layout.totalMinimumSize().height()))
 
     def _message(self, layout: QVBoxLayout, text: str) -> None:
         label = QLabel(text)
@@ -259,8 +293,13 @@ class PropertyPanel(QScrollArea):
             form.addRow(_wrapped(f"Mass edits apply to all {len(parts)} parts."))
         else:
             self._name_row(form, first.id, first.name)
-            path = " / ".join(first.source.assembly_path) or "(single shape)"
-            form.addRow("Source:", _wrapped(f"{first.source.asset}\n{path}"))
+            source = first.source
+            file_name = Path(source.original_path).name if source.original_path else source.asset
+            file_label = _wrapped(file_name)
+            file_label.setToolTip(f"Stored as assets/{source.asset}")
+            form.addRow("File:", file_label)
+            path = " / ".join(source.assembly_path) or "(single shape)"
+            form.addRow("Instance:", _wrapped(path))
             link = self.document.link(first.link) if first.link else None
             form.addRow("Link:", _wrapped(link.name if link else "(unassigned)"))
         mass = self._group(layout, "Mass")
