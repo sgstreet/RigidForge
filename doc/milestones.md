@@ -92,15 +92,15 @@ Open the app, import a STEP file, see the part tree and a 3D view, click a part 
 5. Face picking: triangle pick -> `face_id` -> `TopoDS_Face`; highlight; report surface type (cylinder axis / plane normal) via `BRepAdaptor_Surface`. -> 3
 6. Command layer + `QUndoStack`: add/remove link, set joint, edit properties as model commands. Includes assigning parts to links: "Make link from selection" (one new link holding the selected parts, so a multi-part STEP file becomes one rigid body) and moving parts between links or back to unassigned, all undoable. -> 4
 7. Joint creation by snapping: axis from picked cylinder, origin from face; store numeric frame, snap ref as hint only; joint frame gizmo. -> 5, 6
-   - Open (2026-11-18): bringing a separately imported child onto its parent (mating). A two-pick mate was built and reverted at the user's request: "we need to develop a better method and model". This is now task 8a; until it is done, Ctrl+J is the one-pick joint, which records the child where it is.
+   - Open (2026-11-18): bringing a separately imported child onto its parent (mating). A two-pick mate was built and reverted at the user's request: "we need to develop a better method and model". This is now task 9; until it is done, Ctrl+J is the one-pick joint, which records the child where it is.
 8. Property panel: mass source (density x volume vs explicit), joint limits/type/axis, manual inertia override. -> 6
-8a. Mating design (added 2026-11-23 at the user's request; numbered 8a so later task numbers stay stable). Design with the user, then build: how a joint brings a separately imported child onto its parent (what is picked, how the child moves, face-to-face vs coaxial, rotation and offset about the axis), what the model stores about a mate beyond the numeric joint frame, and what undo, deleting the joint, re-import and saving do with it. Record the agreed design in the design doc (section 7 model, section 8 open item closed) before writing code; then implement it with headless tests of the mate math and a GUI checklist. Lessons from the reverted attempt are in design doc section 8. -> 7, 8
+9. Mating design (added 2026-11-23 at the user's request; later tasks renumbered). Design with the user, then build: how a joint brings a separately imported child onto its parent (what is picked, how the child moves, face-to-face vs coaxial, rotation and offset about the axis), what the model stores about a mate beyond the numeric joint frame, and what undo, deleting the joint, re-import and saving do with it. Record the agreed design in the design doc (section 7 model, section 8 open item closed) before writing code; then implement it with headless tests of the mate math and a GUI checklist. Lessons from the reverted attempt are in design doc section 8. -> 7, 8
    - Open before starting: the design, agreed with the user. The loop asks rather than builds.
-9. Live physics/validation panel: recompute via cache (keyed by hash), show inertia ellipsoid/CoM marker, list validation errors, click error -> select item. -> 4, 8
-10. Joint slider preview (FK with scipy), values saved in `workspace.json`. -> 7
-11. Save/open/recover: file dialogs, autosave recovery file, lock file, stale-source hint (no re-import yet). -> 6
-12. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. -> 9
-13. Polish: error dialogs for unsupported STEP, empty states, shortcuts.
+10. Live physics/validation panel: recompute via cache (keyed by hash), show inertia ellipsoid/CoM marker, list validation errors, click error -> select item. -> 4, 8
+11. Joint slider preview (FK with scipy), values saved in `workspace.json`. -> 7
+12. Save/open/recover: file dialogs, autosave recovery file, lock file, stale-source hint (no re-import yet). -> 6
+13. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. -> 10
+14. Polish: error dialogs for unsupported STEP, empty states, shortcuts.
 
 Tasks 5 and 6 can run in parallel after 3/4.
 

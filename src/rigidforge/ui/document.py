@@ -8,7 +8,7 @@ directly from the UI: it would bypass undo.
 Geometry: imported files are tessellated in worker processes (``rigidforge.jobs``). The
 resulting ``LoadedStep`` is kept by file sha256, which is also the key of the file's copy in
 ``assets/``, so a part finds its mesh through ``PartSource.sha256`` and ``assembly_path``.
-Without a project directory, copies wait in ``pending_assets`` until the first save (task 11).
+Without a project directory, copies wait in ``pending_assets`` until the first save (task 12).
 """
 
 from collections.abc import Callable

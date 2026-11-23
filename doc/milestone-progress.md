@@ -58,12 +58,12 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | TODO |
-| 8a | Mating design (design with the user first, then build) | TODO |
-| 9 | Live physics/validation panel | TODO |
-| 10 | Joint slider preview | TODO |
-| 11 | Save/open/recover | TODO |
-| 12 | Export dialog | TODO |
-| 13 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport) |
+| 9 | Mating design (design with the user first, then build) | TODO |
+| 10 | Live physics/validation panel | TODO |
+| 11 | Joint slider preview | TODO |
+| 12 | Save/open/recover | TODO |
+| 13 | Export dialog | TODO |
+| 14 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport) |
 
 ## M1 status (done, tag `m1`)
 
@@ -135,7 +135,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] With a project directory (`uv run rforge-gui /tmp/t.rforge`): rotate the view, quit, relaunch: the camera comes back.
 - [ ] Resizing the window and dragging docks does not distort or blank the 3D view; HiDPI looks sharp.
 - [ ] No `vtkOpenGLRenderWindow ... Failed to get red color buffer size` lines in the terminal at start-up (reported by the user 2026-11-17, now hidden).
-- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 13 otherwise).
+- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 14 otherwise).
 
 ### M2 task 4: project tree and selection
 
@@ -149,7 +149,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] (grouping) Under "Unassigned parts" each imported file is a node with a part count; the XL330 shows its case parts, screws and LED cap, plus two connector sub-assemblies `XL330_B3B_EH:1 (4)` and `:2 (4)` (collapsed).
 - [ ] Click the `xl330-Body.step (16)` node: all 16 parts turn orange and their rows are selected. Click a connector node: only its shell and 3 pins.
 - [ ] Click a pin in the 3D view: its connector expands in the tree to show the selected row.
-- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for task 13 (polish).
+- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for polish (now task 14).
 
 ### M2 task 5: face picking
 
@@ -239,3 +239,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-17: user: replace Show All with Unhide. Alt+H now unhides the selected items (and a selected part's hidden link), or everything if none is hidden; Hide keeps the selection so H, Alt+H round-trips.
 - 2026-11-18: user: revert the joint mate. Reverted the two-pick mate and delete-restores-child commits; behaviour is the one-pick joint of d311b88 again, with visibility and Unhide kept. Mating recorded as an open design item. All checks pass. Task 7 stays DONE (needs GUI check) for the one-pick flow; the loop moves on to task 8, but must not build any mating behaviour until the design is agreed.
 - 2026-11-23: user: add a task after task 8 for the mating design. Added as task 8a (numbered so that tasks 9 to 13, which docs and logs refer to by number, keep their numbers); depends on 7 and 8; its design must be agreed with the user before any code.
+- 2026-11-23: user: renumber. The mating design is task 9; the old tasks 9 to 13 are now 10 to 14 (physics/validation 10, joint sliders 11, save/open 12, export dialog 13, polish 14). Forward references in the design doc, checklists and docstrings were updated; earlier run-log entries keep the numbers that were current when written.
