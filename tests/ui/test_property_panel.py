@@ -318,11 +318,12 @@ def test_single_part_file_placement_is_editable(qtbot: QtBot) -> None:
     assert "placement.xyz.y" not in panel.fields  # part of a 16-part assembly: read-only
 
 
-def test_orient_geometry_turns_shifts_and_centres_a_links_parts(qtbot: QtBot) -> None:
+def test_orient_geometry_fields_buttons_centre_and_reset_to_cad(qtbot: QtBot) -> None:
     from pathlib import Path
 
     from PySide6.QtWidgets import QPushButton
 
+    from rigidforge.core.transforms import matrix_from_pose
     from rigidforge.jobs import load_step
 
     hexapod = Path(__file__).parent.parent / "data" / "hexapod-leg"
@@ -333,31 +334,42 @@ def test_orient_geometry_turns_shifts_and_centres_a_links_parts(qtbot: QtBot) ->
     parts = doc.add_step(load_step(hexapod / "xl330-Body.step"), hexapod / "xl330-Body.step")
     link = doc.execute("make", lambda m: edits.make_link_from_parts(m, parts))
     selection.set({link.id})
-    before = {d.part_id: d.transform.copy() for d in doc.part_displays()}
+    cad = doc.cad_placements(link.id)
     frame = link_world_transforms(doc.model)[link.id].copy()
-    count = doc.undo_stack.count()
-    button = panel.fields["orient.x+90"]
-    assert isinstance(button, QPushButton)
-    button.click()
-    turn = np.eye(4)
-    turn[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
-    after = {d.part_id: d.transform for d in doc.part_displays()}
-    assert all(np.allclose(after[k], turn @ before[k], atol=1e-12) for k in before)
+
+    def click(key: str) -> None:
+        button = panel.fields[key]
+        assert isinstance(button, QPushButton)
+        button.click()
+
+    assert all(
+        _spin(panel, f"orient.{k}.{a}").value() == 0.0 for k in ("rpy", "xyz") for a in "xyz"
+    )
+    click("orient.x+90")
+    assert _spin(panel, "orient.rpy.x").value() == pytest.approx(90.0)  # the field follows
     assert np.allclose(link_world_transforms(doc.model)[link.id], frame)  # axes unchanged
-    assert doc.undo_stack.count() == count + 1
-    _spin(panel, "orient.xyz.z").setValue(5.0)
-    apply = panel.fields["orient.apply"]
-    assert isinstance(apply, QPushButton)
-    apply.click()
-    shifted = {d.part_id: d.transform for d in doc.part_displays()}
-    assert all(np.allclose(shifted[k][:3, 3] - after[k][:3, 3], (0, 0, 0.005)) for k in after)
-    centre = panel.fields["orient.centre"]
-    assert isinstance(centre, QPushButton)
-    centre.click()
+    _spin(panel, "orient.xyz.z").setValue(5.0)  # absolute: 5 mm from CAD
+    offset = doc.link_geometry_offset(link.id)
+    assert offset is not None and offset[2, 3] == pytest.approx(0.005)
+    assert offset[:3, :3] == pytest.approx(np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]), abs=1e-12)
+    click("orient.centre")
     bounds = doc.link_geometry_bounds(link.id)
     assert bounds is not None and np.allclose((bounds[0] + bounds[1]) / 2, 0.0, atol=1e-12)
-    doc.undo_stack.undo()
-    doc.undo_stack.undo()
-    doc.undo_stack.undo()
-    restored = {d.part_id: d.transform for d in doc.part_displays()}
-    assert all(np.allclose(restored[k], before[k]) for k in before)
+    count = doc.undo_stack.count()
+    click("orient.centre")  # already centred: nothing, and no undo step
+    assert doc.undo_stack.count() == count
+    click("orient.reset")
+    assert all(np.allclose(matrix_from_pose(doc.part(k).placement), cad[k]) for k in cad)  # type: ignore[union-attr]
+    assert (
+        _spin(panel, "orient.rpy.x").value() == 0.0 and _spin(panel, "orient.xyz.z").value() == 0.0
+    )
+    count = doc.undo_stack.count()
+    click("orient.reset")  # already at CAD: no undo step
+    assert doc.undo_stack.count() == count
+    moved = np.eye(4)
+    moved[0, 3] = 0.01
+    doc.execute("nudge", lambda m: edits.set_part_placements(m, {parts[0]: moved @ cad[parts[0]]}))
+    assert doc.link_geometry_offset(link.id) is None
+    assert "orient.rpy.x" not in panel.fields and "moved separately" in _texts(panel)
+    click("orient.reset")  # still puts every part back
+    assert doc.link_geometry_offset(link.id) is not None

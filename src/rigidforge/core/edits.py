@@ -16,7 +16,7 @@ second parent, names already taken), so the GUI can refuse an edit with a messag
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import PurePath
 from typing import Any
 from uuid import UUID
@@ -196,6 +196,12 @@ def reorient_link_geometry(
     for part in model.parts:
         if part.link == link_id:
             part.placement = _pose(change @ matrix_from_pose(part.placement))
+
+
+def set_part_placements(model: RobotModel, placements: Mapping[UUID, NDArray[np.float64]]) -> None:
+    """Set parts' placements (4x4 in their link frames), for example back to their CAD ones."""
+    for part_id, matrix in placements.items():
+        _part(model, part_id).placement = _pose(np.asarray(matrix, dtype=np.float64))
 
 
 def remove_parts(model: RobotModel, part_ids: Iterable[UUID]) -> None:

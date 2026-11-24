@@ -451,22 +451,32 @@ class PropertyPanel(QScrollArea):
         self._override_group(layout, link.id, link.inertial_override, "link frame")
 
     def _orient_group(self, layout: QVBoxLayout, link: Link) -> None:
-        """Turn or shift all of a link's parts inside the link; the link frame stays."""
+        """How the link's geometry sits inside the link, relative to its import (CAD).
+
+        The fields show and set that rotation and shift; the buttons turn it by 90 degrees,
+        centre it, or reset it to CAD. The link frame (axes, placement, joints) never moves.
+        """
         box = QGroupBox("Orient geometry")
         outer = QVBoxLayout(box)
         layout.addWidget(box)
         outer.addWidget(
             _wrapped(
                 "Turns or shifts all of this link's parts inside the link, about the link "
-                "origin. The link's axes, placement and joints stay where they are."
+                "origin, relative to where they were imported. The link's axes, placement "
+                "and joints stay where they are."
             )
         )
+        doc = self.document
+        offset = doc.link_geometry_offset(link.id)
+        cad = doc.cad_placements(link.id)
 
-        def apply(transform: NDArray[np.float64], what: str) -> None:
+        def move_by(delta: NDArray[np.float64], what: str, merge: str | None = None) -> None:
+            if np.allclose(delta, np.eye(4), atol=1e-12):
+                return  # nothing to do: no undo step either
             self._apply(
                 f"{what} {link.name} geometry",
-                None,
-                lambda m: edits.reorient_link_geometry(m, link.id, transform),
+                merge,
+                lambda m: edits.reorient_link_geometry(m, link.id, delta),
             )
 
         grid = QGridLayout()
@@ -481,49 +491,81 @@ class PropertyPanel(QScrollArea):
                 rpy["xyz".index(axis)] = math.radians(degrees)
                 t = np.eye(4)
                 t[:3, :3] = rotation_from_rpy(*rpy)
-                button.clicked.connect(lambda _c=False, m=t: apply(m, "Rotate"))
+                button.clicked.connect(lambda _c=False, m=t: move_by(m, "Rotate"))
                 grid.addWidget(button, row, column)
         outer.addLayout(grid)
 
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         outer.addLayout(form)
-        spins: dict[str, list[QDoubleSpinBox]] = {}
-        for key, label in (("rpy", "Rotate: roll, pitch, yaw (deg)"), ("xyz", "Shift (mm)")):
-            row = QWidget()
-            line = QHBoxLayout(row)
-            line.setContentsMargins(0, 0, 0, 0)
-            spins[key] = []
-            for axis in "xyz":
-                spin = _spin(0.0, -1e6, 1e6, 3)
-                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-                spin.setMinimumWidth(48)
-                self.fields[f"orient.{key}.{axis}"] = spin
-                spins[key].append(spin)
-                line.addWidget(spin)
-            form.addRow(label, row)
+        if offset is None:
+            form.addRow(
+                _wrapped(
+                    "Rotation and shift: the parts were moved separately, so there is no "
+                    "single value. The buttons still work; Reset to CAD puts every part back."
+                    if cad
+                    else "Rotation and shift: the geometry is not loaded."
+                )
+            )
+        else:
+            current_rpy = [math.degrees(v) for v in rpy_from_rotation(offset[:3, :3])]
+            current_xyz = [float(v) * MM for v in offset[:3, 3]]
+            spins: dict[str, list[QDoubleSpinBox]] = {}
+            for key, label, values in (
+                ("rpy", "Rotation from CAD (deg)", current_rpy),
+                ("xyz", "Shift from CAD (mm)", current_xyz),
+            ):
+                row_widget = QWidget()
+                line = QHBoxLayout(row_widget)
+                line.setContentsMargins(0, 0, 0, 0)
+                spins[key] = []
+                for axis, value in zip("xyz", values, strict=True):
+                    spin = _spin(value, -1e6, 1e6, 3)
+                    spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+                    spin.setMinimumWidth(48)
+                    spin.setToolTip(
+                        {"rpy": "Roll, pitch, yaw about x, y, z", "xyz": "Along x, y, z"}[key]
+                    )
+                    self.fields[f"orient.{key}.{axis}"] = spin
+                    spins[key].append(spin)
+                    line.addWidget(spin)
+                form.addRow(label, row_widget)
 
-        def apply_numbers() -> None:
-            t = np.eye(4)
-            t[:3, :3] = rotation_from_rpy(*(math.radians(s.value()) for s in spins["rpy"]))
-            t[:3, 3] = [s.value() / MM for s in spins["xyz"]]
-            if not np.allclose(t, np.eye(4)):
-                apply(t, "Orient")
+            def set_offset(field: str) -> None:
+                target = np.eye(4)
+                target[:3, :3] = rotation_from_rpy(*(math.radians(x.value()) for x in spins["rpy"]))
+                target[:3, 3] = [x.value() / MM for x in spins["xyz"]]
+                move_by(target @ np.linalg.inv(offset), "Orient", f"{link.id}:orient:{field}")
+
+            for key in ("rpy", "xyz"):
+                for spin in spins[key]:
+                    spin.valueChanged.connect(lambda _v, f=key: set_offset(f))
 
         def centre() -> None:
-            bounds = self.document.link_geometry_bounds(link.id)
+            bounds = doc.link_geometry_bounds(link.id)
             if bounds is None:
                 return
             t = np.eye(4)
             t[:3, 3] = -(bounds[0] + bounds[1]) / 2
-            apply(t, "Centre")
+            move_by(t, "Centre")
+
+        def reset() -> None:
+            current = {p.id: matrix_from_pose(p.placement) for p in doc.parts_of_link(link.id)}
+            if all(np.allclose(current[k], cad[k], atol=1e-12) for k in cad):
+                return
+            self._apply(
+                f"Reset {link.name} geometry to CAD",
+                None,
+                lambda m: edits.set_part_placements(m, cad),
+            )
 
         buttons = QHBoxLayout()
-        for text, key, slot in (
-            ("Apply", "orient.apply", apply_numbers),
-            ("Centre on link origin", "orient.centre", centre),
+        for text, key, slot, enabled in (
+            ("Centre on link origin", "orient.centre", centre, True),
+            ("Reset to CAD", "orient.reset", reset, bool(cad)),
         ):
             button = QPushButton(text)
+            button.setEnabled(enabled)
             self.fields[key] = button
             button.clicked.connect(lambda _c=False, f=slot: f())
             buttons.addWidget(button)

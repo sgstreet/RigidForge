@@ -164,6 +164,36 @@ class ProjectDocument(QObject):
             return None
         return np.min(lows, axis=0), np.max(highs, axis=0)
 
+    def cad_placements(self, link_id: UUID) -> dict[UUID, NDArray[np.float64]]:
+        """Where each of a link's parts was imported (its leaf placement in its STEP file),
+        for parts whose geometry is loaded."""
+        result: dict[UUID, NDArray[np.float64]] = {}
+        for part in self.parts_of_link(link_id):
+            loaded = self.geometry.get(part.source.sha256)
+            leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+            if leaf is not None:
+                result[part.id] = np.asarray(leaf.transform, dtype=np.float64)
+        return result
+
+    def link_geometry_offset(self, link_id: UUID) -> NDArray[np.float64] | None:
+        """How a link's geometry is turned and shifted inside the link, relative to how it
+        was imported: one rigid 4x4 shared by all its parts.
+
+        Identity right after import. ``None`` when the parts do not share one offset (some
+        were moved on their own) or none has loaded geometry.
+        """
+        cad = self.cad_placements(link_id)
+        offset: NDArray[np.float64] | None = None
+        for part in self.parts_of_link(link_id):
+            if part.id not in cad:
+                continue
+            this = matrix_from_pose(part.placement) @ np.linalg.inv(cad[part.id])
+            if offset is None:
+                offset = this
+            elif not np.allclose(this, offset, atol=1e-9):
+                return None
+        return offset
+
     def part_from_single_part_file(self, part_id: UUID) -> bool:
         """True if the part's file holds just this one placed shape (its placement may then be
         edited); False for a part of a multi-part assembly or one whose geometry is not
