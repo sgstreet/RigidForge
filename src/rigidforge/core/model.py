@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -157,6 +157,8 @@ class Link(_Model):
     id: UUID = Field(default_factory=_new_id)
     name: str
     placement: Pose = Field(default_factory=Pose)
+    joint_origins: "list[JointOrigin]" = Field(default_factory=lambda: list[JointOrigin]())
+    """Named frames on this link that joints can be built from (schema version 4)."""
     inertial_override: InertialOverride | None = None
     extensions: Extensions = Field(default_factory=Extensions)
 
@@ -195,6 +197,25 @@ class SnapHint(_Model):
     """A short signature of the snapped feature, for example ``"cylinder r=0.0035"``."""
 
 
+class JointOrigin(_Model):
+    """A named frame on a link, from which joints can be built (after Fusion 360's Joint
+    Origin; schema version 4).
+
+    Inputs are stored, the frame is derived (``core.joint_origins.joint_origin_frame``):
+    ``snapped`` is the frame where it was snapped (in the link frame); ``offset`` (m, along
+    the snapped axes), ``angle`` (rad, about the snapped z) and ``flip`` (z reversed) adjust
+    it. ``snap_hint`` records the face it was snapped from (a hint only).
+    """
+
+    id: UUID = Field(default_factory=_new_id)
+    name: str
+    snapped: Pose = Field(default_factory=Pose)
+    offset: Vec3 = (0.0, 0.0, 0.0)
+    angle: float = 0.0
+    flip: bool = False
+    snap_hint: SnapHint | None = None
+
+
 class Joint(_Model):
     """Connects a parent link to a child link.
 
@@ -220,6 +241,14 @@ class Joint(_Model):
     """Where ``origin`` was snapped from on the parent (a hint only)."""
     child_snap_hint: SnapHint | None = None
     """Where ``child_anchor`` was snapped from on the child (a hint only; schema version 3)."""
+    parent_origin: UUID | None = None
+    """A joint origin on the parent link that ``origin`` follows (linked; schema version 4)."""
+    child_origin: UUID | None = None
+    """A joint origin on the child link that ``child_anchor`` follows (linked)."""
+    child_origin_adjust: Pose = Field(default_factory=Pose)
+    """How the child's joint origin sits relative to the joint frame when mated (flip,
+    rotation and offset from the joint dialog): ``child_anchor = frame(child_origin) @
+    inv(child_origin_adjust)``."""
     extensions: Extensions = Field(default_factory=Extensions)
 
 
@@ -288,3 +317,6 @@ class RobotModel(_Model):
     def child_joints(self, link_id: UUID) -> list[Joint]:
         """Joints whose parent is this link, in model order."""
         return [j for j in self.joints if j.parent == link_id]
+
+
+Link.model_rebuild()

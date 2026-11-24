@@ -87,6 +87,7 @@ class IssueCode(StrEnum):
     INERTIA_TRIANGLE_INEQUALITY = "inertia_triangle_inequality"
     INERTIA_EXTREME_RATIO = "inertia_extreme_ratio"
     LINK_WITHOUT_MASS = "link_without_mass"
+    BAD_JOINT_ORIGIN_REFERENCE = "bad_joint_origin_reference"
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +132,7 @@ def validate(model: RobotModel) -> ValidationReport:
         issues.extend(_check_joint(joint))
     issues.extend(_check_mass_inputs(model))
     issues.extend(_check_empty_links(model))
+    issues.extend(_check_joint_origin_references(model))
     issues.extend(_check_loop_constraints(model))
     return ValidationReport(tuple(issues))
 
@@ -179,6 +181,23 @@ def _duplicates(names: Iterable[str]) -> list[str]:
 # --- Checks ------------------------------------------------------------------------------
 
 
+def _check_joint_origin_references(model: RobotModel) -> Iterator[Issue]:
+    """A joint linked to a joint origin that is missing or on another link. A warning: the
+    joint keeps its own numbers, it just no longer follows the origin."""
+    owner = {o.id: link.id for link in model.links for o in link.joint_origins}
+    for joint in model.joints:
+        for side, ref, link in (
+            ("parent", joint.parent_origin, joint.parent),
+            ("child", joint.child_origin, joint.child),
+        ):
+            if ref is not None and owner.get(ref) != link:
+                yield _warn(
+                    IssueCode.BAD_JOINT_ORIGIN_REFERENCE,
+                    f"joint {joint.name!r} {side} joint origin {ref} is not on its {side} link",
+                    joint.id,
+                )
+
+
 def _check_empty_links(model: RobotModel) -> Iterator[Issue]:
     """Links with nothing to give them mass. A warning: masses can also come from outside the
     model (the exporters take them as an argument), and frame-only links are legitimate."""
@@ -207,7 +226,8 @@ def _check_empty_links(model: RobotModel) -> Iterator[Issue]:
 
 def _check_ids(model: RobotModel) -> Iterator[Issue]:
     seen: set[UUID] = set()
-    items = [*model.links, *model.joints, *model.parts, *model.loop_constraints]
+    origins = [o for link in model.links for o in link.joint_origins]
+    items = [*model.links, *model.joints, *model.parts, *model.loop_constraints, *origins]
     for item in items:
         if item.id in seen:
             yield _err(IssueCode.DUPLICATE_ID, f"ID {item.id} is used more than once", item.id)

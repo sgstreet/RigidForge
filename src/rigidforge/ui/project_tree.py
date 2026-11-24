@@ -11,9 +11,10 @@ keeping what the user expanded or collapsed. Selection is two-way with ``Selecti
 selecting rows sets the shared selection, and a selection made elsewhere (the viewport)
 selects the matching part rows and reveals them.
 
-Link, part and joint rows have a checkbox for visibility (``ViewState``); unticking hides
-the item in the viewport (a joint's triad and axis line). Parts hidden only because their
-link is hidden are drawn greyed.
+Link, part, joint and joint origin rows have a checkbox for visibility (``ViewState``);
+unticking hides the item in the viewport (a joint's triad and axis line, a joint origin's
+sphere). A link's joint origins are listed under it in a "Joint origins" group. Parts hidden
+only because their link is hidden are drawn greyed.
 """
 
 from pathlib import Path
@@ -104,6 +105,14 @@ class ProjectTree(QTreeView):
                         "No parts and no inertial override: this link has no mass.\n"
                         "Fine for a frame-only link; a moving link needs parts or an override."
                     )
+                if link.joint_origins:
+                    origins = QStandardItem(f"Joint origins ({len(link.joint_origins)})")
+                    origins.setData("group", KIND_ROLE)
+                    origins.setData(f"origins:{link.id}", ID_ROLE)
+                    origins.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                    for origin in link.joint_origins:
+                        origins.appendRow(self._item(origin.name, origin.id, ItemKind.JOINT_ORIGIN))
+                    row.appendRow(origins)
                 files = self._add_by_file(row, parts, scope=f"link:{link.id}:", file_rows=False)
                 if files and not empty:
                     row.setToolTip("From " + ", ".join(files))
@@ -140,7 +149,7 @@ class ProjectTree(QTreeView):
         item.setData(str(item_id), ID_ROLE)
         item.setData(kind.value, KIND_ROLE)
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-        if kind in (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT):
+        if kind in (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT, ItemKind.JOINT_ORIGIN):
             flags |= Qt.ItemFlag.ItemIsUserCheckable
             item.setCheckState(Qt.CheckState.Checked)
         item.setFlags(flags)

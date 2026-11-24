@@ -15,3 +15,5 @@ AXIS_COLOUR = (1.0, 0.95, 0.35)
 """sRGB 0..1, axis line or normal arrow of the picked face."""
 JOINT_AXIS_COLOUR = (1.0, 1.0, 1.0)
 """sRGB 0..1, the motion axis of a joint."""
+JOINT_ORIGIN_COLOUR = (0.2, 0.78, 0.72)
+"""sRGB 0..1, joint origin spheres (selected ones use SELECTED_COLOUR)."""

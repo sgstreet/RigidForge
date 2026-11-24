@@ -21,8 +21,9 @@ from numpy.typing import NDArray
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoStack
 
+from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
-from rigidforge.core.model import Joint, JointType, Link, Part, RobotModel
+from rigidforge.core.model import Joint, JointOrigin, JointType, Link, Part, RobotModel
 from rigidforge.core.project import add_asset, asset_name
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
@@ -36,6 +37,7 @@ class ItemKind(StrEnum):
     LINK = "link"
     JOINT = "joint"
     PART = "part"
+    JOINT_ORIGIN = "joint_origin"
 
 
 class ProjectDocument(QObject):
@@ -83,7 +85,29 @@ class ProjectDocument(QObject):
             return ItemKind.JOINT
         if any(part.id == item_id for part in self.model.parts):
             return ItemKind.PART
+        if find_joint_origin(self.model, item_id) is not None:
+            return ItemKind.JOINT_ORIGIN
         return None
+
+    def joint_origin(self, origin_id: UUID) -> tuple[Link, JointOrigin] | None:
+        """A joint origin and the link that owns it."""
+        return find_joint_origin(self.model, origin_id)
+
+    def joint_origin_world(self, origin_id: UUID) -> NDArray[np.float64] | None:
+        """A joint origin's frame in the world (joints at zero)."""
+        found = find_joint_origin(self.model, origin_id)
+        if found is None:
+            return None
+        return link_world_transforms(self.model)[found[0].id] @ joint_origin_frame(found[1])
+
+    def joint_origin_frames(self) -> dict[UUID, NDArray[np.float64]]:
+        """Every joint origin's world frame (joints at zero), for the viewport."""
+        world = link_world_transforms(self.model)
+        return {
+            o.id: world[link.id] @ joint_origin_frame(o)
+            for link in self.model.links
+            for o in link.joint_origins
+        }
 
     def part(self, part_id: UUID) -> Part | None:
         return next((p for p in self.model.parts if p.id == part_id), None)
@@ -96,7 +120,10 @@ class ProjectDocument(QObject):
 
     def all_ids(self) -> set[UUID]:
         m = self.model
-        return {x.id for x in m.links} | {x.id for x in m.joints} | {x.id for x in m.parts}
+        origins = {o.id for link in m.links for o in link.joint_origins}
+        return (
+            {x.id for x in m.links} | {x.id for x in m.joints} | {x.id for x in m.parts} | origins
+        )
 
     def parts_of_link(self, link_id: UUID) -> list[Part]:
         return [p for p in self.model.parts if p.link == link_id]
@@ -107,6 +134,8 @@ class ProjectDocument(QObject):
 
     def display_name(self, item_id: UUID) -> str:
         item = self.part(item_id) or self.link(item_id) or self.joint(item_id)
+        if item is None and (found := find_joint_origin(self.model, item_id)) is not None:
+            return found[1].name
         return item.name if item is not None else str(item_id)
 
     # -- geometry ------------------------------------------------------------------------

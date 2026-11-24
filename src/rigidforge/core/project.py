@@ -66,7 +66,21 @@ def _v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3}
+def _v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 4 adds joint origins: none on links, no references on joints."""
+    for item in cast(list[Any], data.get("links") or []):
+        if isinstance(item, dict):
+            cast(dict[str, Any], item).setdefault("joint_origins", [])
+    for item in cast(list[Any], data.get("joints") or []):
+        if isinstance(item, dict):
+            entry = cast(dict[str, Any], item)
+            entry.setdefault("parent_origin", None)
+            entry.setdefault("child_origin", None)
+            entry.setdefault("child_origin_adjust", {k: list(v) for k, v in _IDENTITY_POSE.items()})
+    return data
+
+
+MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4}
 """Migrations keyed by the version they upgrade from."""
 
 

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 
 from rigidforge.core import edits
 from rigidforge.core.geometry import InertiaTensor, Pose
+from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.mating import axis_choice, joint_axis
 from rigidforge.core.model import (
     Density,
@@ -49,6 +50,7 @@ from rigidforge.core.model import (
     Joint,
     JointDynamics,
     JointLimits,
+    JointOrigin,
     JointType,
     Link,
     Massless,
@@ -200,6 +202,8 @@ class PropertyPanel(QScrollArea):
                 self._link_form(layout, link)
             elif (joint := doc.joint(item_id)) is not None:
                 self._joint_form(layout, joint)
+            elif (found := doc.joint_origin(item_id)) is not None:
+                self._joint_origin_form(layout, found[0], found[1])
         elif kinds == {ItemKind.PART}:
             parts = [p for p in doc.model.parts if p.id in ids]
             self._part_form(layout, parts)
@@ -675,12 +679,20 @@ class PropertyPanel(QScrollArea):
         form.addRow("Type:", type_box)
         if joint.type != JointType.FIXED:
             self._axis_rows(form, joint)
+        parent_origin = self._origin_name(joint.parent_origin)
+        child_origin = self._origin_name(joint.child_origin)
         self._pose_group(
             layout,
             "Origin (joint frame in the parent link)",
             "origin",
             joint.origin,
             lambda pose: self._set(joint.id, "origin", pose, f"Move {joint.name}"),
+            editable=parent_origin is None,
+            note=(
+                f"Follows joint origin {parent_origin}: edit that joint origin to move it."
+                if parent_origin
+                else None
+            ),
         )
         self._pose_group(
             layout,
@@ -688,13 +700,94 @@ class PropertyPanel(QScrollArea):
             "anchor",
             joint.child_anchor,
             lambda pose: self._set(joint.id, "child_anchor", pose, f"Move {joint.name} anchor"),
-            note="Where the joint sits on the child. Changing it moves the child.",
+            editable=child_origin is None,
+            note=(
+                f"Follows joint origin {child_origin}: edit that joint origin to move the child."
+                if child_origin
+                else "Where the joint sits on the child. Changing it moves the child."
+            ),
         )
 
         if joint.type in (JointType.REVOLUTE, JointType.PRISMATIC) and joint.limits:
             self._limits_group(layout, joint, joint.limits)
         if joint.type != JointType.FIXED:
             self._dynamics_group(layout, joint)
+
+    def _origin_name(self, origin_id: UUID | None) -> str | None:
+        found = find_joint_origin(self.document.model, origin_id) if origin_id else None
+        return found[1].name if found is not None else None
+
+    # -- joint origins (task 10) ----------------------------------------------------------
+
+    def _joint_origin_form(self, layout: QVBoxLayout, link: Link, origin: JointOrigin) -> None:
+        """Name, offset along and turn about the snapped frame, flip, and Reset to snap.
+
+        Joints made from this origin follow these edits.
+        """
+        form = self._group(layout, "Joint origin")
+        edit = QLineEdit(origin.name)
+        self.fields["name"] = edit
+        oid = origin.id
+
+        def change(text: str, key: str | None, **changes: Any) -> None:
+            self._apply(text, key, lambda m: edits.edit_joint_origin(m, oid, **changes))
+
+        def commit_name() -> None:
+            new = edit.text().strip()
+            if new != origin.name:
+                change(f"Rename {origin.name}", None, name=new)
+
+        edit.editingFinished.connect(commit_name)
+        form.addRow("Name:", edit)
+        form.addRow("Link:", _wrapped(link.name))
+        if origin.snap_hint is not None:
+            form.addRow("Snapped to:", _wrapped(origin.snap_hint.feature))
+        users = [
+            j.name for j in self.document.model.joints if oid in (j.parent_origin, j.child_origin)
+        ]
+        form.addRow("Used by:", _wrapped(", ".join(users) if users else "no joint"))
+
+        adjust = self._group(layout, "Adjust (relative to the snapped frame)")
+        adjust.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        self._vector_row(
+            adjust,
+            "Offset (mm, in the snapped frame):",
+            "offset",
+            (origin.offset[0] * MM, origin.offset[1] * MM, origin.offset[2] * MM),
+            lambda v: change(
+                f"Move {origin.name}", f"{oid}:offset", offset=tuple(x / MM for x in v)
+            ),
+            decimals=3,
+        )
+        angle = _spin(math.degrees(origin.angle), -360.0, 360.0, decimals=2, step=15.0)
+        self.fields["angle"] = angle
+        angle.valueChanged.connect(
+            lambda v: change(f"Turn {origin.name}", f"{oid}:angle", angle=math.radians(v))
+        )
+        adjust.addRow("Angle about z (deg):", angle)
+        flip = QCheckBox("Flip z")
+        flip.setChecked(origin.flip)
+        self.fields["flip"] = flip
+        flip.toggled.connect(lambda on: change(f"Flip {origin.name}", None, flip=on))
+        adjust.addRow(flip)
+        reset = QPushButton("Reset to Snap")
+        reset.setObjectName("reset_to_snap")
+        reset.setToolTip("Clear the offset, angle and flip")
+        reset.setEnabled(origin.offset != (0.0, 0.0, 0.0) or origin.angle != 0.0 or origin.flip)
+        reset.clicked.connect(
+            lambda: change(
+                f"Reset {origin.name}", None, offset=(0.0, 0.0, 0.0), angle=0.0, flip=False
+            )
+        )
+        adjust.addRow(reset)
+        self._pose_group(
+            layout,
+            "Frame in the link",
+            "frame",
+            pose_from_matrix(joint_origin_frame(origin)),
+            lambda _pose: None,
+            editable=False,
+        )
 
     def _axis_rows(self, form: QFormLayout, joint: Joint) -> None:
         """Axis choice (mate axis, joint x, joint y or custom) and reverse, as in the dialog."""

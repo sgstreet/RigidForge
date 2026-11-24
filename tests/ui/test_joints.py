@@ -135,6 +135,7 @@ def test_mate_moves_the_child_and_deleting_the_joint_returns_it(qtbot: QtBot) ->
     parent = window.mate_pick(_top_face_pick(window, "xl330"))
     child = window.mate_pick(_top_face_pick(window, "coxa"))
     assert parent is not None and child is not None
+    assert parent.part is not None and child.part is not None
     imported = {d.part_id: d.transform.copy() for d in doc.part_displays()}
     placements = {p.id: p.placement for p in doc.model.parts}
     spec = JointSpec(
@@ -198,7 +199,7 @@ def test_mate_is_refused_when_it_cannot_work(qtbot: QtBot) -> None:
     servo_link, coxa_link = (lk.id for lk in doc.model.links)
     parent = window.mate_pick(_top_face_pick(window, "xl330"))
     child = window.mate_pick(_top_face_pick(window, "coxa"))
-    assert parent is not None and child is not None
+    assert parent is not None and child is not None and child.part is not None
     spec = JointSpec(servo_link, coxa_link, JointType.FIXED, "mount", None)
     assert window.add_joint_by_mate(parent, child, spec) is not None
     assert window.add_joint_by_mate(parent, child, spec) is None

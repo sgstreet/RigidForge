@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.viewport.scene import PartDisplay
 from rigidforge.viewport.theme import SELECTED_COLOUR
-from rigidforge.viewport.widget import Viewport
+from rigidforge.viewport.widget import Pick, Viewport
 
 pytestmark = pytest.mark.gui
 
@@ -252,7 +252,7 @@ def test_pick_reports_the_face_under_the_cursor(qtbot: QtBot, viewport: Viewport
     viewport.plotter.reset_camera()
     x, y = (int(v / 2) for v in viewport.plotter.window_size)
     hit = viewport.pick(x, y)
-    assert hit is not None and hit.part_id == box.part_id
+    assert isinstance(hit, Pick) and hit.part_id == box.part_id
     faces = describe_faces(BRepPrimAPI_MakeBox(0.04, 0.03, 0.02).Shape())
     top = faces[hit.face_id]
     assert top.direction == pytest.approx((0, 0, 1))
@@ -331,3 +331,29 @@ def test_joint_motion_axis_is_white_and_drawn_above_the_triad(viewport: Viewport
     viewport.sync_joints([])
     assert viewport.joints == {} and viewport.joint_axes == {}
     assert axis_layer.GetActors().GetNumberOfItems() == 0
+
+
+def test_joint_origin_spheres_follow_frames_selection_and_option(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    from rigidforge.viewport.theme import JOINT_ORIGIN_COLOUR
+
+    viewport.sync(displays(servo))
+    a, b = uuid.uuid4(), uuid.uuid4()
+    frame_b = np.eye(4)
+    frame_b[:3, 3] = (0.01, 0.0, 0.0)
+    viewport.sync_joint_origins({a: np.eye(4), b: frame_b}, selected={b})
+    assert set(viewport.origin_spheres) == {a, b}
+    colour = viewport.origin_spheres[a].GetProperty().GetColor()
+    assert tuple(colour) == pytest.approx(JOINT_ORIGIN_COLOUR)
+    selected = viewport.origin_spheres[b].GetProperty().GetColor()
+    assert tuple(selected) == pytest.approx(SELECTED_COLOUR)
+    assert viewport._overlay.GetActors().IsItemPresent(viewport.origin_spheres[a])
+    centre = viewport.origin_spheres[b].GetCenter()
+    assert centre == pytest.approx((0.01, 0.0, 0.0), abs=1e-9)
+    viewport.set_show_joint_origins(False)
+    assert viewport.origin_spheres == {}
+    viewport.set_show_joint_origins(True)
+    assert set(viewport.origin_spheres) == {a, b}
+    viewport.sync_joint_origins({})
+    assert viewport.origin_spheres == {}

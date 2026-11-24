@@ -4,6 +4,7 @@ The docks hold empty-state text until their tasks fill them in:
 physics and validation (task 11). The project tree, property panel and log dock are live.
 """
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import numpy as np
+from numpy.typing import NDArray
 from PySide6.QtCore import QByteArray, QPoint, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
@@ -26,9 +29,11 @@ from PySide6.QtWidgets import (
 )
 
 from rigidforge.core import edits
+from rigidforge.core.joint_origins import joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms
-from rigidforge.core.mating import face_to_face, joint_axis, mate_frames
+from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
+from rigidforge.core.transforms import frame_from_axis
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.ui.actions import EditActions
@@ -47,7 +52,7 @@ from rigidforge.ui.workspace import (
     load_workspace,
     save_workspace,
 )
-from rigidforge.viewport.widget import Pick, Viewport
+from rigidforge.viewport.widget import OriginPick, Pick, Viewport
 
 LAYOUT_VERSION = 1
 """Passed to ``saveState``/``restoreState``. Bump it when the dock set changes, so an old
@@ -58,11 +63,14 @@ APP_NAME = "RigidForge"
 
 @dataclass(frozen=True)
 class MatePick:
-    """One side of a joint being made: the picked part, its link and the snapped feature."""
+    """One side of a joint being made: the picked part (or joint origin), its link and the
+    snapped feature."""
 
-    part: UUID
+    part: UUID | None
     link: UUID
     target: SnapTarget
+    origin: UUID | None = None
+    """The joint origin picked, if this side is a joint origin (task 10)."""
 
 
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
@@ -126,6 +134,9 @@ class MainWindow(QMainWindow):
         self.picked_face: tuple[UUID, int, FaceInfo] | None = None
         self.joint_mode = False
         """True between Ctrl+J and the child pick (or Esc)."""
+        self.origin_mode: str | None = None
+        """``"face"`` or ``"between"`` while a joint origin is being placed."""
+        self._origin_first: Pick | None = None
         self._mate_parent: MatePick | None = None
         """The last picked face (part, face id, world description), for joint snapping."""
         self.selection = SelectionModel(self)
@@ -228,6 +239,18 @@ class MainWindow(QMainWindow):
         self.add_joint_action.triggered.connect(self.start_joint)
         self.add_joint_action.setEnabled(False)
         edit_menu.addAction(self.add_joint_action)
+        self.add_origin_action = QAction("Add Joint &Origin...", self)
+        self.add_origin_action.setObjectName("action_add_joint_origin")
+        self.add_origin_action.setShortcut(QKeySequence("Ctrl+Shift+J"))
+        self.add_origin_action.setToolTip(
+            "Click a face on a part in a link to place a joint origin"
+        )
+        self.add_origin_action.triggered.connect(lambda: self.start_joint_origin("face"))
+        edit_menu.addAction(self.add_origin_action)
+        self.add_origin_between_action = QAction("Add Joint Origin &Between Faces...", self)
+        self.add_origin_between_action.setObjectName("action_add_joint_origin_between")
+        self.add_origin_between_action.triggered.connect(lambda: self.start_joint_origin("between"))
+        edit_menu.addAction(self.add_origin_between_action)
         self.cancel_joint_action = QAction("Cancel Joint", self)
         self.cancel_joint_action.setShortcut(QKeySequence("Escape"))
         self.cancel_joint_action.triggered.connect(self.cancel_joint)
@@ -251,6 +274,12 @@ class MainWindow(QMainWindow):
         for action in (self.hide_action, self.isolate_action, self.unhide_action):
             view_menu.addAction(action)
         view_menu.addSeparator()
+        self.joint_origins_action = QAction("Show &Joint Origins", self)
+        self.joint_origins_action.setObjectName("action_joint_origins")
+        self.joint_origins_action.setCheckable(True)
+        self.joint_origins_action.setChecked(True)
+        self.joint_origins_action.toggled.connect(self.viewport.set_show_joint_origins)
+        view_menu.addAction(self.joint_origins_action)
         self.link_origins_action = QAction("Show &Link Origins", self)
         self.link_origins_action.setObjectName("action_link_origins")
         self.link_origins_action.setCheckable(True)
@@ -387,6 +416,7 @@ class MainWindow(QMainWindow):
         self.view_state.prune(self.document.all_ids())
         self._on_view_state_changed()
         self._update_link_origins()
+        self._sync_joint_origins()
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
@@ -399,6 +429,7 @@ class MainWindow(QMainWindow):
                 parts.update(p.id for p in self.document.parts_of_link(item_id))
         self.viewport.highlight(parts)
         self._update_link_origins()
+        self._sync_joint_origins()
         self.viewport.highlight_joints(i for i in ids if self.document.kind_of(i) == ItemKind.JOINT)
         if self.picked_face is not None and self.picked_face[0] not in parts:
             self._set_picked_face(None)
@@ -412,10 +443,21 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().clearMessage()
 
-    def _on_viewport_clicked(self, pick: Pick | None, additive: bool) -> None:
-        if self.joint_mode:  # Ctrl+J: clicks pick the parent face, then the child face
+    def _on_viewport_clicked(self, pick: Pick | OriginPick | None, additive: bool) -> None:
+        if self.origin_mode is not None:  # placing a joint origin: clicks pick faces
+            if isinstance(pick, Pick):
+                self._origin_click(pick)
+            return
+        if self.joint_mode:  # Ctrl+J: clicks pick the parent side, then the child side
             if pick is not None:
                 self._joint_click(pick)
+            return
+        if isinstance(pick, OriginPick):
+            self._set_picked_face(None)
+            if additive:
+                self.selection.toggle(pick.origin_id)
+            else:
+                self.selection.set({pick.origin_id})
             return
         self._select_click(pick, additive)
 
@@ -452,7 +494,7 @@ class MainWindow(QMainWindow):
 
     def _visibility_targets(self) -> set[UUID]:
         doc = self.document
-        kinds = (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT)
+        kinds = (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT, ItemKind.JOINT_ORIGIN)
         return {i for i in self.selection.ids if doc.kind_of(i) in kinds}
 
     def hide_selected(self) -> None:
@@ -493,6 +535,7 @@ class MainWindow(QMainWindow):
     def _on_view_state_changed(self) -> None:
         visible = self.view_state.visible_parts(self.document.model)
         self.viewport.set_visible(visible)
+        self._sync_joint_origins()
         hidden = self.view_state.hidden
         self.viewport.sync_joints(
             [d for d in self.document.joint_displays() if d.joint_id not in hidden]
@@ -515,22 +558,39 @@ class MainWindow(QMainWindow):
             self._joint_click(Pick(part_id, face_id, point))
             if self._mate_parent is not None:
                 return
-        self.statusBar().showMessage("Add joint: pick a face on the parent link (Esc cancels)")
+        self.statusBar().showMessage(
+            "Add joint: pick a joint origin or a face on the parent link (Esc cancels)"
+        )
 
     def cancel_joint(self) -> None:
+        """Esc: leave joint mode or joint origin placement."""
         if self.joint_mode:
             self._set_joint_mode(False)
             self._set_picked_face(None)
             self.statusBar().showMessage("Add joint cancelled", 3000)
+        if self.origin_mode is not None:
+            self._set_origin_mode(None)
+            self._set_picked_face(None)
+            self.statusBar().showMessage("Add joint origin cancelled", 3000)
 
     def _set_joint_mode(self, on: bool) -> None:
         self.joint_mode = on
         self._mate_parent = None
-        self.cancel_joint_action.setEnabled(on)
+        self.cancel_joint_action.setEnabled(on or self.origin_mode is not None)
 
-    def mate_pick(self, pick: Pick) -> MatePick | None:
-        """The snapped feature for a pick on a part in a link, or ``None`` (logged)."""
+    def mate_pick(self, pick: Pick | OriginPick) -> MatePick | None:
+        """The snapped feature for a pick on a part in a link, or a joint origin's frame (its
+        z axis as the feature axis and normal), or ``None`` (logged)."""
         doc = self.document
+        if isinstance(pick, OriginPick):
+            found = doc.joint_origin(pick.origin_id)
+            world = doc.joint_origin_world(pick.origin_id)
+            if found is None or world is None:
+                return None
+            z = (float(world[0, 2]), float(world[1, 2]), float(world[2, 2]))
+            point = (float(world[0, 3]), float(world[1, 3]), float(world[2, 3]))
+            target = SnapTarget(-1, point, z, f"joint origin {found[1].name}", z)
+            return MatePick(None, found[0].id, target, origin=pick.origin_id)
         part = doc.part(pick.part_id)
         if part is None or part.link is None or doc.link(part.link) is None:
             self.log("Add joint: that part is not in a link (use Make Link from Selection)")
@@ -541,19 +601,20 @@ class MainWindow(QMainWindow):
             return None
         return MatePick(pick.part_id, part.link, target)
 
-    def _joint_click(self, pick: Pick) -> None:
+    def _joint_click(self, pick: Pick | OriginPick) -> None:
         chosen = self.mate_pick(pick)
         if chosen is None:
             return
-        info = self.document.face_info(pick.part_id, pick.face_id)
-        if info is not None:
-            self.viewport.show_face(pick.part_id, pick.face_id, info)
+        if isinstance(pick, Pick):
+            info = self.document.face_info(pick.part_id, pick.face_id)
+            if info is not None:
+                self.viewport.show_face(pick.part_id, pick.face_id, info)
         if self._mate_parent is None:
             self._mate_parent = chosen
             name = self.document.display_name(chosen.link)
             self.statusBar().showMessage(
-                f"Add joint: parent {name} ({chosen.target.feature}); now pick a face on the "
-                "child link (Esc cancels)"
+                f"Add joint: parent {name} ({chosen.target.feature}); now pick a joint origin "
+                "or a face on the child link (Esc cancels)"
             )
             return
         parent = self._mate_parent
@@ -577,28 +638,57 @@ class MainWindow(QMainWindow):
     def _mate_edit(
         self, parent: MatePick, child: MatePick, spec: JointSpec
     ) -> Callable[[RobotModel], UUID]:
-        """The edit that adds the mated joint (task 9): both anchors, nothing rewritten."""
-        parent_feature = parent.target.mate_feature()
-        child_feature = child.target.mate_feature()
-        world = link_world_transforms(self.document.model)
-        origin, anchor = mate_frames(
-            parent_feature,
-            child_feature,
-            world[parent.link],
-            world[child.link],
-            flip=spec.flip,
-            angle=spec.angle,
-            offset=spec.offset,
-        )
+        """The edit that adds the joint (tasks 9 and 10): both anchors, nothing rewritten.
+
+        Two joint origins: the joint sits on the parent's origin and the child's origin
+        meets it with its z axis opposed (Flip makes them aligned), turned by Rotate and
+        moved by Offset along z. Otherwise the features mate (face to face or coaxial),
+        with a parent joint origin's own frame as the joint frame. Joint origin sides are
+        linked: the joint follows later edits to them.
+        """
+        doc = self.document
+        world = link_world_transforms(doc.model)
+        parent_world, child_world = world[parent.link], world[child.link]
+        parent_frame = self._origin_frame(parent.origin)
+        child_frame = self._origin_frame(child.origin)
+        if parent_frame is not None and child_frame is not None:
+            adjust = np.eye(4)
+            adjust[2, 3] = spec.offset
+            c, s_ = math.cos(spec.angle), math.sin(spec.angle)
+            turn = np.eye(4)
+            turn[:2, :2] = [[c, -s_], [s_, c]]
+            oppose = np.eye(4) if spec.flip else np.diag([1.0, -1.0, -1.0, 1.0])
+            origin = parent_frame
+            anchor = child_frame @ np.linalg.inv(adjust @ turn @ oppose)
+        else:
+            parent_feature = parent.target.mate_feature()
+            child_feature = child.target.mate_feature()
+            frame = (
+                parent_world @ parent_frame
+                if parent_frame is not None
+                else joint_frame(parent_feature)
+            )
+            moved = (
+                mate_motion(
+                    parent_feature,
+                    child_feature,
+                    flip=spec.flip,
+                    angle=spec.angle,
+                    offset=spec.offset,
+                )
+                @ child_world
+            )
+            origin = np.linalg.inv(parent_world) @ frame
+            anchor = np.linalg.inv(moved) @ frame
         axis = joint_axis(spec.axis_choice, spec.custom_axis, spec.reverse)
-        hints = (
-            SnapHint(
-                part=parent.part, face_index=parent.target.face_index, feature=parent.target.feature
-            ),
-            SnapHint(
-                part=child.part, face_index=child.target.face_index, feature=child.target.feature
-            ),
-        )
+
+        def hint(side: MatePick) -> SnapHint | None:
+            if side.part is None:
+                return None
+            target = side.target
+            return SnapHint(part=side.part, face_index=target.face_index, feature=target.feature)
+
+        hints = (hint(parent), hint(child))
 
         def edit(model: RobotModel) -> UUID:
             joint = edits.add_joint_frames(
@@ -611,12 +701,117 @@ class MainWindow(QMainWindow):
                 axis,
                 spec.limits,
                 spec.name,
+                parent_origin=parent.origin,
+                child_origin=child.origin,
             )
             joint.snap_hint = hints[0]
             joint.child_snap_hint = hints[1]
             return joint.id
 
         return edit
+
+    def _origin_frame(self, origin_id: UUID | None) -> NDArray[np.float64] | None:
+        """A joint origin's frame in its link, or ``None``."""
+        if origin_id is None:
+            return None
+        found = self.document.joint_origin(origin_id)
+        return joint_origin_frame(found[1]) if found is not None else None
+
+    # -- joint origins (task 10) ----------------------------------------------------------
+
+    def start_joint_origin(self, mode: str = "face") -> None:
+        """Place a joint origin: ``"face"`` (one click on a face; snaps like Ctrl+J) or
+        ``"between"`` (two parallel flat faces; the origin is midway between them)."""
+        self._set_joint_mode(False)
+        self._set_origin_mode(mode)
+        if mode == "face":
+            self.statusBar().showMessage(
+                "Add joint origin: click a face (a bore, shaft or flat face) on a part in a "
+                "link (Esc cancels)"
+            )
+        else:
+            self.statusBar().showMessage(
+                "Add joint origin between faces: click the first flat face (Esc cancels)"
+            )
+
+    def _set_origin_mode(self, mode: str | None) -> None:
+        self.origin_mode = mode
+        self._origin_first = None
+        self.cancel_joint_action.setEnabled(mode is not None or self.joint_mode)
+
+    def _origin_click(self, pick: Pick) -> None:
+        doc = self.document
+        part = doc.part(pick.part_id)
+        if part is None or part.link is None or doc.link(part.link) is None:
+            self.log("Add joint origin: that part is not in a link (use Make Link from Selection)")
+            return
+        faces = doc.faces_world(pick.part_id)
+        info = faces[pick.face_id] if 0 <= pick.face_id < len(faces) else None
+        if info is not None:
+            self.viewport.show_face(pick.part_id, pick.face_id, info)
+        if self.origin_mode == "face":
+            target = snap_target(faces, pick.face_id, pick.point)
+            if target is None:
+                self.log(
+                    "Add joint origin: that face gives no axis; pick a flat face, bore or shaft"
+                )
+                return
+            feature = target.mate_feature()
+            frame = frame_from_axis(feature.origin, feature.axis)
+            hint = SnapHint(part=part.id, face_index=target.face_index, feature=target.feature)
+            self._create_joint_origin(part.link, frame, hint)
+            return
+        if info is None or info.kind != SurfaceKind.PLANE or info.direction is None:
+            self.log("Add joint origin between faces: pick flat faces")
+            return
+        if self._origin_first is None:
+            self._origin_first = pick
+            self.statusBar().showMessage(
+                "Add joint origin between faces: now click the parallel face opposite (Esc cancels)"
+            )
+            return
+        first = self._origin_first
+        first_part = doc.part(first.part_id)
+        first_info = doc.face_info(first.part_id, first.face_id)
+        if first_part is None or first_info is None or first_info.direction is None:
+            return
+        if first_part.link != part.link:
+            self.log("Add joint origin between faces: both faces must be on the same link")
+            return
+        normal = np.asarray(first_info.direction)
+        if abs(float(np.dot(normal, np.asarray(info.direction)))) < 0.9995:
+            self.log("Add joint origin between faces: the faces are not parallel")
+            return
+        start = np.asarray(first.point)
+        gap = float(np.dot(np.asarray(info.centroid) - start, normal))
+        centre = start + 0.5 * gap * normal
+        frame = frame_from_axis(centre, normal)
+        hint = SnapHint(part=first_part.id, face_index=first.face_id, feature="between faces")
+        self._create_joint_origin(part.link, frame, hint)
+
+    def _create_joint_origin(
+        self, link_id: UUID, frame_world: NDArray[np.float64], hint: SnapHint
+    ) -> None:
+        doc = self.document
+        link_world = link_world_transforms(doc.model)[link_id]
+        snapped = np.linalg.inv(link_world) @ frame_world
+        try:
+            origin = doc.execute(
+                "Add joint origin",
+                lambda m: edits.add_joint_origin(m, link_id, snapped, hint=hint),
+            )
+        except edits.EditError as exc:
+            self.log(f"Add joint origin: {exc}")
+            return
+        self._set_origin_mode(None)
+        self._set_picked_face(None)
+        self.selection.set({origin.id})
+        self.statusBar().showMessage(f"Added joint origin {origin.name}", 5000)
+
+    def _sync_joint_origins(self) -> None:
+        hidden = self.view_state.hidden
+        frames = {k: v for k, v in self.document.joint_origin_frames().items() if k not in hidden}
+        self.viewport.sync_joint_origins(frames, self.selection.ids)
 
     def add_joint_by_mate(
         self, parent: MatePick, child: MatePick, spec: JointSpec | None = None
@@ -633,11 +828,12 @@ class MainWindow(QMainWindow):
             self.log(f"Add joint: {problem}")
             return None
         if spec is None:
-            rule = (
-                "face to face"
-                if face_to_face(parent.target.mate_feature(), child.target.mate_feature())
-                else "coaxial"
-            )
+            if parent.origin is not None and child.origin is not None:
+                rule = "joint origins meet (z axes opposed; Flip aligns them)"
+            elif face_to_face(parent.target.mate_feature(), child.target.mate_feature()):
+                rule = "face to face"
+            else:
+                rule = "coaxial"
             dialog = JointDialog(
                 (parent.link, doc.display_name(parent.link)),
                 (child.link, doc.display_name(child.link)),
@@ -693,6 +889,7 @@ class MainWindow(QMainWindow):
                 "camera": self.viewport.camera_state(),
                 "hidden": sorted(self.view_state.hidden, key=str),
                 "show_link_origins": self.link_origins_action.isChecked(),
+                "show_joint_origins": self.joint_origins_action.isChecked(),
             }
         )
 
@@ -707,6 +904,7 @@ class MainWindow(QMainWindow):
             self.log("Saved panel layout is from another version; using the default layout")
         self.view_state.set_hidden(workspace.hidden)
         self.link_origins_action.setChecked(workspace.show_link_origins)
+        self.joint_origins_action.setChecked(workspace.show_joint_origins)
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

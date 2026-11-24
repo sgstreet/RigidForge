@@ -69,7 +69,9 @@ class EditActions(QObject):
 
     def _of_kind(self, kind: ItemKind) -> list[UUID]:
         doc = self.document
+        origins = [o.id for link in doc.model.links for o in link.joint_origins]
         ordered = [x.id for x in (*doc.model.links, *doc.model.joints, *doc.model.parts)]
+        ordered += origins
         chosen = self.selection.ids
         return [i for i in ordered if i in chosen and doc.kind_of(i) == kind]
 
@@ -141,17 +143,20 @@ class EditActions(QObject):
         joints = self._of_kind(ItemKind.JOINT)
         links = self._of_kind(ItemKind.LINK)
         parts = self._of_kind(ItemKind.PART)
-        if not (joints or links or parts):
+        origins = self._of_kind(ItemKind.JOINT_ORIGIN)
+        if not (joints or links or parts or origins):
             return
 
         def edit(model: RobotModel) -> None:
+            for origin in origins:  # before their links, which would take them along
+                edits.remove_joint_origin(model, origin)
             for joint in joints:
                 edits.remove_joint(model, joint)
             for link in links:
                 edits.remove_link(model, link)
             edits.remove_parts(model, parts)
 
-        count = len(joints) + len(links) + len(parts)
+        count = len(joints) + len(links) + len(parts) + len(origins)
         self._run(f"Delete {count} item{'s' if count != 1 else ''}", edit)
 
     def do_rename(self, new_name: str | None = None) -> None:
@@ -165,6 +170,9 @@ class EditActions(QObject):
                 return
         new_name = new_name.strip()
         if new_name == old:
+            return
+        if self.document.kind_of(item_id) == ItemKind.JOINT_ORIGIN:
+            self._run(f"Rename {old}", lambda m: edits.edit_joint_origin(m, item_id, name=new_name))
             return
         self._run(f"Rename {old}", lambda m: edits.set_fields(m, item_id, name=new_name))
 

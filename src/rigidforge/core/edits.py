@@ -26,14 +26,21 @@ from numpy.typing import NDArray
 from pydantic import ValidationError
 
 from rigidforge.core.geometry import Pose
+from rigidforge.core.joint_origins import (
+    find_joint_origin,
+    joint_origin_frame,
+    refresh_linked_joints,
+)
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import (
     Joint,
     JointLimits,
+    JointOrigin,
     JointType,
     Link,
     Part,
     RobotModel,
+    SnapHint,
 )
 from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 
@@ -236,14 +243,29 @@ def add_joint_frames(
     axis: tuple[float, float, float] = (0.0, 0.0, 1.0),
     limits: JointLimits | None = None,
     name: str = "",
+    parent_origin: UUID | None = None,
+    child_origin: UUID | None = None,
 ) -> Joint:
     """Join ``child`` to ``parent`` with both anchors given (4x4, each in its own link).
 
     The child then sits at ``T_parent @ origin @ inv(child_anchor)``: when the anchors
     come from a mate, this moves the child onto the parent's feature. Nothing about the
-    child's geometry is rewritten.
+    child's geometry is rewritten. ``parent_origin`` and ``child_origin`` link the joint to
+    joint origins on those links (task 10): it then follows edits to them.
     """
     child_link = _check_new_joint(model, parent, child)
+    adjust = np.eye(4)
+    for origin_id, link_id in ((parent_origin, parent), (child_origin, child)):
+        if origin_id is not None:
+            found = find_joint_origin(model, origin_id)
+            if found is None or found[0].id != link_id:
+                raise EditError("a joint origin must be on the link it joins")
+    if child_origin is not None:
+        found = find_joint_origin(model, child_origin)
+        assert found is not None
+        adjust = np.linalg.inv(np.asarray(child_anchor, dtype=np.float64)) @ joint_origin_frame(
+            found[1]
+        )
     joint = Joint(
         name=unique_name((j.name for j in model.joints), name or f"{child_link.name}_joint"),
         type=joint_type,
@@ -253,6 +275,9 @@ def add_joint_frames(
         child_anchor=_pose(np.asarray(child_anchor, dtype=np.float64)),
         axis=axis,
         limits=limits,
+        parent_origin=parent_origin,
+        child_origin=child_origin,
+        child_origin_adjust=_pose(adjust),
     )
     model.joints.append(joint)
     return joint
@@ -308,6 +333,70 @@ def remove_joint(model: RobotModel, joint_id: UUID) -> None:
     """
     _joint(model, joint_id)
     model.joints = [j for j in model.joints if j.id != joint_id]
+
+
+# --- joint origins ------------------------------------------------------------------------
+
+
+def add_joint_origin(
+    model: RobotModel,
+    link_id: UUID,
+    snapped: NDArray[np.float64],
+    name: str = "",
+    hint: SnapHint | None = None,
+) -> JointOrigin:
+    """A new joint origin on a link at ``snapped`` (4x4 in the link frame)."""
+    link = _link(model, link_id)
+    taken = [o.name for lk in model.links for o in lk.joint_origins]
+    origin = JointOrigin(
+        name=unique_name(taken, name or f"{link.name}_origin"),
+        snapped=_pose(np.asarray(snapped, dtype=np.float64)),
+        snap_hint=hint,
+    )
+    link.joint_origins.append(origin)
+    return origin
+
+
+def edit_joint_origin(model: RobotModel, origin_id: UUID, **changes: Any) -> None:
+    """Change a joint origin's name, offset, angle, flip or snapped frame; linked joints
+    follow. Names must stay unique among joint origins."""
+    found = find_joint_origin(model, origin_id)
+    if found is None:
+        raise EditError(f"no joint origin {origin_id}")
+    origin = found[1]
+    allowed = {"name", "offset", "angle", "flip", "snapped"}
+    if not changes.keys() <= allowed:
+        raise EditError(f"joint origins have no field {sorted(changes.keys() - allowed)[0]!r}")
+    if "name" in changes:
+        name = str(changes["name"])
+        others = {o.name for lk in model.links for o in lk.joint_origins if o.id != origin_id}
+        if not name.strip():
+            raise EditError("names cannot be empty")
+        if name in others:
+            raise EditError(f"name {name!r} is already used")
+    original = origin.model_copy(deep=True)
+    try:
+        for key, value in changes.items():
+            setattr(origin, key, value)
+    except ValidationError as exc:
+        for key in JointOrigin.model_fields:
+            object.__setattr__(origin, key, getattr(original, key))
+        raise EditError(str(exc)) from exc
+    refresh_linked_joints(model)
+
+
+def remove_joint_origin(model: RobotModel, origin_id: UUID) -> None:
+    """Remove a joint origin. Joints linked to it keep their numbers and lose the link."""
+    found = find_joint_origin(model, origin_id)
+    if found is None:
+        raise EditError(f"no joint origin {origin_id}")
+    link = found[0]
+    link.joint_origins = [o for o in link.joint_origins if o.id != origin_id]
+    for joint in model.joints:
+        if joint.parent_origin == origin_id:
+            joint.parent_origin = None
+        if joint.child_origin == origin_id:
+            joint.child_origin = None
 
 
 # --- properties ----------------------------------------------------------------------------

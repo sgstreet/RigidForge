@@ -79,7 +79,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
 | 9 | Mating design, plus link and part position fields | DONE (needs GUI check) (commit "M2 task 9: mating and placement") |
-| 10 | Joint origins (linked to joints; schema v4) | TODO |
+| 10 | Joint origins (linked to joints; schema v4) | DONE (needs GUI check; commit "M2 task 10: joint origins") |
 | 11 | Live physics/validation panel | TODO |
 | 12 | Joint slider preview | TODO |
 | 13 | Save/open/recover | TODO |
@@ -230,6 +230,18 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] (added 2026-11-24) Joint rows in the tree have a checkbox: unticking hides the joint's triad and axis line (the mated parts stay); H and Alt+H work on a selected joint; hidden joints are remembered for a project directory.
 - [ ] (added 2026-11-24) View > Show Link Origins (or O): a red/green/blue triad at each link's frame, drawn through the solids (for the mated horn: at the horn file's origin, above the joint triad); a selected link's triad is thicker; hiding a link removes its triad; the option is remembered for a project directory.
 
+### M2 task 10: joint origins
+
+- [ ] Import `xl330-Body.step` and `xl330-drive-horn.step`, make each a link. Edit > Add Joint Origin (Ctrl+Shift+J), click the servo's top face beside the shaft: a teal sphere with a small triad appears on the shaft axis, named `xl330-Body_origin`, selected, with z out of the face; it is listed under the link's "Joint origins (1)" row. Esc before clicking cancels.
+- [ ] Do the same on the horn's hub underside. Clicking a sphere selects it (Ctrl+click adds); the sphere turns the selection colour; the spheres show through the solids.
+- [ ] Edit > Add Joint Origin Between Faces: click one flat face, then the parallel face opposite on the same link: the origin sits midway between them. A face on another link, or one that is not parallel, is refused in the Log.
+- [ ] Ctrl+J, click the servo sphere, then the horn sphere: the dialog says "joint origins meet (z axes opposed; Flip aligns them)", the preview shows the horn on the shaft, and Flip, Rotate and Offset update it. OK joins them.
+- [ ] Select the servo's joint origin: the panel shows Link, Snapped to, Used by (the joint), Offset, Angle, Flip, Reset to Snap and the frame. Raise Offset z by 2 mm: the horn follows. Angle 90: the horn turns with it. Reset to Snap puts it back; Ctrl+Z undoes each step.
+- [ ] Select the joint: Origin and Child anchor are read-only with "Follows joint origin ..." notes.
+- [ ] F2 renames a joint origin; Del deletes it: the joint stays where it is (and its anchors become editable). Mixing a face and a joint origin in Ctrl+J also works.
+- [ ] Unticking a joint origin hides its sphere; H/Alt+H work on it; View > Show Joint Origins hides all and is remembered for a project directory.
+- [ ] Projects saved before this change open unchanged (schema version 3 or older migrates to 4).
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -312,3 +324,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user request: hide joints with a checkbox like links. Joint rows are checkable; hidden joints are not drawn; Hide/Unhide include joints; Isolate keeps hidden joints hidden. Test: 1 new. Wayland grab with the horn joint unticked. All checks pass (476 passed, 1 skipped).
 - 2026-11-24: user asked the motion axis colour (white) and for it to render on top of the joint origin. The axis is now its own actor in a third renderer layer above the triads. Test: 1 new. Wayland grab of the horn joint. All checks pass (477 passed, 1 skipped).
 - 2026-11-24: added task 10 (joint origins, linked) and renumbered: physics/validation 11, joint sliders 12, save/open 13, export dialog 14, polish 15. Forward references updated; older log entries keep their numbers.
+- 2026-11-24: task 10 (joint origins) done, needs GUI check: schema version 4 (`JointOrigin`, `Link.joint_origins`, `Joint.parent_origin`/`child_origin`/`child_origin_adjust`; migration; golden v4), `core.joint_origins` (frame, lookup, `refresh_linked_joints`), `edits.add_joint_origin`/`edit_joint_origin`/`remove_joint_origin`, `add_joint_frames` references, `bad_joint_origin_reference` warning; viewport spheres with triads and origin picking; tree groups; Add Joint Origin (face) and Between Faces modes; Ctrl+J with joint origins on either side; delete, rename; property form (offset, angle, flip, Reset to Snap); linked joint poses read-only; View > Show Joint Origins. Tests: 10 new. Wayland grab: two origins joined, servo origin selected. All checks pass (489 passed, 1 skipped). Next: task 11 (live physics/validation panel).

@@ -39,6 +39,8 @@ class Workspace(BaseModel):
     hidden: list[UUID] = Field(default_factory=list[UUID])
     show_link_origins: bool = False
     """View option: draw each link's origin triad."""
+    show_joint_origins: bool = True
+    """View option: draw joint origin spheres (task 10)."""
     """Links and parts hidden in the viewport (a view setting, not a model edit)."""
     """Joint preview values by joint UUID (filled in by the joint slider task)."""
 

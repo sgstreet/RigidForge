@@ -50,6 +50,7 @@ from rigidforge.viewport.theme import (
     FACE_COLOUR,
     HINT_TEXT_COLOUR,
     JOINT_AXIS_COLOUR,
+    JOINT_ORIGIN_COLOUR,
     SELECTED_COLOUR,
     VIEWPORT_BOTTOM,
     VIEWPORT_TOP,
@@ -62,6 +63,13 @@ CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
 PICK_TOLERANCE = 0.0005
 _FACE_NAME = "picked_face"
+
+
+@dataclass(frozen=True)
+class OriginPick:
+    """A click on a joint origin's sphere."""
+
+    origin_id: UUID
 
 
 @dataclass(frozen=True)
@@ -118,7 +126,7 @@ class Viewport(QWidget):
     """Hosts the VTK render window. Call ``close_viewport`` before the widget is destroyed."""
 
     clicked = Signal(object, bool)
-    """(``Pick``, or ``None`` for empty space; True if Ctrl was held)."""
+    """(``Pick``, ``OriginPick`` or ``None`` for empty space; True if Ctrl was held)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -136,6 +144,14 @@ class Viewport(QWidget):
         self._highlighted: frozenset[UUID] = frozenset()
         self._visible: frozenset[UUID] | None = None
         """Parts to show, or ``None`` for all."""
+        self.origin_spheres: dict[UUID, vtkActor] = {}
+        """Each joint origin's sphere (pickable), in the overlay layer."""
+        self._origin_triads: vtkActor | None = None
+        self._show_joint_origins = True
+        self._origin_frames: dict[UUID, NDArray[np.float64]] = {}
+        self._selected_origins: frozenset[UUID] = frozenset()
+        self._origin_picker = vtkCellPicker()  # ray cast: works without a rendered frame
+        self._origin_picker.SetTolerance(PICK_TOLERANCE)
         self._picker = vtkCellPicker()
         self._picker.SetTolerance(PICK_TOLERANCE)
         self._press: tuple[int, int] | None = None
@@ -393,8 +409,21 @@ class Viewport(QWidget):
             selected = part_id in self._highlighted
             view.actor.prop.color = SELECTED_COLOUR if selected else view.colour
 
-    def pick(self, x: int, y: int) -> Pick | None:
-        """What is under display position (x, y), VTK convention (origin bottom left)."""
+    def pick_origin(self, x: int, y: int) -> UUID | None:
+        """The joint origin whose sphere is under (x, y), if any (spheres draw on top)."""
+        if not self.origin_spheres or not self._origin_picker.Pick(x, y, 0, self._overlay):
+            return None
+        actor = self._origin_picker.GetActor()
+        return next((k for k, a in self.origin_spheres.items() if a is actor), None)
+
+    def pick(self, x: int, y: int) -> Pick | OriginPick | None:
+        """What is under display position (x, y), VTK convention (origin bottom left).
+
+        A joint origin's sphere wins over the parts, since it is drawn on top.
+        """
+        origin = self.pick_origin(x, y)
+        if origin is not None:
+            return OriginPick(origin)
         if not self._picker.Pick(x, y, 0, self.plotter.renderer):
             return None
         view = self.part_at_actor(self._picker.GetActor())
@@ -407,7 +436,57 @@ class Viewport(QWidget):
 
     def pick_part(self, x: int, y: int) -> UUID | None:
         hit = self.pick(x, y)
-        return hit.part_id if hit is not None else None
+        return hit.part_id if isinstance(hit, Pick) else None
+
+    # -- joint origins --------------------------------------------------------------------
+
+    @property
+    def show_joint_origins(self) -> bool:
+        return self._show_joint_origins
+
+    def set_show_joint_origins(self, show: bool) -> None:
+        self._show_joint_origins = show
+        self._draw_origins()
+
+    def sync_joint_origins(
+        self, frames: Mapping[UUID, NDArray[np.float64]], selected: Iterable[UUID] = ()
+    ) -> None:
+        """Draw a sphere and a small triad at each joint origin (world frames), on top of the
+        parts; selected ones in the selection colour. The spheres can be clicked."""
+        self._origin_frames = {k: np.asarray(v, dtype=np.float64) for k, v in frames.items()}
+        self._selected_origins = frozenset(selected)
+        self._draw_origins()
+
+    def _draw_origins(self) -> None:
+        for actor in self.origin_spheres.values():
+            self._overlay.RemoveActor(actor)
+        if self._origin_triads is not None:
+            self._overlay.RemoveActor(self._origin_triads)
+        self.origin_spheres = {}
+        self._origin_triads = None
+        if self._show_joint_origins and self._origin_frames:
+            bounds = self.scene_bounds()
+            scene = (
+                float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
+            )
+            radius = max(0.012 * scene, 3e-4)
+            for origin_id, frame in self._origin_frames.items():
+                sphere = pv.Sphere(
+                    radius=radius, center=frame[:3, 3], theta_resolution=20, phi_resolution=14
+                )
+                mapper = vtkPolyDataMapper()
+                mapper.SetInputData(sphere)
+                actor = vtkActor()
+                actor.SetMapper(mapper)
+                colour = (
+                    SELECTED_COLOUR if origin_id in self._selected_origins else JOINT_ORIGIN_COLOUR
+                )
+                actor.GetProperty().SetColor(*colour)
+                self._overlay.AddActor(actor)
+                self.origin_spheres[origin_id] = actor
+            self._origin_triads = _triads(list(self._origin_frames.values()), 3.5 * radius, 2.0)
+            self._overlay.AddActor(self._origin_triads)
+        self.plotter.render()
 
     # -- picked face ---------------------------------------------------------------------
 
