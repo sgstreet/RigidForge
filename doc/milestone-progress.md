@@ -68,7 +68,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
-| 9 | Mating design (design with the user first, then build) | DEFERRED (user, 2026-11-23: "later"; the loop skips it and does not ask until the user starts the design) |
+| 9 | Mating design, plus link and part position fields (design with the user first, then build) | DEFERRED (user, 2026-11-23: "later"; the loop skips it and does not ask until the user starts the design) |
 | 10 | Live physics/validation panel | TODO |
 | 11 | Joint slider preview | TODO |
 | 12 | Save/open/recover | TODO |
@@ -272,3 +272,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-23: user report: a link from `test-leg-link.step` was named after a servo case part, and part rows beside a sub-assembly row looked mis-indented. New links are named by `edits.suggest_link_name` (shared sub-assembly, else file name, else first part). File and sub-assembly rows got tristate visibility checkboxes (hide/show all their parts), which aligns them with part rows. Tests: 2 new, 1 updated. Wayland grab of the test-leg link. Noted, not chased: one VTK warning at startup in that run, "vtkInteractorStyleTrackballCamera: no current renderer on the interactor style". All checks pass (448 passed, 1 skipped).
 - 2026-11-23: user: the file row under a link is an extra level. A link whose parts all come from one file now omits it (the link row's tooltip names the file); links mixing files keep file rows; Unassigned parts unchanged. Tests: 1 new, 2 updated. Wayland grab of the test-leg link. All checks pass (449 passed, 1 skipped).
 - 2026-11-23: one STEP file per link in the GUI: Make Link and Move to Link refuse to mix files (Log message); no file rows under links; core unchanged. Tests: 2 new, 1 replaced. All checks pass (450 passed, 1 skipped).
+- 2026-11-24: user asked where the translation and rotation fields are (only joints have them, as the joint origin). User: make link and part position fields part of task 9. Added to task 9 in `doc/milestones.md`; task 9 stays DEFERRED.
