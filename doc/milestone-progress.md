@@ -4,21 +4,22 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M2 (GUI over the M1 core)
 - **Branch:** `m2-gui`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
-1. A joint stores both anchors: `origin` (joint frame in the parent link) and a new `child_anchor` (joint frame in the child link). The child's position is derived; its geometry is never rewritten. Exporters re-express the child for URDF/MJCF. Schema version 3.
-2. Links get a `placement` used while they have no parent joint (the "link position" fields).
-3. Ctrl+J: pick a parent face, then a child face; face to face for two flat faces, coaxial otherwise; live preview with flip, rotate, offset and the axis choice; one undo step.
-4. Deleting a joint returns the child to its own placement automatically.
-5. Position fields: root links editable; jointed links show the joint; parts editable only when they come from a single-part file. Should parts of a multi-part STEP assembly be read-only (recommended) or editable?
-Recommended: agree to all, with read-only assembly parts.
-Answer:
+(none)
 
 ## Answered questions
 
+- 2026-11-24: Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
+    1. A joint stores both anchors: `origin` (joint frame in the parent link) and a new `child_anchor` (joint frame in the child link). The child's position is derived; its geometry is never rewritten. Exporters re-express the child for URDF/MJCF. Schema version 3.
+    2. Links get a `placement` used while they have no parent joint (the "link position" fields).
+    3. Ctrl+J: pick a parent face, then a child face; face to face for two flat faces, coaxial otherwise; live preview with flip, rotate, offset and the axis choice; one undo step.
+    4. Deleting a joint returns the child to its own placement automatically.
+    5. Position fields: root links editable; jointed links show the joint; parts editable only when they come from a single-part file. Should parts of a multi-part STEP assembly be read-only (recommended) or editable?
+    Recommended: agree to all, with read-only assembly parts.
+    Answer: agree to all, with read-only assembly parts (user, in chat, 2026-11-24).
 - 2026-11-24: what happens to a part unticked in the tree: still counted for mass, excluded from meshes? Answer: the tick is view-only (workspace.json) and affects neither mass nor export; tying export to it would make a temporary hide break exports. User: add visual and collision mesh flags per part and show them in the properties. Done as schema version 2.
 - 2026-11-23: user: "remove support for link mixing files". Asked whether that meant the GUI or the core model (the M1 leg build mixes files per link). Answer: option 1, restrict it in the GUI. Make Link and Move to Link refuse mixed files; the tree has no file rows under links; the core model still allows mixed links.
 - 2026-11-23: why does the Properties panel differ for a STEP file made into a link versus its unassigned parts, and is losing the hierarchy in a link intended? Answer: the link form edits the link (a model item); a file node only selects its parts, hence the shared part-mass editor. The flat list under a link was a task 4 simplification, not a requirement (parts keep their assembly paths). User agreed to both changes: group a link's parts by file and sub-assembly, and add a shared part-mass editor to the link form.
@@ -76,7 +77,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Command layer + QUndoStack | DONE (needs GUI check) (commit "M2 task 6: command layer and undo") |
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
-| 9 | Mating design, plus link and part position fields (design with the user first, then build) | IN PROGRESS (design: proposal written, awaiting agreement) |
+| 9 | Mating design, plus link and part position fields | DONE (needs GUI check) (commit "M2 task 9: mating and placement") |
 | 10 | Live physics/validation panel | TODO |
 | 11 | Joint slider preview | TODO |
 | 12 | Save/open/recover | TODO |
@@ -212,6 +213,17 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] (added 2026-11-23) Make `coxa-link.step` a link: under the link the tree keeps "coxa-link.step (39)", the frames, "xl330-servo:1 (16)" (collapsed) and the screws; clicking the servo node selects its 16 parts. Select the link: the panel shows "Mass of its 39 parts"; a density there applies to all 39; ticking the override adds the note that part masses are not used. Renaming the link updates the status bar.
 - [ ] (fixed 2026-11-23) A part shows File (original name, e.g. coxa-link.step; tooltip gives the stored asset) and Instance (e.g. "xl330-servo:1 / XL330_B3B_EH:1 / pin:1") on their own rows; long names wrap and every row grows to fit when the dock is narrowed or widened; the Name field is full height.
 
+### M2 task 9: mating and placement
+
+- [ ] Import `xl330-Body.step` and `xl330-drive-horn.step`, make each a link. Ctrl+J: the status bar asks for the parent face; click the servo's top face beside the output shaft, then the horn's hub underside (hide the servo with H if needed). Esc cancels at any point.
+- [ ] The dialog shows parent "cylinder r=0.0025", the child feature and "face to face"; while it is open the horn is previewed on the shaft, and Flip, Rotate, Offset and Axis update the preview at once.
+- [ ] OK: the horn sits on the shaft; the joint triad and white axis are on the shaft; the joint's panel shows Axis "Mate axis (joint z)", Origin about (0, 0, 11.5) mm and Child anchor about (0, 0, -4.15) mm; the numbers fit the dock.
+- [ ] Change Axis to Joint x and back, tick Reverse: the white axis line follows; nothing moves. Choose Custom: three fields appear.
+- [ ] Select the joint and press Del: the horn returns to where it was imported; Ctrl+Z brings the joint (and the seated horn) back.
+- [ ] Select the servo link (no joint): Placement fields; changing Z moves the servo, and the horn follows while jointed. Select the horn link: "Placed by joint horn_joint".
+- [ ] Select a part of the servo: its placement is read-only with the note about multi-part assemblies. Import `coxa-frame.step` and select its part: its placement is editable.
+- [ ] Projects saved before this change open unchanged (schema version 2 or 1 migrates to 3).
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -285,3 +297,5 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: per-part `visual` and `collision` export flags (schema version 2 with migration from 1; golden fixture `project-v2`; v1 migrates and resaves as v2). Export section in the property panel for parts, several parts and links. Flags are honoured once mesh export exists (task 13, now noted there). Tests: 4 new, 2 golden tests reworked. Wayland grab: a steel screw with density 7850 and both meshes off. All checks pass (453 passed, 1 skipped).
 - 2026-11-24: user started task 9 (`/milestone-step 9`); task 10 set back to TODO (no code had been written). Wrote the mating and positioning proposal into design doc section 8 and asked for agreement (Status BLOCKED). No code.
 - 2026-11-24: user asked how each joint type and its axis are handled; explained (motion axis = parent feature axis, q = 0 at the mated pose, per-type limits and exports). User agreed and asked for an axis choice in the dialog and the properties. Recorded as points 5a and 5b of the proposal; the rest of the proposal still awaits agreement.
+- 2026-11-24: user agreed to the whole task 9 proposal, with read-only assembly parts, and asked whether joint axes are visible (yes: triad plus white motion axis, drawn from the stored axis). Building task 9.
+- 2026-11-24: task 9 (mating and placement) done, needs GUI check: schema version 3 (`Joint.child_anchor`, `Joint.child_snap_hint`, `Link.placement`; migration; golden v3), kinematics with anchors and placements, `edits.add_joint_frames` and anchor-based `add_joint`, `remove_joint` returning the child, `exporters.common.to_joint_frames` (URDF and MJCF checked against core kinematics in yourdfpy and MuJoCo), `core.mating` restored with `mate_frames` and the axis choice, snapping with plane normals and nearest-rim, Ctrl+J two-pick mate with live preview, property panel axis choice, origin and child anchor, link placement and read-only assembly-part placement. Removed the "Joint mating" open item from CLAUDE.md. Tests: 18 new or rewritten. Wayland trial: horn mated onto the servo, then deleted and returned. All checks pass (471 passed, 1 skipped). Next: task 10 (live physics/validation panel).

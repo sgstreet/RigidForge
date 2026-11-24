@@ -49,7 +49,24 @@ def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2}
+_IDENTITY_POSE: dict[str, list[float]] = {"quat": [1.0, 0.0, 0.0, 0.0], "xyz": [0.0, 0.0, 0.0]}
+
+
+def _v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 3 adds ``Link.placement`` and ``Joint.child_anchor`` (both identity, so the
+    meaning of a version 2 model is unchanged) and ``Joint.child_snap_hint`` (none)."""
+    for key, name in (("links", "placement"), ("joints", "child_anchor")):
+        for item in cast(list[Any], data.get(key) or []):
+            if isinstance(item, dict):
+                entry = cast(dict[str, Any], item)
+                entry.setdefault(name, {k: list(v) for k, v in _IDENTITY_POSE.items()})
+    for item in cast(list[Any], data.get("joints") or []):
+        if isinstance(item, dict):
+            cast(dict[str, Any], item).setdefault("child_snap_hint", None)
+    return data
+
+
+MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3}
 """Migrations keyed by the version they upgrade from."""
 
 

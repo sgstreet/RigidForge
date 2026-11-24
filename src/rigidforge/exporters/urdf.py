@@ -23,7 +23,7 @@ from rigidforge.core.geometry import Pose
 from rigidforge.core.model import Joint, JointType, Link, RobotModel
 from rigidforge.core.transforms import rotation_from_quat, rpy_from_rotation
 from rigidforge.core.validation import validate
-from rigidforge.exporters.common import MeshRef, format_number
+from rigidforge.exporters.common import MeshRef, format_number, to_joint_frames
 from rigidforge.physics.inertia import MassProperties
 
 __all__ = ["MeshRef", "UrdfExport", "UrdfExportError", "export_urdf", "rpy_from_rotation"]
@@ -160,8 +160,9 @@ def export_urdf(
     if not report.ok:
         problems = "; ".join(f"{i.code}: {i.message}" for i in report.errors)
         raise UrdfExportError(f"model is not valid: {problems}")
-    visuals = visuals or {}
-    collisions = collisions or {}
+    model, masses, visuals, collisions = to_joint_frames(
+        model, masses, visuals or {}, collisions or {}
+    )
 
     root = etree.Element("robot", name=model.name)
     for index, link in enumerate(model.links):

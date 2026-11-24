@@ -110,11 +110,15 @@ class ProjectDocument(QObject):
 
     # -- geometry ------------------------------------------------------------------------
 
-    def part_displays(self) -> list[PartDisplay]:
-        """Every part whose geometry is loaded, placed with the joints at zero."""
-        world = link_world_transforms(self.model)
+    def part_displays(self, model: RobotModel | None = None) -> list[PartDisplay]:
+        """Every part whose geometry is loaded, placed with the joints at zero.
+
+        ``model`` shows another version of the model (a preview) with this geometry.
+        """
+        model = model or self.model
+        world = link_world_transforms(model)
         displays: list[PartDisplay] = []
-        for part in self.model.parts:
+        for part in model.parts:
             loaded = self.geometry.get(part.source.sha256)
             leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
             if loaded is None or leaf is None:
@@ -136,6 +140,14 @@ class ProjectDocument(QObject):
         """Description of one face of a part, in world coordinates (joints at zero)."""
         faces = self.faces_world(part_id)
         return faces[face_id] if 0 <= face_id < len(faces) else None
+
+    def part_from_single_part_file(self, part_id: UUID) -> bool:
+        """True if the part's file holds just this one placed shape (its placement may then be
+        edited); False for a part of a multi-part assembly or one whose geometry is not
+        loaded (positions from CAD stay read-only; move the link instead)."""
+        part = self.part(part_id)
+        loaded = self.geometry.get(part.source.sha256) if part is not None else None
+        return loaded is not None and len(loaded.leaves) == 1
 
     def faces_world(self, part_id: UUID) -> list[FaceInfo]:
         """Every face of a part, in world coordinates (joints at zero); empty if unknown."""

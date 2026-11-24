@@ -23,6 +23,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -38,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from rigidforge.core import edits
 from rigidforge.core.geometry import InertiaTensor, Pose
+from rigidforge.core.mating import axis_choice, joint_axis
 from rigidforge.core.model import (
     Density,
     InertialOverride,
@@ -59,6 +61,7 @@ from rigidforge.core.transforms import (
     rpy_from_rotation,
 )
 from rigidforge.ui.document import ItemKind, ProjectDocument
+from rigidforge.ui.joint_dialog import AXIS_LABELS
 from rigidforge.ui.selection import SelectionModel
 
 MM = 1000.0
@@ -142,6 +145,8 @@ class PropertyPanel(QScrollArea):
         self.selection = selection
         self.empty_text = empty_text
         self._applying = False
+        self._custom_axis: set[UUID] = set()
+        """Joints whose axis the user set to Custom (even if it equals a basis direction)."""
         self.error = ""
         self.fields: dict[str, QWidget] = {}
         """Editors by a stable key (for tests and focus handling)."""
@@ -273,6 +278,9 @@ class PropertyPanel(QScrollArea):
         box.setContentsMargins(0, 0, 0, 0)
         spins = [_spin(v, decimals=decimals) for v in values]
         for i, spin in enumerate(spins):
+            # Three across a narrow dock: no arrow buttons (typing and the wheel still work).
+            spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+            spin.setMinimumWidth(48)
             self.fields[f"{key}.{'xyz'[i]}"] = spin
             box.addWidget(spin)
 
@@ -303,6 +311,20 @@ class PropertyPanel(QScrollArea):
             form.addRow("Instance:", _wrapped(path))
             link = self.document.link(first.link) if first.link else None
             form.addRow("Link:", _wrapped(link.name if link else "(unassigned)"))
+            editable = self.document.part_from_single_part_file(first.id)
+            frame = "link" if link else "import frame"
+            self._pose_group(
+                layout,
+                f"Placement (in its {frame})",
+                "placement",
+                first.placement,
+                lambda pose: self._set(first.id, "placement", pose, f"Move {first.name}"),
+                editable=editable,
+                note=None
+                if editable
+                else "Part of a multi-part STEP assembly: its position comes from CAD. "
+                "Move its link instead.",
+            )
         self._mass_group(layout, parts, "Mass")
         self._export_group(layout, parts, "Export")
         if not many:
@@ -395,6 +417,24 @@ class PropertyPanel(QScrollArea):
         self._name_row(form, link.id, link.name)
         parts = self.document.parts_of_link(link.id)
         form.addRow("Parts:", QLabel(str(len(parts))))
+        parent_joint = next((j for j in self.document.model.joints if j.child == link.id), None)
+        if parent_joint is None:
+            self._pose_group(
+                layout,
+                "Placement (in the world)",
+                "placement",
+                link.placement,
+                lambda pose: self._set(link.id, "placement", pose, f"Move {link.name}"),
+                note="Moves the link, its parts and everything jointed below it.",
+            )
+        else:
+            note = self._group(layout, "Placement")
+            note.addRow(
+                _wrapped(
+                    f"Placed by joint {parent_joint.name}. Select the joint to change where "
+                    "this link sits; deleting the joint returns it to its own placement."
+                )
+            )
         if parts:
             note = (
                 "The override below is set, so these part masses are not used for this link."
@@ -508,47 +548,115 @@ class PropertyPanel(QScrollArea):
         type_box.currentIndexChanged.connect(type_changed)
         form.addRow("Type:", type_box)
         if joint.type != JointType.FIXED:
-            self._vector_row(
-                form,
-                "Axis (joint frame):",
-                "axis",
-                joint.axis,
-                lambda v: self._set(joint.id, "axis", v, f"Set {joint.name} axis"),
-            )
-
-        origin = self._group(layout, "Origin (in the parent link frame)")
-        matrix = matrix_from_pose(joint.origin)
-        xyz = tuple(float(v) * MM for v in matrix[:3, 3])
-        rpy = tuple(math.degrees(a) for a in rpy_from_rotation(matrix[:3, :3]))
-
-        def set_origin(
-            new_xyz: tuple[float, ...] | None, new_rpy: tuple[float, ...] | None
-        ) -> None:
-            t = np.eye(4)
-            t[:3, :3] = rotation_from_rpy(*(math.radians(a) for a in (new_rpy or rpy)))
-            t[:3, 3] = [v / MM for v in (new_xyz or xyz)]
-            pose: Pose = pose_from_matrix(t)
-            self._set(joint.id, "origin", pose, f"Move {joint.name}")
-
-        self._vector_row(
-            origin,
-            "Position (mm):",
-            "origin.xyz",
-            (xyz[0], xyz[1], xyz[2]),
-            lambda v: set_origin(v, None),
+            self._axis_rows(form, joint)
+        self._pose_group(
+            layout,
+            "Origin (joint frame in the parent link)",
+            "origin",
+            joint.origin,
+            lambda pose: self._set(joint.id, "origin", pose, f"Move {joint.name}"),
         )
-        self._vector_row(
-            origin,
-            "Roll, pitch, yaw (deg):",
-            "origin.rpy",
-            (rpy[0], rpy[1], rpy[2]),
-            lambda v: set_origin(None, v),
+        self._pose_group(
+            layout,
+            "Child anchor (joint frame in the child link)",
+            "anchor",
+            joint.child_anchor,
+            lambda pose: self._set(joint.id, "child_anchor", pose, f"Move {joint.name} anchor"),
+            note="Where the joint sits on the child. Changing it moves the child.",
         )
 
         if joint.type in (JointType.REVOLUTE, JointType.PRISMATIC) and joint.limits:
             self._limits_group(layout, joint, joint.limits)
         if joint.type != JointType.FIXED:
             self._dynamics_group(layout, joint)
+
+    def _axis_rows(self, form: QFormLayout, joint: Joint) -> None:
+        """Axis choice (mate axis, joint x, joint y or custom) and reverse, as in the dialog."""
+        choice, reverse = axis_choice(joint.axis)
+        if joint.id in self._custom_axis:
+            choice, reverse = "custom", False
+        box = QComboBox()
+        for label, key in AXIS_LABELS:
+            box.addItem(label, key)
+        box.setCurrentIndex(box.findData(choice))
+        self.fields["axis_choice"] = box
+        form.addRow("Axis:", box)
+        reverse_box = QCheckBox("Reverse")
+        reverse_box.setChecked(reverse)
+        reverse_box.setEnabled(choice != "custom")
+        self.fields["axis_reverse"] = reverse_box
+        form.addRow("", reverse_box)
+
+        def set_axis(new_choice: str, new_reverse: bool) -> None:
+            if new_choice == "custom":
+                self._custom_axis.add(joint.id)
+                if joint.axis == joint_axis("custom", joint.axis):
+                    self.rebuild()  # same direction: just show the custom fields
+                    return
+            else:
+                self._custom_axis.discard(joint.id)
+            axis = joint_axis(new_choice, joint.axis, new_reverse)
+            self._set(joint.id, "axis", axis, f"Set {joint.name} axis")
+
+        box.currentIndexChanged.connect(
+            lambda _i: set_axis(str(box.currentData()), reverse_box.isChecked())
+        )
+        reverse_box.clicked.connect(lambda on: set_axis(str(box.currentData()), on))
+        if choice == "custom":
+            self._vector_row(
+                form,
+                "Custom axis:",
+                "axis",
+                joint.axis,
+                lambda v: self._set(joint.id, "axis", v, f"Set {joint.name} axis"),
+            )
+
+    def _pose_group(
+        self,
+        layout: QVBoxLayout,
+        title: str,
+        key: str,
+        pose: Pose,
+        on_set: Callable[[Pose], object],
+        editable: bool = True,
+        note: str | None = None,
+    ) -> None:
+        """Position (mm) and roll, pitch, yaw (deg) of a pose, editable or read-only."""
+        form = self._group(layout, title)
+        # Labels above the three fields, so x, y and z each get a third of the dock's width.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        if note:
+            form.addRow(_wrapped(note))
+        matrix = matrix_from_pose(pose)
+        xyz = tuple(float(v) * MM for v in matrix[:3, 3])
+        rpy = tuple(math.degrees(a) for a in rpy_from_rotation(matrix[:3, :3]))
+        if not editable:
+            form.addRow("Position (mm):", _wrapped(", ".join(f"{v:.3f}" for v in xyz)))
+            form.addRow("Roll, pitch, yaw (deg):", _wrapped(", ".join(f"{v:.3f}" for v in rpy)))
+            return
+
+        def set_pose(new_xyz: tuple[float, ...] | None, new_rpy: tuple[float, ...] | None) -> None:
+            t = np.eye(4)
+            t[:3, :3] = rotation_from_rpy(*(math.radians(a) for a in (new_rpy or rpy)))
+            t[:3, 3] = [v / MM for v in (new_xyz or xyz)]
+            on_set(pose_from_matrix(t))
+
+        self._vector_row(
+            form,
+            "Position (mm):",
+            f"{key}.xyz",
+            (xyz[0], xyz[1], xyz[2]),
+            lambda v: set_pose(v, None),
+            decimals=3,
+        )
+        self._vector_row(
+            form,
+            "Roll, pitch, yaw (deg):",
+            f"{key}.rpy",
+            (rpy[0], rpy[1], rpy[2]),
+            lambda v: set_pose(None, v),
+            decimals=3,
+        )
 
     def _limits_group(self, layout: QVBoxLayout, joint: Joint, limits: JointLimits) -> None:
         form = self._group(layout, "Limits")

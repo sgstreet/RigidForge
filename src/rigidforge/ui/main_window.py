@@ -5,6 +5,7 @@ physics and validation (task 10). The project tree, property panel and log dock 
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -25,9 +26,10 @@ from PySide6.QtWidgets import (
 )
 
 from rigidforge.core import edits
+from rigidforge.core.kinematics import link_world_transforms
+from rigidforge.core.mating import face_to_face, joint_axis, mate_frames
 from rigidforge.core.model import RobotModel, SnapHint
-from rigidforge.core.transforms import frame_from_axis
-from rigidforge.importers.faces import FaceInfo, SurfaceKind, snap_target
+from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ItemKind, ProjectDocument
@@ -52,6 +54,17 @@ LAYOUT_VERSION = 1
 saved layout is ignored instead of being half applied."""
 
 APP_NAME = "RigidForge"
+
+
+@dataclass(frozen=True)
+class MatePick:
+    """One side of a joint being made: the picked part, its link and the snapped feature."""
+
+    part: UUID
+    link: UUID
+    target: SnapTarget
+
+
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
 
 
@@ -111,6 +124,9 @@ class MainWindow(QMainWindow):
         self.docks: dict[str, QDockWidget] = {}
         self.document = ProjectDocument(project_dir, self)
         self.picked_face: tuple[UUID, int, FaceInfo] | None = None
+        self.joint_mode = False
+        """True between Ctrl+J and the child pick (or Esc)."""
+        self._mate_parent: MatePick | None = None
         """The last picked face (part, face id, world description), for joint snapping."""
         self.selection = SelectionModel(self)
         self._imports: dict[int, tuple[Path, float]] = {}
@@ -205,12 +221,18 @@ class MainWindow(QMainWindow):
         edit_menu = bar.addMenu("&Edit")
         self.edit_actions.fill_edit_menu(edit_menu)
         edit_menu.addSeparator()
-        self.add_joint_action = QAction("Add &Joint at Picked Face...", self)
+        self.add_joint_action = QAction("Add &Joint...", self)
         self.add_joint_action.setObjectName("action_add_joint")
         self.add_joint_action.setShortcut(QKeySequence("Ctrl+J"))
-        self.add_joint_action.triggered.connect(lambda: self.add_joint_from_pick())
+        self.add_joint_action.setToolTip("Pick a face on the parent link, then one on the child")
+        self.add_joint_action.triggered.connect(self.start_joint)
         self.add_joint_action.setEnabled(False)
         edit_menu.addAction(self.add_joint_action)
+        self.cancel_joint_action = QAction("Cancel Joint", self)
+        self.cancel_joint_action.setShortcut(QKeySequence("Escape"))
+        self.cancel_joint_action.triggered.connect(self.cancel_joint)
+        self.cancel_joint_action.setEnabled(False)  # Esc is only taken while making a joint
+        self.addAction(self.cancel_joint_action)
 
         view_menu = bar.addMenu("&View")
         self.hide_action = QAction("&Hide Selected", self)
@@ -351,6 +373,7 @@ class MainWindow(QMainWindow):
     # -- model, selection and viewport ----------------------------------------------------
 
     def _on_document_changed(self) -> None:
+        self.add_joint_action.setEnabled(len(self.document.model.links) >= 2)
         self.viewport.sync(self.document.part_displays())
         self.viewport.sync_joints(self.document.joint_displays())
         self.selection.prune(self.document.all_ids())
@@ -381,6 +404,13 @@ class MainWindow(QMainWindow):
             self.statusBar().clearMessage()
 
     def _on_viewport_clicked(self, pick: Pick | None, additive: bool) -> None:
+        if self.joint_mode:  # Ctrl+J: clicks pick the parent face, then the child face
+            if pick is not None:
+                self._joint_click(pick)
+            return
+        self._select_click(pick, additive)
+
+    def _select_click(self, pick: Pick | None, additive: bool) -> None:
         """Click selects a part and picks its face; Ctrl+click toggles; empty space clears."""
         if pick is None:
             if not additive:
@@ -401,7 +431,6 @@ class MainWindow(QMainWindow):
 
     def _set_picked_face(self, picked: tuple[UUID, int, FaceInfo] | None) -> None:
         self.picked_face = picked
-        self.add_joint_action.setEnabled(picked is not None)
         if picked is None:
             self.viewport.clear_face()
             return
@@ -449,75 +478,170 @@ class MainWindow(QMainWindow):
 
     # -- joints ----------------------------------------------------------------------------
 
-    def add_joint_from_pick(self, spec: JointSpec | None = None) -> UUID | None:
-        """Add a joint whose frame snaps to the picked face (task 7).
+    def start_joint(self) -> None:
+        """Ctrl+J: the next clicks pick a face on the parent link, then one on the child.
 
-        The child is the picked part's link; its frame becomes the joint frame, with z along
-        the snapped axis. Without ``spec`` a dialog asks for the parent, type and limits.
-        The frame is stored numerically; the face is kept only as a ``SnapHint``.
+        A face already picked on a part in a link counts as the parent pick.
         """
-        if self.picked_face is None:
-            return None
-        part_id, face_id, info = self.picked_face
+        self._set_joint_mode(True)
+        if self.picked_face is not None:
+            part_id, face_id, info = self.picked_face
+            point = info.origin if info.origin is not None else info.centroid
+            self._joint_click(Pick(part_id, face_id, point))
+            if self._mate_parent is not None:
+                return
+        self.statusBar().showMessage("Add joint: pick a face on the parent link (Esc cancels)")
+
+    def cancel_joint(self) -> None:
+        if self.joint_mode:
+            self._set_joint_mode(False)
+            self._set_picked_face(None)
+            self.statusBar().showMessage("Add joint cancelled", 3000)
+
+    def _set_joint_mode(self, on: bool) -> None:
+        self.joint_mode = on
+        self._mate_parent = None
+        self.cancel_joint_action.setEnabled(on)
+
+    def mate_pick(self, pick: Pick) -> MatePick | None:
+        """The snapped feature for a pick on a part in a link, or ``None`` (logged)."""
         doc = self.document
-        part = doc.part(part_id)
+        part = doc.part(pick.part_id)
         if part is None or part.link is None or doc.link(part.link) is None:
-            self.log("Add joint: put the picked part in a link first (Make Link from Selection)")
+            self.log("Add joint: that part is not in a link (use Make Link from Selection)")
             return None
-        child = part.link
-        if any(j.child == child for j in doc.model.joints):
-            self.log(f"Add joint: {doc.display_name(child)} already has a parent joint")
-            return None
-        point = info.origin if info.origin is not None else info.centroid
-        target = snap_target(doc.faces_world(part_id), face_id, point)
+        target = snap_target(doc.faces_world(pick.part_id), pick.face_id, pick.point)
         if target is None:
-            self.log(
-                f"Add joint: a {info.kind.value} face gives no axis; pick a bore, shaft or face"
-            )
+            self.log("Add joint: that face gives no axis; pick a flat face, bore or shaft")
             return None
-        parents = [
-            lk.id
-            for lk in doc.model.links
-            if lk.id != child and not edits.is_ancestor(doc.model, child, lk.id)
-        ]
-        if spec is None:
-            snapped = f"{target.feature}, face {target.face_index} of {part.name}"
-            dialog = JointDialog(
-                [(lk.id, lk.name) for lk in doc.model.links],
-                child,
-                parents,
-                snapped,
-                f"{doc.display_name(child)}_joint",
-                self,
+        return MatePick(pick.part_id, part.link, target)
+
+    def _joint_click(self, pick: Pick) -> None:
+        chosen = self.mate_pick(pick)
+        if chosen is None:
+            return
+        info = self.document.face_info(pick.part_id, pick.face_id)
+        if info is not None:
+            self.viewport.show_face(pick.part_id, pick.face_id, info)
+        if self._mate_parent is None:
+            self._mate_parent = chosen
+            name = self.document.display_name(chosen.link)
+            self.statusBar().showMessage(
+                f"Add joint: parent {name} ({chosen.target.feature}); now pick a face on the "
+                "child link (Esc cancels)"
             )
-            if not parents:
-                self.log("Add joint: no link can be the parent (add or make another link)")
-                return None
-            if dialog.exec() != JointDialog.DialogCode.Accepted:
-                return None
-            spec = dialog.spec()
-        sign = -1.0 if spec.flip else 1.0
-        frame = frame_from_axis(target.origin, [sign * v for v in target.axis])
-        hint = SnapHint(part=part_id, face_index=target.face_index, feature=target.feature)
-        chosen = spec
+            return
+        parent = self._mate_parent
+        problem = self._mate_problem(parent, chosen)
+        if problem:
+            self.log(f"Add joint: {problem}")
+            return
+        self._set_joint_mode(False)
+        self.add_joint_by_mate(parent, chosen)
+
+    def _mate_problem(self, parent: MatePick, child: MatePick) -> str | None:
+        doc = self.document
+        if parent.link == child.link:
+            return "pick the child on a different link from the parent"
+        if any(j.child == child.link for j in doc.model.joints):
+            return f"{doc.display_name(child.link)} already has a parent joint"
+        if edits.is_ancestor(doc.model, child.link, parent.link):
+            return "that joint would make a loop"
+        return None
+
+    def _mate_edit(
+        self, parent: MatePick, child: MatePick, spec: JointSpec
+    ) -> Callable[[RobotModel], UUID]:
+        """The edit that adds the mated joint (task 9): both anchors, nothing rewritten."""
+        parent_feature = parent.target.mate_feature()
+        child_feature = child.target.mate_feature()
+        world = link_world_transforms(self.document.model)
+        origin, anchor = mate_frames(
+            parent_feature,
+            child_feature,
+            world[parent.link],
+            world[child.link],
+            flip=spec.flip,
+            angle=spec.angle,
+            offset=spec.offset,
+        )
+        axis = joint_axis(spec.axis_choice, spec.custom_axis, spec.reverse)
+        hints = (
+            SnapHint(
+                part=parent.part, face_index=parent.target.face_index, feature=parent.target.feature
+            ),
+            SnapHint(
+                part=child.part, face_index=child.target.face_index, feature=child.target.feature
+            ),
+        )
 
         def edit(model: RobotModel) -> UUID:
-            joint = edits.add_joint(
+            joint = edits.add_joint_frames(
                 model,
-                chosen.parent,
-                chosen.child,
-                chosen.type,
-                frame,
-                (0.0, 0.0, 1.0),
-                chosen.limits,
-                chosen.name,
+                spec.parent,
+                spec.child,
+                spec.type,
+                origin,
+                anchor,
+                axis,
+                spec.limits,
+                spec.name,
             )
-            joint.snap_hint = hint
+            joint.snap_hint = hints[0]
+            joint.child_snap_hint = hints[1]
             return joint.id
 
+        return edit
+
+    def add_joint_by_mate(
+        self, parent: MatePick, child: MatePick, spec: JointSpec | None = None
+    ) -> UUID | None:
+        """Join the child to the parent so the child's feature meets the parent's (task 9).
+
+        Without ``spec`` a dialog asks for the joint settings and previews the mate live
+        (on a copy of the model). The joint stores both anchors; the child's geometry is
+        not rewritten, so deleting the joint returns the child to its own placement.
+        """
+        doc = self.document
+        problem = self._mate_problem(parent, child)
+        if problem:
+            self.log(f"Add joint: {problem}")
+            return None
+        if spec is None:
+            rule = (
+                "face to face"
+                if face_to_face(parent.target.mate_feature(), child.target.mate_feature())
+                else "coaxial"
+            )
+            dialog = JointDialog(
+                (parent.link, doc.display_name(parent.link)),
+                (child.link, doc.display_name(child.link)),
+                parent.target.feature,
+                child.target.feature,
+                rule,
+                f"{doc.display_name(child.link)}_joint",
+                self,
+            )
+
+            def preview() -> None:
+                trial = doc.model.model_copy(deep=True)
+                try:
+                    self._mate_edit(parent, child, dialog.spec())(trial)
+                except (edits.EditError, ValueError):
+                    return
+                self.viewport.sync(doc.part_displays(trial))
+
+            dialog.preview_changed.connect(preview)
+            preview()
+            accepted = dialog.exec() == JointDialog.DialogCode.Accepted
+            self.viewport.sync(doc.part_displays())
+            self.viewport.clear_face()
+            if not accepted:
+                return None
+            spec = dialog.spec()
         try:
-            joint_id = doc.execute(f"Add joint {spec.name}", edit)
-        except edits.EditError as exc:
+            joint_id = doc.execute(f"Add joint {spec.name}", self._mate_edit(parent, child, spec))
+        except (edits.EditError, ValueError) as exc:
             self.log(f"Add joint: {exc}")
             return None
         self._set_picked_face(None)

@@ -4,10 +4,12 @@ Headless and pure: each function mutates the ``RobotModel`` it is given. The GUI
 on a copy inside an undo command (the GUI's command layer), so undo restores the model
 exactly.
 
-Geometry is preserved: assigning parts to a link, adding a joint or moving a link's frame
-re-expresses the affected placements and joint origins, so no part moves in the world
-(evaluated with every joint at zero, as the viewport shows them). Parts change where they
-are stored, never where they are.
+Geometry is preserved by the structural edits: assigning parts to a link and adding a
+joint keep every part where it is (evaluated with every joint at zero, as the viewport
+shows them). Since schema version 3 a joint stores both anchors (``origin`` in the parent,
+``child_anchor`` in the child), so joining never rewrites the child's geometry, and
+removing a joint simply returns the child to its own ``placement``. The edits that move
+geometry on purpose are ``add_joint_frames`` (a mate) and setting a link's ``placement``.
 
 Errors are ``EditError`` (unknown ids, a joint that would make a cycle or give a link a
 second parent, names already taken), so the GUI can refuse an edit with a message.
@@ -33,7 +35,7 @@ from rigidforge.core.model import (
     Part,
     RobotModel,
 )
-from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
+from rigidforge.core.transforms import pose_from_matrix
 
 
 class EditError(ValueError):
@@ -100,8 +102,8 @@ def add_link(model: RobotModel, name: str = "link") -> Link:
 def remove_link(model: RobotModel, link_id: UUID) -> None:
     """Remove a link and every joint touching it; its parts become unassigned, in place.
 
-    Child links of a removed joint become roots at their current world frame, so nothing
-    moves.
+    Links that were jointed to it return to their own placements, as when a joint is
+    removed.
     """
     _link(model, link_id)
     world = link_world_transforms(model)
@@ -114,44 +116,6 @@ def remove_link(model: RobotModel, link_id: UUID) -> None:
     model.loop_constraints = [
         c for c in model.loop_constraints if link_id not in (c.link_a, c.link_b)
     ]
-    _rebase_orphans(model, world)
-
-
-def set_link_frame(model: RobotModel, link_id: UUID, world: NDArray[np.float64]) -> None:
-    """Move a root link's frame to ``world`` without moving its parts or child links."""
-    if any(j.child == link_id for j in model.joints):
-        raise EditError("only a root link's frame can be set; edit its joint instead")
-    _link(model, link_id)
-    before = link_world_transforms(model)[link_id]
-    _rebase(model, link_id, before, np.asarray(world, dtype=np.float64))
-
-
-def _rebase(
-    model: RobotModel, link_id: UUID, old: NDArray[np.float64], new: NDArray[np.float64]
-) -> None:
-    """Re-express a link's parts and child-joint origins after its frame moves old -> new."""
-    change = np.linalg.inv(new) @ old
-    if np.allclose(change, np.eye(4), atol=1e-15):
-        return
-    for part in model.parts:
-        if part.link == link_id:
-            part.placement = _pose(change @ matrix_from_pose(part.placement))
-    for joint in model.joints:
-        if joint.parent == link_id:
-            joint.origin = _pose(change @ matrix_from_pose(joint.origin))
-
-
-def _rebase_orphans(model: RobotModel, world_before: dict[UUID, NDArray[np.float64]]) -> None:
-    """After joints were removed, keep every link where it was.
-
-    Only links that are now roots can have moved (to the identity); re-expressing their
-    parts and child-joint origins puts them, and every descendant, back in place.
-    """
-    children = {j.child for j in model.joints}
-    for link in model.links:
-        old = world_before.get(link.id)
-        if link.id not in children and old is not None:
-            _rebase(model, link.id, old, np.eye(4))
 
 
 # --- parts ---------------------------------------------------------------------------------
@@ -228,6 +192,50 @@ def remove_parts(model: RobotModel, part_ids: Iterable[UUID]) -> None:
 # --- joints --------------------------------------------------------------------------------
 
 
+def _check_new_joint(model: RobotModel, parent: UUID, child: UUID) -> Link:
+    _link(model, parent)
+    child_link = _link(model, child)
+    if parent == child:
+        raise EditError("a joint needs two different links")
+    if any(j.child == child for j in model.joints):
+        raise EditError(f"{child_link.name} already has a parent joint")
+    if is_ancestor(model, child, parent):
+        raise EditError("that joint would make a loop; use a loop constraint instead")
+    return child_link
+
+
+def add_joint_frames(
+    model: RobotModel,
+    parent: UUID,
+    child: UUID,
+    joint_type: JointType,
+    origin: NDArray[np.float64],
+    child_anchor: NDArray[np.float64],
+    axis: tuple[float, float, float] = (0.0, 0.0, 1.0),
+    limits: JointLimits | None = None,
+    name: str = "",
+) -> Joint:
+    """Join ``child`` to ``parent`` with both anchors given (4x4, each in its own link).
+
+    The child then sits at ``T_parent @ origin @ inv(child_anchor)``: when the anchors
+    come from a mate, this moves the child onto the parent's feature. Nothing about the
+    child's geometry is rewritten.
+    """
+    child_link = _check_new_joint(model, parent, child)
+    joint = Joint(
+        name=unique_name((j.name for j in model.joints), name or f"{child_link.name}_joint"),
+        type=joint_type,
+        parent=parent,
+        child=child,
+        origin=_pose(np.asarray(origin, dtype=np.float64)),
+        child_anchor=_pose(np.asarray(child_anchor, dtype=np.float64)),
+        axis=axis,
+        limits=limits,
+    )
+    model.joints.append(joint)
+    return joint
+
+
 def add_joint(
     model: RobotModel,
     parent: UUID,
@@ -238,33 +246,25 @@ def add_joint(
     limits: JointLimits | None = None,
     name: str = "",
 ) -> Joint:
-    """Join ``child`` to ``parent``. The child link's frame becomes the joint frame.
+    """Join ``child`` to ``parent`` where they are now, with the joint at ``origin_world``.
 
     ``origin_world`` is the joint frame in world coordinates (default: the child's current
-    frame). The child's parts and child joints are re-expressed so nothing moves.
+    frame). The anchors are chosen so that nothing moves.
     """
-    _link(model, parent)
-    child_link = _link(model, child)
-    if parent == child:
-        raise EditError("a joint needs two different links")
-    if any(j.child == child for j in model.joints):
-        raise EditError(f"{child_link.name} already has a parent joint")
-    if is_ancestor(model, child, parent):
-        raise EditError("that joint would make a loop; use a loop constraint instead")
+    _check_new_joint(model, parent, child)
     world = link_world_transforms(model)
     frame = world[child] if origin_world is None else np.asarray(origin_world, dtype=np.float64)
-    joint = Joint(
-        name=unique_name((j.name for j in model.joints), name or f"{child_link.name}_joint"),
-        type=joint_type,
-        parent=parent,
-        child=child,
-        origin=_pose(np.linalg.inv(world[parent]) @ frame),
-        axis=axis,
-        limits=limits,
+    return add_joint_frames(
+        model,
+        parent,
+        child,
+        joint_type,
+        np.linalg.inv(world[parent]) @ frame,
+        np.linalg.inv(world[child]) @ frame,
+        axis,
+        limits,
+        name,
     )
-    _rebase(model, child, world[child], frame)
-    model.joints.append(joint)
-    return joint
 
 
 def is_ancestor(model: RobotModel, ancestor: UUID, link_id: UUID) -> bool:
@@ -280,11 +280,12 @@ def is_ancestor(model: RobotModel, ancestor: UUID, link_id: UUID) -> bool:
 
 
 def remove_joint(model: RobotModel, joint_id: UUID) -> None:
-    """Remove a joint; its child becomes a root link that stays where it was."""
+    """Remove a joint; its child returns to its own ``placement`` (and its subtree with it).
+
+    Nothing about the child was rewritten when it was joined, so this undoes a mate.
+    """
     _joint(model, joint_id)
-    world = link_world_transforms(model)
     model.joints = [j for j in model.joints if j.id != joint_id]
-    _rebase_orphans(model, world)
 
 
 # --- properties ----------------------------------------------------------------------------

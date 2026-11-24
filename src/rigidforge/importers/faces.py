@@ -26,6 +26,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from rigidforge.core.mating import MateFeature
+
 type Vec3 = tuple[float, float, float]
 
 
@@ -190,6 +192,17 @@ class SnapTarget:
     axis: Vec3
     feature: str
     """Short signature for ``SnapHint.feature``, for example ``"cylinder r=0.002"``."""
+    normal: Vec3 | None = None
+    """Outward normal of the clicked face when the click was on a flat face."""
+
+    def mate_feature(self) -> MateFeature:
+        """For mating: a flat-face pick points along its outward normal (the axis of a bore
+        found from that face is signed to match), any other pick along its axis."""
+        if self.normal is None:
+            return MateFeature(self.origin, self.axis, on_plane=False)
+        axis = np.asarray(self.axis)
+        sign = 1.0 if float(np.dot(axis, np.asarray(self.normal))) >= 0.0 else -1.0
+        return MateFeature(self.origin, _vec(sign * axis), on_plane=True)
 
 
 def _signature(face: FaceInfo) -> str:
@@ -202,9 +215,11 @@ def snap_target(faces: Sequence[FaceInfo], picked: int, point: Vec3) -> SnapTarg
     - Cylinder, cone or torus: its axis, through the axis point nearest the face centroid.
     - Plane: if a cylinder, cone or torus of the same part has its axis perpendicular to
       the plane and within its radius plus ``SNAP_REACH`` (at least 2.5 radii) of the click,
-      snap to that axis where it crosses the plane. This makes a short bore seen end-on,
-      or a boss on a face, easy to hit by clicking the face around it. Otherwise the plane
-      normal through the clicked point.
+      snap to that axis where it crosses the plane. If several qualify, the one whose edge
+      circle is nearest the click wins, so clicking beside a bore picks the bore rather than
+      a small chamfer or spline tooth nearby, and a shaft wins over a smaller coaxial hole.
+      This makes a short bore seen end-on, or a boss on a face, easy to hit by clicking the
+      face around it. Otherwise the plane normal through the clicked point.
     - Anything else (sphere, B-spline): ``None``.
     """
     face = faces[picked]
@@ -224,16 +239,17 @@ def snap_target(faces: Sequence[FaceInfo], picked: int, point: Vec3) -> SnapTarg
         offset = click - np.asarray(other.origin)
         distance = float(np.linalg.norm(offset - np.dot(offset, axis) * axis))
         radius = other.radius or 0.0
-        if distance <= max(radius + SNAP_REACH, 2.5 * radius) and (
-            best is None or distance < best[0]
-        ):
-            best = (distance, other)
+        rim = abs(distance - radius)  # how far the click is from the feature's edge circle
+        if distance <= max(radius + SNAP_REACH, 2.5 * radius) and (best is None or rim < best[0]):
+            best = (rim, other)
     if best is None:
-        return SnapTarget(face.index, _vec(click), face.direction, "plane")
+        return SnapTarget(face.index, _vec(click), face.direction, "plane", face.direction)
     target = best[1]
     assert target.origin is not None and target.direction is not None
     axis = np.asarray(target.direction)
     # where the axis crosses the picked plane
     t = float(np.dot(click - np.asarray(target.origin), normal) / np.dot(axis, normal))
     crossing = np.asarray(target.origin) + t * axis
-    return SnapTarget(target.index, _vec(crossing), target.direction, _signature(target))
+    return SnapTarget(
+        target.index, _vec(crossing), target.direction, _signature(target), face.direction
+    )

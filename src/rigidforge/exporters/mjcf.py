@@ -30,7 +30,7 @@ from rigidforge.core.geometry import Pose
 from rigidforge.core.inertia import InertiaProblem
 from rigidforge.core.model import Joint, JointType, Link, LoopConstraintType, RobotModel
 from rigidforge.core.validation import validate
-from rigidforge.exporters.common import MeshRef, format_number
+from rigidforge.exporters.common import MeshRef, format_number, to_joint_frames
 from rigidforge.physics.inertia import MassProperties
 
 __all__ = ["MjcfExport", "MjcfExportError", "export_mjcf"]
@@ -238,8 +238,9 @@ def export_mjcf(
     if not report.ok:
         problems = "; ".join(f"{i.code}: {i.message}" for i in report.errors)
         raise MjcfExportError(f"model is not valid: {problems}")
-    visuals = visuals or {}
-    collisions = collisions or {}
+    model, masses, visuals, collisions = to_joint_frames(
+        model, masses, visuals or {}, collisions or {}
+    )
 
     root = etree.Element("mujoco", model=model.name)
     etree.SubElement(root, "compiler", angle="radian", autolimits="false", inertiafromgeom="false")

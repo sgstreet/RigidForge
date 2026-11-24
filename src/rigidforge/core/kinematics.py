@@ -1,16 +1,18 @@
 """Forward kinematics over the model's joint tree (M2 task 4; used by the viewport and sliders).
 
-Convention (as in the exporters, URDF style): a joint's ``origin`` is its frame in the parent
-link's frame, and the child link's frame is the joint frame after the joint's motion:
+Convention: a joint's ``origin`` is its frame in the parent link's frame and its
+``child_anchor`` is its frame in the child link's frame (schema version 3), so
 
-    T_child = T_parent @ origin @ motion(q)
+    T_child = T_parent @ origin @ motion(q) @ inv(child_anchor)
 
 where ``motion`` is a rotation by ``q`` about ``axis`` (revolute, continuous), a translation
-by ``q`` along ``axis`` (prismatic), or the identity (fixed and other types).
+by ``q`` along ``axis`` (prismatic), or the identity (fixed and other types). With an
+identity anchor (every joint before version 3) the child link's frame is the joint frame, as
+in URDF. A link without a parent joint sits at its own ``placement``.
 
 This works on models that do not validate yet (the GUI shows models while they are being
 built): links that are not reachable from a root, links in a cycle, and links with several
-parent joints are placed at the identity or at the first path found, and never raise.
+parent joints are placed at their placement or at the first path found, and never raise.
 """
 
 import math
@@ -54,7 +56,8 @@ def link_world_transforms(
 ) -> dict[UUID, Matrix4]:
     """World (root-frame) transform of every link, with joints at ``positions`` (default 0).
 
-    Roots (links that are no joint's child) sit at the identity. Every link gets an entry.
+    Roots (links that are no joint's child) sit at their ``placement``. Every link gets an
+    entry; links that cannot be reached also sit at their placement.
     """
     positions = positions or {}
     children: dict[UUID, list[Joint]] = {}
@@ -63,9 +66,10 @@ def link_world_transforms(
         children.setdefault(joint.parent, []).append(joint)
         has_parent.add(joint.child)
     world: dict[UUID, Matrix4] = {}
+    placements = {link.id: matrix_from_pose(link.placement) for link in model.links}
     stack = [link.id for link in model.links if link.id not in has_parent]
     for root in stack:
-        world[root] = np.eye(4)
+        world[root] = placements[root]
     while stack:
         parent = stack.pop()
         for joint in children.get(parent, []):
@@ -73,11 +77,14 @@ def link_world_transforms(
                 continue
             q = float(positions.get(joint.id, 0.0))
             world[joint.child] = (
-                world[parent] @ matrix_from_pose(joint.origin) @ joint_motion(joint, q)
+                world[parent]
+                @ matrix_from_pose(joint.origin)
+                @ joint_motion(joint, q)
+                @ np.linalg.inv(matrix_from_pose(joint.child_anchor))
             )
             stack.append(joint.child)
     for link in model.links:
-        world.setdefault(link.id, np.eye(4))
+        world.setdefault(link.id, placements[link.id])
     return world
 
 

@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core import edits
@@ -55,7 +55,7 @@ def _spin(panel: PropertyPanel, key: str) -> QDoubleSpinBox:
 def _texts(panel: PropertyPanel) -> str:
     body = panel.widget()
     assert body is not None
-    return " ".join(label.text() for label in body.findChildren(QLabel))
+    return " ".join(label.text().replace("\u200b", "") for label in body.findChildren(QLabel))
 
 
 def test_empty_and_mixed_selections(qtbot: QtBot) -> None:
@@ -139,9 +139,19 @@ def test_joint_type_limits_origin_axis_dynamics(qtbot: QtBot) -> None:
     frame = link_world_transforms(doc.model)[arm]
     assert frame[:3, 3] == pytest.approx((0.0435, 0.0, 0.0))
     assert np.allclose(frame[:3, 0], (0.0, 1.0, 0.0), atol=1e-12)
-    _spin(panel, "axis.y").setValue(1.0)
-    _spin(panel, "axis.z").setValue(0.0)
+    axis_box = panel.fields["axis_choice"]
+    assert isinstance(axis_box, QComboBox) and axis_box.currentData() == "mate"
+    axis_box.setCurrentIndex(axis_box.findData("y"))
     assert doc.joint(joint.id).axis == (0.0, 1.0, 0.0)  # type: ignore[union-attr]
+    reverse = panel.fields["axis_reverse"]
+    assert isinstance(reverse, QCheckBox)
+    reverse.click()
+    assert doc.joint(joint.id).axis == pytest.approx((0.0, -1.0, 0.0))  # type: ignore[union-attr]
+    axis_box = panel.fields["axis_choice"]
+    assert isinstance(axis_box, QComboBox)
+    axis_box.setCurrentIndex(axis_box.findData("custom"))
+    _spin(panel, "axis.x").setValue(0.6)
+    assert doc.joint(joint.id).axis[0] == pytest.approx(0.6)  # type: ignore[union-attr]
     _spin(panel, "dynamics.damping").setValue(0.05)
     assert doc.joint(joint.id).dynamics.damping == 0.05  # type: ignore[union-attr]
     type_box = panel.fields["type"]
@@ -266,3 +276,43 @@ def test_export_flags_for_a_part_several_parts_and_a_link(qtbot: QtBot) -> None:
     assert doc.part(second.id).collision  # type: ignore[union-attr]
     doc.undo_stack.undo()
     assert all(p.collision for p in doc.parts_of_link(link.id))
+
+
+def test_link_and_part_placement_and_child_anchor(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    base, arm = doc.model.links
+    loose = doc.model.parts[2]
+    joint = doc.model.joints[0]
+    selection.set({base.id})  # a root link: editable placement
+    _spin(panel, "placement.xyz.z").setValue(25.0)
+    assert link_world_transforms(doc.model)[base.id][2, 3] == pytest.approx(0.025)
+    assert link_world_transforms(doc.model)[arm.id][2, 3] == pytest.approx(0.025)  # follows
+    selection.set({arm.id})  # jointed: placed by its joint
+    assert "placement.xyz.x" not in panel.fields and "Placed by joint j" in _texts(panel)
+    selection.set({joint.id})
+    _spin(panel, "anchor.xyz.x").setValue(10.0)
+    assert doc.joint(joint.id).child_anchor.xyz == pytest.approx((0.01, 0.0, 0.0))  # type: ignore[union-attr]
+    arm_world = link_world_transforms(doc.model)[arm.id]
+    assert arm_world[0, 3] == pytest.approx(-0.01)  # the child moved back along x
+    selection.set({loose.id})  # no geometry loaded: read-only, with the note
+    assert "placement.xyz.x" not in panel.fields
+    assert "multi-part STEP assembly" in _texts(panel)
+
+
+def test_single_part_file_placement_is_editable(qtbot: QtBot) -> None:
+    from pathlib import Path
+
+    from rigidforge.jobs import load_step
+
+    hexapod = Path(__file__).parent.parent / "data" / "hexapod-leg"
+    doc = ProjectDocument()
+    selection = SelectionModel()
+    panel = PropertyPanel(doc, selection, "Select something")
+    qtbot.addWidget(panel)
+    (coxa,) = doc.add_step(load_step(hexapod / "coxa-frame.step"), hexapod / "coxa-frame.step")
+    servo = doc.add_step(load_step(hexapod / "xl330-Body.step"), hexapod / "xl330-Body.step")
+    selection.set({coxa})
+    _spin(panel, "placement.xyz.y").setValue(5.0)
+    assert doc.part(coxa).placement.xyz == pytest.approx((0.0, 0.005, 0.0))  # type: ignore[union-attr]
+    selection.set({servo[0]})
+    assert "placement.xyz.y" not in panel.fields  # part of a 16-part assembly: read-only

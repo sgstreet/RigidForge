@@ -12,7 +12,7 @@ from rigidforge.core.edits import EditError
 from rigidforge.core.geometry import Pose
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import JointType, Part, PartSource, RobotModel, SourceKind
-from rigidforge.core.transforms import matrix_from_pose, quat_from_rotation
+from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix, quat_from_rotation
 from rigidforge.core.validation import validate
 
 
@@ -77,7 +77,7 @@ def test_moving_parts_between_links_with_moved_frames_keeps_them_in_place() -> N
     before = _world(model)
     a = edits.make_link_from_parts(model, [p.id for p in model.parts[:2]])
     b = edits.add_link(model, "b")
-    edits.set_link_frame(model, b.id, _frame((0.3, -0.2, 0.1), 0.7))
+    edits.set_fields(model, b.id, placement=pose_from_matrix(_frame((0.3, -0.2, 0.1), 0.7)))
     edits.assign_parts(model, [model.parts[0].id, model.parts[3].id], b.id)
     assert _same_world(before, _world(model))
     edits.assign_parts(model, [model.parts[0].id], None)
@@ -91,12 +91,18 @@ def test_add_joint_keeps_everything_in_place_and_sets_the_joint_frame() -> None:
     base = edits.make_link_from_parts(model, [model.parts[0].id])
     arm = edits.make_link_from_parts(model, [model.parts[1].id])
     tip = edits.make_link_from_parts(model, [model.parts[2].id])
+    placements = [p.placement for p in model.parts]  # joining never rewrites geometry
     frame = _frame((0.05, 0.0, 0.02), 0.3)
     joint = edits.add_joint(model, base.id, arm.id, JointType.REVOLUTE, frame, (0.0, 0.0, 1.0))
     edits.add_joint(model, arm.id, tip.id, JointType.FIXED)
     assert _same_world(before, _world(model))
-    assert np.allclose(link_world_transforms(model)[arm.id], frame)
+    world = link_world_transforms(model)
     assert np.allclose(matrix_from_pose(joint.origin), frame)  # base is at the identity
+    # the joint frame, seen from the child's side, is the same world frame
+    assert np.allclose(world[arm.id] @ matrix_from_pose(joint.child_anchor), frame)
+    assert all(
+        p.placement == before_parts for p, before_parts in zip(model.parts, placements, strict=True)
+    )
     with pytest.raises(EditError, match="loop"):
         edits.add_joint(model, tip.id, base.id)
     with pytest.raises(EditError, match="parent joint"):
@@ -190,3 +196,42 @@ def test_suggest_link_name() -> None:
     other_file = part(["x:1"], asset="other-ffffffffffff.step", sha="2" * 64)
     assert edits.suggest_link_name([servo[0], other_file]) == "XL330_DC15_A01_CASE_M"
     assert edits.suggest_link_name([]) == "link"
+
+
+def test_mated_joint_moves_the_child_and_removing_it_returns_the_child() -> None:
+    model = _model(2)
+    base, arm = (edits.make_link_from_parts(model, [p.id]) for p in model.parts)
+    before = _world(model)
+    origin = _frame((0.1, 0.0, 0.0), 0.5)  # in the base link
+    anchor = _frame((0.0, 0.02, 0.0), -0.2)  # in the arm link
+    joint = edits.add_joint_frames(model, base.id, arm.id, JointType.REVOLUTE, origin, anchor)
+    world = link_world_transforms(model)
+    assert np.allclose(world[arm.id], origin @ np.linalg.inv(anchor))
+    arm_part = model.parts[1].id
+    assert np.allclose(
+        _world(model)[arm_part], world[arm.id] @ matrix_from_pose(model.parts[1].placement)
+    )
+    turned = link_world_transforms(model, {joint.id: 0.3})[arm.id]
+    assert np.allclose(np.linalg.inv(origin) @ turned @ anchor, joint_motion_z(0.3))
+    edits.remove_joint(model, joint.id)
+    assert _same_world(before, _world(model))  # back where it was imported
+
+
+def joint_motion_z(q: float) -> np.ndarray:
+    return _frame((0.0, 0.0, 0.0), q)
+
+
+def test_link_placement_moves_the_link_and_is_ignored_while_jointed() -> None:
+    model = _model(2)
+    base, arm = (edits.make_link_from_parts(model, [p.id]) for p in model.parts)
+    before = _world(model)
+    shift = _frame((0.0, 0.0, 0.3), 0.4)
+    edits.set_fields(model, arm.id, placement=pose_from_matrix(shift))
+    moved = _world(model)
+    assert np.allclose(moved[model.parts[1].id], shift @ before[model.parts[1].id])
+    joint = edits.add_joint(model, base.id, arm.id)  # joined where it now is
+    assert _same_world(moved, _world(model))
+    edits.set_fields(model, arm.id, placement=pose_from_matrix(np.eye(4)))
+    assert _same_world(moved, _world(model))  # the joint places it, not the placement
+    edits.remove_joint(model, joint.id)
+    assert _same_world(before, _world(model))  # back at its (reset) placement

@@ -15,7 +15,6 @@ These are unresolved in the design doc (section 8). Do not treat them as settled
 - **Isaac Sim target version** and its USD layer conventions. Pin the version in `pyproject.toml` or a constants file once confirmed.
 - **Xacro import semantics** (section 5) are proposed, not confirmed: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance.
 - **CAD re-import matching and change-report rules** (section 7) are proposed, not confirmed. Re-import itself is a required feature.
-- **Joint mating** (section 8): how a joint brings a separately imported child onto its parent, and what the model stores about it. A first design was reverted on 2026-11-18; design it with the user before building.
 
 Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
 
@@ -50,7 +49,7 @@ A project is a `*.rforge/` directory: `project.json` (canonical model), `assets/
 
 - Persist inputs, not derived data. Caches are keyed by a hash of geometry, scale, density, method and calc-code version.
 - Every link, joint and part is referenced by a stable UUID. Names are not keys.
-- Joint frames are numeric and authoritative. B-Rep snap references are hints only.
+- Joint frames are numeric and authoritative. B-Rep snap references are hints only. Since schema version 3 a joint stores both anchors (`origin` in the parent link, `child_anchor` in the child link), and a link stores its `placement` for when it has no parent joint; the child's geometry is never rewritten by a joint (design doc section 7, "Mating and placement").
 - JSON is written with sorted keys and stable ordering. `schema_version` drives dict-to-dict migrations that run before pydantic validation. Unknown extension keys must round-trip.
 - Saves are atomic (temp file, fsync, rename).
 

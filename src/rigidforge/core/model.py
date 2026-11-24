@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -147,10 +147,16 @@ class Part(_Model):
 
 
 class Link(_Model):
-    """A rigid body. Its mass properties come from its parts unless overridden."""
+    """A rigid body. Its mass properties come from its parts unless overridden.
+
+    ``placement`` is where the link's frame sits in the world while the link has no parent
+    joint (schema version 3). A jointed link is placed by its joint, and ``placement`` is
+    kept unused, so deleting the joint puts the link back where it was.
+    """
 
     id: UUID = Field(default_factory=_new_id)
     name: str
+    placement: Pose = Field(default_factory=Pose)
     inertial_override: InertialOverride | None = None
     extensions: Extensions = Field(default_factory=Extensions)
 
@@ -192,9 +198,12 @@ class SnapHint(_Model):
 class Joint(_Model):
     """Connects a parent link to a child link.
 
-    ``origin`` is the joint frame in the parent link's frame; the child link's frame
-    coincides with the joint frame at zero position. ``axis`` is a direction in the joint
-    frame (ignored for fixed joints).
+    ``origin`` is the joint frame in the parent link's frame, and ``child_anchor`` is the
+    joint frame in the child link's frame (schema version 3; identity, the default, means
+    the child link's frame is the joint frame). At position ``q`` the child link sits at
+    ``T_parent @ origin @ motion(q) @ inv(child_anchor)``, so a mate is two poses and the
+    child's own geometry is never rewritten. ``axis`` is a direction in the joint frame
+    (ignored for fixed joints).
     """
 
     id: UUID = Field(default_factory=_new_id)
@@ -203,10 +212,14 @@ class Joint(_Model):
     parent: UUID
     child: UUID
     origin: Pose = Field(default_factory=Pose)
+    child_anchor: Pose = Field(default_factory=Pose)
     axis: Vec3 = (0.0, 0.0, 1.0)
     limits: JointLimits | None = None
     dynamics: JointDynamics | None = None
     snap_hint: SnapHint | None = None
+    """Where ``origin`` was snapped from on the parent (a hint only)."""
+    child_snap_hint: SnapHint | None = None
+    """Where ``child_anchor`` was snapped from on the child (a hint only; schema version 3)."""
     extensions: Extensions = Field(default_factory=Extensions)
 
 
