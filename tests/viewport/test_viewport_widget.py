@@ -283,3 +283,23 @@ def test_show_face_overlays_one_face_with_its_aid(viewport: Viewport) -> None:
     viewport.sync([])  # removing the part removes its face overlay
     assert viewport.shown_face is None and "picked_face" not in viewport.plotter.renderer.actors
     assert viewport.face_aid is None
+
+
+def test_part_origin_triads_follow_the_option_and_visibility(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    items = displays(servo)
+    viewport.sync(items)
+    assert viewport.origin_count == 0 and not viewport.show_part_origins
+    viewport.set_show_part_origins(True)
+    assert viewport.origin_count == 16
+    first = viewport._origin_actors[0].GetMapper().GetInput()
+    assert first.GetNumberOfCells() == 3 * viewport.origin_count  # all unselected: one actor
+    start = np.asarray(first.GetPoints().GetPoint(0))
+    assert np.allclose(start, items[0].transform[:3, 3])  # a triad sits at the part's frame
+    viewport.set_visible({items[0].part_id, items[1].part_id})
+    assert viewport.origin_count == 2
+    viewport.highlight({items[0].part_id})  # selected origins draw in their own, thicker actor
+    assert len(viewport._origin_actors) == 2
+    viewport.set_show_part_origins(False)
+    assert viewport.origin_count == 0 and viewport._origin_actors == []

@@ -37,6 +37,8 @@ class Workspace(BaseModel):
     """Viewport camera (filled in by the viewport task)."""
     joint_sliders: dict[UUID, float] = Field(default_factory=dict[UUID, float])
     hidden: list[UUID] = Field(default_factory=list[UUID])
+    show_part_origins: bool = False
+    """View option: draw each part's origin triad."""
     """Links and parts hidden in the viewport (a view setting, not a model edit)."""
     """Joint preview values by joint UUID (filled in by the joint slider task)."""
 

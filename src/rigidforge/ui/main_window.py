@@ -251,6 +251,14 @@ class MainWindow(QMainWindow):
         for action in (self.hide_action, self.isolate_action, self.unhide_action):
             view_menu.addAction(action)
         view_menu.addSeparator()
+        self.part_origins_action = QAction("Show &Part Origins", self)
+        self.part_origins_action.setObjectName("action_part_origins")
+        self.part_origins_action.setCheckable(True)
+        self.part_origins_action.setShortcut(QKeySequence("O"))
+        self.part_origins_action.setToolTip("A small x/y/z triad at each part's own frame")
+        self.part_origins_action.toggled.connect(self.viewport.set_show_part_origins)
+        view_menu.addAction(self.part_origins_action)
+        view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
         reset_camera.setShortcut(QKeySequence("Home"))
@@ -667,6 +675,7 @@ class MainWindow(QMainWindow):
                 "window_state": encode_blob(bytes(self.saveState(LAYOUT_VERSION).data())),
                 "camera": self.viewport.camera_state(),
                 "hidden": sorted(self.view_state.hidden, key=str),
+                "show_part_origins": self.part_origins_action.isChecked(),
             }
         )
 
@@ -680,6 +689,7 @@ class MainWindow(QMainWindow):
         if state is not None and not self.restoreState(QByteArray(state), LAYOUT_VERSION):
             self.log("Saved panel layout is from another version; using the default layout")
         self.view_state.set_hidden(workspace.hidden)
+        self.part_origins_action.setChecked(workspace.show_part_origins)
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

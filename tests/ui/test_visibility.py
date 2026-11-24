@@ -163,3 +163,15 @@ def test_file_and_sub_assembly_rows_have_tristate_visibility(qtbot: QtBot) -> No
     assert connector_item.checkState() == Qt.CheckState.Checked
     file_item.setCheckState(Qt.CheckState.Unchecked)
     assert all(not window.viewport.is_visible(p.id) for p in parts)
+
+
+def test_part_origin_option_round_trips_through_workspace(qtbot: QtBot, tmp_path: Path) -> None:
+    import json
+
+    window = _window(qtbot, tmp_path)
+    window.part_origins_action.trigger()
+    assert window.viewport.show_part_origins and window.viewport.origin_count == 16
+    window.close()
+    assert json.loads((tmp_path / WORKSPACE_FILE).read_text())["show_part_origins"] is True
+    again = _window(qtbot, tmp_path)
+    assert again.part_origins_action.isChecked() and again.viewport.show_part_origins
