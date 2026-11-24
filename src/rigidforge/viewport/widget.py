@@ -146,11 +146,21 @@ class Viewport(QWidget):
         self._overlay.SetLayer(1)
         self._overlay.InteractiveOff()
         self._overlay.SetActiveCamera(self.plotter.renderer.GetActiveCamera())
+        # A third layer, drawn last: joint motion axes, so the white axis line always shows
+        # over the triad it runs through (it coincides with z for the default mate axis).
+        self._axis_layer = vtkRenderer()
+        self._axis_layer.SetLayer(2)
+        self._axis_layer.InteractiveOff()
+        self._axis_layer.SetActiveCamera(self.plotter.renderer.GetActiveCamera())
         render_window = self.plotter.render_window
-        render_window.SetNumberOfLayers(max(2, render_window.GetNumberOfLayers()))
+        render_window.SetNumberOfLayers(max(3, render_window.GetNumberOfLayers()))
         render_window.AddRenderer(self._overlay)
+        render_window.AddRenderer(self._axis_layer)
         self._aid: vtkActor | None = None
         self.joints: dict[UUID, vtkActor] = {}
+        """Each joint's frame triad (x red, y green, z blue), in the overlay layer."""
+        self.joint_axes: dict[UUID, vtkActor] = {}
+        """Each moving joint's white motion axis line, in the top layer."""
         self._show_origins = False
         self._link_frames: dict[UUID, NDArray[np.float64]] = {}
         self._selected_links: frozenset[UUID] = frozenset()
@@ -323,11 +333,15 @@ class Viewport(QWidget):
     def sync_joints(self, displays: Sequence[JointDisplay]) -> None:
         """Draw a frame triad (x red, y green, z blue) and the motion axis (white) per joint.
 
-        They draw in the overlay layer, on top of the parts, sized to 6 % of the scene.
+        Triads draw in the overlay layer, on top of the parts; motion axes draw in the layer
+        above that, on top of the triads. Sized to 6 % of the scene.
         """
         for actor in self.joints.values():
             self._overlay.RemoveActor(actor)
+        for actor in self.joint_axes.values():
+            self._axis_layer.RemoveActor(actor)
         self.joints.clear()
+        self.joint_axes.clear()
         self._joint_displays = list(displays)
         self._joint_highlight &= frozenset(d.joint_id for d in displays)
         bounds = self.scene_bounds()
@@ -337,6 +351,10 @@ class Viewport(QWidget):
             actor = _joint_triad(display, size)
             self._overlay.AddActor(actor)
             self.joints[display.joint_id] = actor
+            axis = _joint_axis_line(display, size)
+            if axis is not None:
+                self._axis_layer.AddActor(axis)
+                self.joint_axes[display.joint_id] = axis
         self._apply_joint_highlight()
         self.plotter.render()
 
@@ -354,6 +372,9 @@ class Viewport(QWidget):
             selected = joint_id in self._joint_highlight
             actor.GetProperty().SetLineWidth(5.0 if selected else 2.5)
             actor.GetProperty().SetOpacity(1.0 if selected else 0.85)
+            axis = self.joint_axes.get(joint_id)
+            if axis is not None:
+                axis.GetProperty().SetLineWidth(6.0 if selected else 3.5)
 
     # -- selection -----------------------------------------------------------------------
 
@@ -543,29 +564,28 @@ def _face_aid(info: FaceInfo, scene: float = 0.0) -> pv.PolyData | None:
 
 
 def _joint_triad(display: JointDisplay, size: float) -> vtkActor:
-    """Three coloured axis lines of the joint frame, plus the motion axis through it."""
+    """The three coloured axis lines (x red, y green, z blue) of the joint frame."""
     frame = np.asarray(display.frame, dtype=np.float64)
-    origin = frame[:3, 3]
-    points = [origin, origin + size * frame[:3, 0], origin, origin + size * frame[:3, 1]]
-    points += [origin, origin + size * frame[:3, 2]]
-    colours = [(230, 60, 60), (70, 200, 90), (70, 130, 255)]
-    if any(display.axis):
-        axis = np.asarray(display.axis)
-        points += [origin - 1.6 * size * axis, origin + 1.6 * size * axis]
-        r, g, b = (int(255 * c) for c in JOINT_AXIS_COLOUR)
-        colours.append((r, g, b))
-    lines = np.array([[2, 2 * i, 2 * i + 1] for i in range(len(colours))]).ravel()
-    poly = pv.PolyData(np.array(points), lines=lines)
-    poly.cell_data["colour"] = np.array(colours, dtype=np.uint8)
+    return _triads([frame], size, width=2.5)
+
+
+def _joint_axis_line(display: JointDisplay, size: float) -> vtkActor | None:
+    """The motion axis as a white line through the joint origin, or ``None`` for fixed."""
+    if not any(display.axis):
+        return None
+    origin = np.asarray(display.frame, dtype=np.float64)[:3, 3]
+    axis = np.asarray(display.axis, dtype=np.float64)
+    line = pv.Line(origin - 1.6 * size * axis, origin + 1.6 * size * axis)
     mapper = vtkPolyDataMapper()
-    mapper.SetInputData(poly)
-    mapper.SetScalarModeToUseCellData()
-    mapper.SetColorModeToDirectScalars()
-    mapper.ScalarVisibilityOn()
+    mapper.SetInputData(line)
+    mapper.ScalarVisibilityOff()  # pv.Line carries a "Distance" array
     actor = vtkActor()
     actor.SetMapper(mapper)
     actor.PickableOff()
-    actor.GetProperty().LightingOff()
+    prop = actor.GetProperty()
+    prop.SetColor(*JOINT_AXIS_COLOUR)
+    prop.LightingOff()
+    prop.SetLineWidth(3.5)
     return actor
 
 

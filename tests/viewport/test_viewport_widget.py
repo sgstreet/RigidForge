@@ -305,3 +305,29 @@ def test_link_origin_triads_follow_the_option_and_selection(
     assert len(viewport._origin_actors) == 2  # the selected link in its own, thicker actor
     viewport.set_show_link_origins(False)
     assert viewport.origin_count == 0 and viewport._origin_actors == []
+
+
+def test_joint_motion_axis_is_white_and_drawn_above_the_triad(viewport: Viewport) -> None:
+    from rigidforge.viewport.scene import JointDisplay
+    from rigidforge.viewport.theme import JOINT_AXIS_COLOUR
+
+    moving, fixed = uuid.uuid4(), uuid.uuid4()
+    viewport.sync_joints(
+        [
+            JointDisplay(moving, np.eye(4), (0.0, 0.0, 1.0)),
+            JointDisplay(fixed, np.eye(4), (0.0, 0.0, 0.0)),
+        ]
+    )
+    assert set(viewport.joints) == {moving, fixed} and set(viewport.joint_axes) == {moving}
+    axis = viewport.joint_axes[moving]
+    assert tuple(axis.GetProperty().GetColor()) == pytest.approx(JOINT_AXIS_COLOUR)
+    axis_layer = viewport._axis_layer
+    assert axis_layer.GetLayer() > viewport._overlay.GetLayer()  # drawn after the triads
+    assert axis_layer.GetActors().IsItemPresent(axis)
+    assert viewport._overlay.GetActors().IsItemPresent(viewport.joints[moving])
+    width = axis.GetProperty().GetLineWidth()
+    viewport.highlight_joints({moving})
+    assert axis.GetProperty().GetLineWidth() > width
+    viewport.sync_joints([])
+    assert viewport.joints == {} and viewport.joint_axes == {}
+    assert axis_layer.GetActors().GetNumberOfItems() == 0
