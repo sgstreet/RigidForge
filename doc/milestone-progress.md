@@ -8,14 +8,13 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Pending question
 
-Task 9 (mating design and position fields): do you agree with the proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? In short:
+Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
 1. A joint stores both anchors: `origin` (joint frame in the parent link) and a new `child_anchor` (joint frame in the child link). The child's position is derived; its geometry is never rewritten. Exporters re-express the child for URDF/MJCF. Schema version 3.
 2. Links get a `placement` used while they have no parent joint (the "link position" fields).
-3. Ctrl+J: pick a parent face, then a child face; face to face for two flat faces, coaxial otherwise; live preview with flip, rotate and offset; one undo step.
+3. Ctrl+J: pick a parent face, then a child face; face to face for two flat faces, coaxial otherwise; live preview with flip, rotate, offset and the axis choice; one undo step.
 4. Deleting a joint returns the child to its own placement automatically.
-5. Position fields: root links editable; jointed links show the joint; parts editable only when they come from a single-part file (parts of a multi-part STEP assembly read-only).
-Also choose: should part placements of multi-part assemblies be read-only (recommended) or editable?
-Recommended: agree to all five, with read-only assembly parts.
+5. Position fields: root links editable; jointed links show the joint; parts editable only when they come from a single-part file. Should parts of a multi-part STEP assembly be read-only (recommended) or editable?
+Recommended: agree to all, with read-only assembly parts.
 Answer:
 
 ## Answered questions
@@ -285,3 +284,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user asked where the translation and rotation fields are (only joints have them, as the joint origin). User: make link and part position fields part of task 9. Added to task 9 in `doc/milestones.md`; task 9 stays DEFERRED.
 - 2026-11-24: per-part `visual` and `collision` export flags (schema version 2 with migration from 1; golden fixture `project-v2`; v1 migrates and resaves as v2). Export section in the property panel for parts, several parts and links. Flags are honoured once mesh export exists (task 13, now noted there). Tests: 4 new, 2 golden tests reworked. Wayland grab: a steel screw with density 7850 and both meshes off. All checks pass (453 passed, 1 skipped).
 - 2026-11-24: user started task 9 (`/milestone-step 9`); task 10 set back to TODO (no code had been written). Wrote the mating and positioning proposal into design doc section 8 and asked for agreement (Status BLOCKED). No code.
+- 2026-11-24: user asked how each joint type and its axis are handled; explained (motion axis = parent feature axis, q = 0 at the mated pose, per-type limits and exports). User agreed and asked for an axis choice in the dialog and the properties. Recorded as points 5a and 5b of the proposal; the rest of the proposal still awaits agreement.
