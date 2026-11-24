@@ -383,7 +383,6 @@ class MainWindow(QMainWindow):
     def _on_document_changed(self) -> None:
         self.add_joint_action.setEnabled(len(self.document.model.links) >= 2)
         self.viewport.sync(self.document.part_displays())
-        self.viewport.sync_joints(self.document.joint_displays())
         self.selection.prune(self.document.all_ids())
         self.view_state.prune(self.document.all_ids())
         self._on_view_state_changed()
@@ -453,7 +452,8 @@ class MainWindow(QMainWindow):
 
     def _visibility_targets(self) -> set[UUID]:
         doc = self.document
-        return {i for i in self.selection.ids if doc.kind_of(i) in (ItemKind.LINK, ItemKind.PART)}
+        kinds = (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT)
+        return {i for i in self.selection.ids if doc.kind_of(i) in kinds}
 
     def hide_selected(self) -> None:
         """Hide the selected links and parts. The selection stays, so Unhide restores them."""
@@ -493,6 +493,10 @@ class MainWindow(QMainWindow):
     def _on_view_state_changed(self) -> None:
         visible = self.view_state.visible_parts(self.document.model)
         self.viewport.set_visible(visible)
+        hidden = self.view_state.hidden
+        self.viewport.sync_joints(
+            [d for d in self.document.joint_displays() if d.joint_id not in hidden]
+        )
         self._update_link_origins()
         if self.picked_face is not None and self.picked_face[0] not in visible:
             self._set_picked_face(None)

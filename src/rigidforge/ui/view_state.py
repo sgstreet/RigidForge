@@ -1,5 +1,7 @@
 """View-only state shared by the tree, the viewport and the menus: which items are hidden.
 
+Links, parts and joints can be hidden (a hidden joint's triad and axis line are not drawn).
+
 Hiding is not a model edit: it is not undoable and it lives in ``workspace.json`` (user-local),
 not in ``project.json``. Hidden ids may be links or parts. A part is shown only if neither it
 nor its link is hidden. Hidden parts cannot be picked, so hiding a link that covers another
@@ -41,7 +43,9 @@ class ViewState(QObject):
         self.set_hidden(())
 
     def isolate(self, model: RobotModel, keep: Iterable[UUID]) -> None:
-        """Hide every link and part except ``keep`` (links keep their parts visible)."""
+        """Hide every link and part except ``keep`` (links keep their parts visible).
+
+        Hidden joints stay hidden unless they are in ``keep``."""
         keep_ids = frozenset(keep)
         keep_links = {lk.id for lk in model.links if lk.id in keep_ids}
         keep_links |= {p.link for p in model.parts if p.id in keep_ids and p.link is not None}
@@ -50,6 +54,8 @@ class ViewState(QObject):
             in_kept_link = part.link in keep_ids
             if part.id not in keep_ids and not in_kept_link:
                 hidden.add(part.id)
+        # Joints keep their own visibility (isolating a joint shows it).
+        hidden |= {j.id for j in model.joints if j.id in self._hidden and j.id not in keep_ids}
         self.set_hidden(hidden)
 
     def is_shown(self, model: RobotModel, part_id: UUID) -> bool:

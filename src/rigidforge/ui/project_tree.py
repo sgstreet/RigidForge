@@ -11,8 +11,9 @@ keeping what the user expanded or collapsed. Selection is two-way with ``Selecti
 selecting rows sets the shared selection, and a selection made elsewhere (the viewport)
 selects the matching part rows and reveals them.
 
-Link and part rows have a checkbox for visibility (``ViewState``); unticking hides the item
-in the viewport. Parts hidden only because their link is hidden are drawn greyed.
+Link, part and joint rows have a checkbox for visibility (``ViewState``); unticking hides
+the item in the viewport (a joint's triad and axis line). Parts hidden only because their
+link is hidden are drawn greyed.
 """
 
 from pathlib import Path
@@ -139,7 +140,7 @@ class ProjectTree(QTreeView):
         item.setData(str(item_id), ID_ROLE)
         item.setData(kind.value, KIND_ROLE)
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-        if kind in (ItemKind.LINK, ItemKind.PART):
+        if kind in (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT):
             flags |= Qt.ItemFlag.ItemIsUserCheckable
             item.setCheckState(Qt.CheckState.Checked)
         item.setFlags(flags)

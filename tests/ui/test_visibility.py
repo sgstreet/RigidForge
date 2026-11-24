@@ -182,3 +182,32 @@ def test_link_origins_option_follows_links_and_round_trips(qtbot: QtBot, tmp_pat
     assert window.viewport.origin_count == 1  # hidden links have no triad
     window.close()
     assert json.loads((tmp_path / WORKSPACE_FILE).read_text())["show_link_origins"] is True
+
+
+def test_joints_can_be_hidden_like_links(qtbot: QtBot) -> None:
+    from rigidforge.core import edits
+
+    window = _window(qtbot)
+    doc = window.document
+    parts = [p.id for p in doc.model.parts]
+    window.selection.set(set(parts[:8]))
+    base = window.edit_actions.do_make_link()
+    window.selection.set(set(parts[8:]))
+    arm = window.edit_actions.do_make_link()
+    assert base and arm
+    joint = doc.execute("j", lambda m: edits.add_joint(m, base, arm))
+    assert set(window.viewport.joints) == {joint.id}
+    (row,) = window.tree._items[joint.id]
+    assert row.isCheckable() and row.checkState() == Qt.CheckState.Checked
+    row.setCheckState(Qt.CheckState.Unchecked)  # the tree checkbox hides the triad
+    assert joint.id in window.view_state.hidden and window.viewport.joints == {}
+    window.selection.set({joint.id})
+    window.unhide_action.trigger()
+    assert set(window.viewport.joints) == {joint.id}
+    window.hide_selected()  # H works on joints too
+    assert window.viewport.joints == {}
+    window.selection.set({parts[0]})
+    window.isolate_selected()  # isolating parts leaves the hidden joint hidden
+    assert joint.id in window.view_state.hidden
+    doc.execute("rename", lambda m: edits.set_fields(m, base, name="frame"))
+    assert window.viewport.joints == {}  # still hidden after a model change
