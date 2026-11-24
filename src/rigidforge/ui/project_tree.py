@@ -103,7 +103,11 @@ class ProjectTree(QTreeView):
                         "No parts and no inertial override: this link has no mass.\n"
                         "Fine for a frame-only link; a moving link needs parts or an override."
                     )
-                self._add_by_file(row, parts, scope=f"link:{link.id}:")
+                files = self._add_by_file(
+                    row, parts, scope=f"link:{link.id}:", single_file_level=False
+                )
+                if files and not empty:
+                    row.setToolTip("From " + ", ".join(files))
                 links.appendRow(row)
             joints = self._group(GROUP_JOINTS, "Joints", len(doc.model.joints))
             for joint in doc.model.joints:
@@ -150,11 +154,19 @@ class ProjectTree(QTreeView):
         item.setToolTip(f"{part.name}\n{path}\n{part.source.asset}")
         return item
 
-    def _add_by_file(self, parent: QStandardItem, parts: list[Part], scope: str) -> None:
+    def _add_by_file(
+        self,
+        parent: QStandardItem,
+        parts: list[Part],
+        scope: str,
+        single_file_level: bool = True,
+    ) -> list[str]:
         """File nodes, then sub-assembly nodes, then part rows named by instance.
 
         Used under each link and under Unassigned parts. ``scope`` keeps node keys (and so
-        remembered expansion) separate for each place a file appears.
+        remembered expansion) separate for each place a file appears. With
+        ``single_file_level=False`` (links), a file node is left out when every part comes
+        from the same file, since the link already stands for it. Returns the file names.
         """
         nodes: dict[str, tuple[QStandardItem, list[str]]] = {}
 
@@ -180,12 +192,21 @@ class ProjectTree(QTreeView):
                 nodes[key] = (item, [])
             return nodes[key][0]
 
+        def file_name(part: Part) -> str:
+            source = part.source
+            return Path(source.original_path).name if source.original_path else source.asset
+
+        files = list(dict.fromkeys(file_name(p) for p in parts))
+        one_file = len({(p.source.sha256, p.source.asset) for p in parts}) == 1
+        skip_file = one_file and not single_file_level
         for part in parts:
             source = part.source
-            file_label = Path(source.original_path).name if source.original_path else source.asset
             file_key = f"{scope}file:{source.sha256}:{source.asset}"
-            here = node(file_key, file_label, parent, source.asset, is_file=True)
-            chain = [file_key]
+            if skip_file:
+                here, chain = parent, []
+            else:
+                here = node(file_key, file_name(part), parent, source.asset, is_file=True)
+                chain = [file_key]
             for depth in range(len(source.assembly_path) - 1):
                 prefix = source.assembly_path[: depth + 1]
                 key = f"{file_key}/{'/'.join(prefix)}"
@@ -198,6 +219,7 @@ class ProjectTree(QTreeView):
         for item, ids in nodes.values():
             item.setData(ids, PARTS_ROLE)
             item.setText(f"{item.text()} ({len(ids)})")
+        return files
 
     # -- visibility ----------------------------------------------------------------------
 

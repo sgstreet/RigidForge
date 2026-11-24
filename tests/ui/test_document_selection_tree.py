@@ -119,9 +119,9 @@ def test_tree_lists_groups_and_items(qtbot: QtBot, servo: LoadedStep) -> None:
     links = model.index(0, 0)
     assert model.index(1, 0, links).data() == "arm"
     arm_row = model.index(1, 0, links)
-    file_node = model.index(0, 0, arm_row)  # a link's parts are grouped by file too
-    assert file_node.data() == "xl330-Body.step (1)"
-    assert model.index(0, 0, file_node).data() == "XL330_DC15_A01_CASE_M:1"
+    # one file only: no file level under the link, the tooltip names the file
+    assert model.index(0, 0, arm_row).data() == "XL330_DC15_A01_CASE_M:1"
+    assert "xl330-Body.step" in arm_row.data(Qt.ItemDataRole.ToolTipRole)
     assert "base \u2192 arm" in model.index(0, 0, model.index(1, 0)).data()
     assert tree.isExpanded(links)
 
@@ -243,21 +243,35 @@ def test_a_link_keeps_the_file_hierarchy(qtbot: QtBot, servo: LoadedStep) -> Non
 
     doc, selection, tree = _tree(qtbot, servo)
     parts = [p.id for p in doc.model.parts]
-    link = doc.execute("make", lambda m: edits.make_link_from_parts(m, parts, "servo"))
+    link = doc.execute("make", lambda m: edits.make_link_from_parts(m, parts))
     model = tree.model()
     link_row = model.index(0, 0, model.index(0, 0))
-    assert link_row.data() == "servo"
-    file_node = model.index(0, 0, link_row)
-    rows = _children(tree, file_node)
-    assert file_node.data() == "xl330-Body.step (16)"
+    assert link_row.data() == "xl330-Body"  # named after the file, which is not repeated
+    rows = _children(tree, link_row)
+    assert rows[:3] == [
+        "XL330_DC15_A01_CASE_M:1",
+        "XL330_DC15_A01_CASE_F:1",
+        "XL330_DC15_A01_CASE_B:1",
+    ]
     assert rows[-2:] == ["XL330_B3B_EH:1 (4)", "XL330_B3B_EH:2 (4)"]
-    connector = model.index(len(rows) - 1, 0, file_node)
-    assert tree.isExpanded(link_row) and tree.isExpanded(file_node)
-    assert not tree.isExpanded(connector)  # sub-assemblies start collapsed
+    connector = model.index(len(rows) - 1, 0, link_row)
+    assert tree.isExpanded(link_row) and not tree.isExpanded(connector)
     tree.selectionModel().select(connector, tree.selectionModel().SelectionFlag.ClearAndSelect)
     assert selection.ids == set(parts[-4:])
     assert all(doc.part(p).link == link.id for p in parts)  # type: ignore[union-attr]
-    tree.expand(connector)  # remembered separately from the same file under Unassigned
+    tree.expand(connector)  # remembered across rebuilds
     doc.changed.emit()
-    file_node = model.index(0, 0, model.index(0, 0, model.index(0, 0)))
-    assert tree.isExpanded(model.index(model.rowCount(file_node) - 1, 0, file_node))
+    link_row = model.index(0, 0, model.index(0, 0))
+    assert tree.isExpanded(model.index(model.rowCount(link_row) - 1, 0, link_row))
+
+
+def test_a_link_from_two_files_keeps_file_nodes(qtbot: QtBot, servo: LoadedStep) -> None:
+    from rigidforge.core import edits
+
+    doc, _, tree = _tree(qtbot, servo)
+    doc.add_step(load_step(HEXAPOD / "coxa-frame.step"), HEXAPOD / "coxa-frame.step")
+    every = [p.id for p in doc.model.parts]
+    doc.execute("make", lambda m: edits.make_link_from_parts(m, every, "coxa"))
+    model = tree.model()
+    link_row = model.index(0, 0, model.index(0, 0))
+    assert _children(tree, link_row) == ["xl330-Body.step (16)", "coxa-frame.step (1)"]
