@@ -16,7 +16,7 @@ arrays (``rigidforge.jobs.LoadedStep``).
 """
 
 import math
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -152,9 +152,11 @@ class Viewport(QWidget):
         self._aid: vtkActor | None = None
         self.joints: dict[UUID, vtkActor] = {}
         self._show_origins = False
+        self._link_frames: dict[UUID, NDArray[np.float64]] = {}
+        self._selected_links: frozenset[UUID] = frozenset()
         self._origin_actors: list[vtkActor] = []
         self.origin_count = 0
-        """How many part origin triads are drawn (for tests)."""
+        """How many link origin triads are drawn (for tests)."""
         self._joint_displays: list[JointDisplay] = []
         self._joint_highlight: frozenset[UUID] = frozenset()
         self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
@@ -187,7 +189,6 @@ class Viewport(QWidget):
         if self.shown_face is not None and self.shown_face[0] not in wanted:
             self.clear_face(render=False)
         self._apply_colours()
-        self._update_origins()
         self._show_hint(not self.parts)
         self.plotter.render()
 
@@ -227,15 +228,24 @@ class Viewport(QWidget):
         part_id = self._by_actor.get(_address(actor)) if actor is not None else None
         return self.parts.get(part_id) if part_id is not None else None
 
-    # -- part origins --------------------------------------------------------------------
+    # -- link origins --------------------------------------------------------------------
 
     @property
-    def show_part_origins(self) -> bool:
+    def show_link_origins(self) -> bool:
         return self._show_origins
 
-    def set_show_part_origins(self, show: bool) -> None:
-        """Draw a small triad at each visible part's own frame (its file's origin, placed)."""
+    def set_show_link_origins(self, show: bool) -> None:
+        """Draw a small triad at each link's frame (given by ``set_link_origins``)."""
         self._show_origins = show
+        self._update_origins()
+        self.plotter.render()
+
+    def set_link_origins(
+        self, frames: Mapping[UUID, NDArray[np.float64]], selected: Iterable[UUID] = ()
+    ) -> None:
+        """The link frames to mark (visible links only) and which are selected (thicker)."""
+        self._link_frames = {k: np.asarray(v, dtype=np.float64) for k, v in frames.items()}
+        self._selected_links = frozenset(selected)
         self._update_origins()
         self.plotter.render()
 
@@ -244,19 +254,17 @@ class Viewport(QWidget):
             self._overlay.RemoveActor(actor)
         self._origin_actors = []
         self.origin_count = 0
-        if not self._show_origins:
+        if not self._show_origins or not self._link_frames:
             return
         bounds = self.scene_bounds()
         scene = float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
-        size = max(0.03 * scene, 5e-4)
+        size = max(0.05 * scene, 1e-3)
         groups: dict[bool, list[NDArray[np.float64]]] = {False: [], True: []}
-        for part_id, view in self.parts.items():
-            if self.is_visible(part_id):
-                frame = np.asarray(view.actor.user_matrix, dtype=np.float64)
-                groups[part_id in self._highlighted].append(frame)
+        for link_id, frame in self._link_frames.items():
+            groups[link_id in self._selected_links].append(frame)
         for selected, frames in groups.items():
             if frames:
-                actor = _triads(frames, size, width=3.5 if selected else 1.5)
+                actor = _triads(frames, size, width=4.0 if selected else 2.0)
                 self._overlay.AddActor(actor)
                 self._origin_actors.append(actor)
                 self.origin_count += len(frames)
@@ -265,7 +273,6 @@ class Viewport(QWidget):
         """Show only these parts (``None``: all). Hidden parts cannot be picked."""
         self._visible = None if part_ids is None else frozenset(part_ids)
         self._apply_visibility()
-        self._update_origins()
         if self.shown_face is not None and not self.is_visible(self.shown_face[0]):
             self.clear_face(render=False)
         self.plotter.render()
@@ -354,7 +361,6 @@ class Viewport(QWidget):
         """Show these parts as selected (ids that are not parts are ignored)."""
         self._highlighted = frozenset(part_ids) & frozenset(self.parts)
         self._apply_colours()
-        self._update_origins()
         self.plotter.render()
 
     @property

@@ -251,13 +251,13 @@ class MainWindow(QMainWindow):
         for action in (self.hide_action, self.isolate_action, self.unhide_action):
             view_menu.addAction(action)
         view_menu.addSeparator()
-        self.part_origins_action = QAction("Show &Part Origins", self)
-        self.part_origins_action.setObjectName("action_part_origins")
-        self.part_origins_action.setCheckable(True)
-        self.part_origins_action.setShortcut(QKeySequence("O"))
-        self.part_origins_action.setToolTip("A small x/y/z triad at each part's own frame")
-        self.part_origins_action.toggled.connect(self.viewport.set_show_part_origins)
-        view_menu.addAction(self.part_origins_action)
+        self.link_origins_action = QAction("Show &Link Origins", self)
+        self.link_origins_action.setObjectName("action_link_origins")
+        self.link_origins_action.setCheckable(True)
+        self.link_origins_action.setShortcut(QKeySequence("O"))
+        self.link_origins_action.setToolTip("A small x/y/z triad at each link's frame")
+        self.link_origins_action.toggled.connect(self.viewport.set_show_link_origins)
+        view_menu.addAction(self.link_origins_action)
         view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
@@ -387,6 +387,7 @@ class MainWindow(QMainWindow):
         self.selection.prune(self.document.all_ids())
         self.view_state.prune(self.document.all_ids())
         self._on_view_state_changed()
+        self._update_link_origins()
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
@@ -398,6 +399,7 @@ class MainWindow(QMainWindow):
             elif self.document.link(item_id) is not None:
                 parts.update(p.id for p in self.document.parts_of_link(item_id))
         self.viewport.highlight(parts)
+        self._update_link_origins()
         self.viewport.highlight_joints(i for i in ids if self.document.kind_of(i) == ItemKind.JOINT)
         if self.picked_face is not None and self.picked_face[0] not in parts:
             self._set_picked_face(None)
@@ -478,9 +480,20 @@ class MainWindow(QMainWindow):
         if targets:
             self.view_state.isolate(self.document.model, targets)
 
+    def _update_link_origins(self) -> None:
+        """Link frames for the origin triads: links not hidden; selected ones thicker."""
+        hidden = self.view_state.hidden
+        frames = {
+            link_id: frame
+            for link_id, frame in link_world_transforms(self.document.model).items()
+            if link_id not in hidden
+        }
+        self.viewport.set_link_origins(frames, self.selection.ids)
+
     def _on_view_state_changed(self) -> None:
         visible = self.view_state.visible_parts(self.document.model)
         self.viewport.set_visible(visible)
+        self._update_link_origins()
         if self.picked_face is not None and self.picked_face[0] not in visible:
             self._set_picked_face(None)
 
@@ -675,7 +688,7 @@ class MainWindow(QMainWindow):
                 "window_state": encode_blob(bytes(self.saveState(LAYOUT_VERSION).data())),
                 "camera": self.viewport.camera_state(),
                 "hidden": sorted(self.view_state.hidden, key=str),
-                "show_part_origins": self.part_origins_action.isChecked(),
+                "show_link_origins": self.link_origins_action.isChecked(),
             }
         )
 
@@ -689,7 +702,7 @@ class MainWindow(QMainWindow):
         if state is not None and not self.restoreState(QByteArray(state), LAYOUT_VERSION):
             self.log("Saved panel layout is from another version; using the default layout")
         self.view_state.set_hidden(workspace.hidden)
-        self.part_origins_action.setChecked(workspace.show_part_origins)
+        self.link_origins_action.setChecked(workspace.show_link_origins)
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

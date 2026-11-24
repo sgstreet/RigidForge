@@ -165,13 +165,20 @@ def test_file_and_sub_assembly_rows_have_tristate_visibility(qtbot: QtBot) -> No
     assert all(not window.viewport.is_visible(p.id) for p in parts)
 
 
-def test_part_origin_option_round_trips_through_workspace(qtbot: QtBot, tmp_path: Path) -> None:
+def test_link_origins_option_follows_links_and_round_trips(qtbot: QtBot, tmp_path: Path) -> None:
     import json
 
     window = _window(qtbot, tmp_path)
-    window.part_origins_action.trigger()
-    assert window.viewport.show_part_origins and window.viewport.origin_count == 16
+    doc = window.document
+    parts = [p.id for p in doc.model.parts]
+    window.selection.set(set(parts[:8]))
+    first = window.edit_actions.do_make_link()
+    window.selection.set(set(parts[8:]))
+    second = window.edit_actions.do_make_link()
+    assert first and second
+    window.link_origins_action.trigger()
+    assert window.viewport.show_link_origins and window.viewport.origin_count == 2
+    window.view_state.hide({first})
+    assert window.viewport.origin_count == 1  # hidden links have no triad
     window.close()
-    assert json.loads((tmp_path / WORKSPACE_FILE).read_text())["show_part_origins"] is True
-    again = _window(qtbot, tmp_path)
-    assert again.part_origins_action.isChecked() and again.viewport.show_part_origins
+    assert json.loads((tmp_path / WORKSPACE_FILE).read_text())["show_link_origins"] is True

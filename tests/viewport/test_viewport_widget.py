@@ -285,21 +285,23 @@ def test_show_face_overlays_one_face_with_its_aid(viewport: Viewport) -> None:
     assert viewport.face_aid is None
 
 
-def test_part_origin_triads_follow_the_option_and_visibility(
+def test_link_origin_triads_follow_the_option_and_selection(
     viewport: Viewport, servo: LoadedStep
 ) -> None:
-    items = displays(servo)
-    viewport.sync(items)
-    assert viewport.origin_count == 0 and not viewport.show_part_origins
-    viewport.set_show_part_origins(True)
-    assert viewport.origin_count == 16
-    first = viewport._origin_actors[0].GetMapper().GetInput()
-    assert first.GetNumberOfCells() == 3 * viewport.origin_count  # all unselected: one actor
-    start = np.asarray(first.GetPoints().GetPoint(0))
-    assert np.allclose(start, items[0].transform[:3, 3])  # a triad sits at the part's frame
-    viewport.set_visible({items[0].part_id, items[1].part_id})
-    assert viewport.origin_count == 2
-    viewport.highlight({items[0].part_id})  # selected origins draw in their own, thicker actor
-    assert len(viewport._origin_actors) == 2
-    viewport.set_show_part_origins(False)
+    viewport.sync(displays(servo))
+    a, b = uuid.uuid4(), uuid.uuid4()
+    frame_b = np.eye(4)
+    frame_b[:3, 3] = (0.01, 0.02, 0.03)
+    viewport.set_link_origins({a: np.eye(4), b: frame_b})
+    assert viewport.origin_count == 0 and not viewport.show_link_origins
+    viewport.set_show_link_origins(True)
+    assert viewport.origin_count == 2 and len(viewport._origin_actors) == 1
+    points = viewport._origin_actors[0].GetMapper().GetInput().GetPoints()
+    starts = {
+        tuple(np.round(points.GetPoint(i), 9)) for i in range(0, points.GetNumberOfPoints(), 2)
+    }
+    assert (0.01, 0.02, 0.03) in starts and (0.0, 0.0, 0.0) in starts
+    viewport.set_link_origins({a: np.eye(4), b: frame_b}, selected={b})
+    assert len(viewport._origin_actors) == 2  # the selected link in its own, thicker actor
+    viewport.set_show_link_origins(False)
     assert viewport.origin_count == 0 and viewport._origin_actors == []
