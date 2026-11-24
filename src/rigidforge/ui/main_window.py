@@ -1,7 +1,7 @@
 """Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
 The docks hold empty-state text until their tasks fill them in:
-physics and validation (task 10). The project tree, property panel and log dock are live.
+physics and validation (task 11). The project tree, property panel and log dock are live.
 """
 
 import time

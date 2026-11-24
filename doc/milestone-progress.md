@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-24: user asked for link "joint origins" (named frames on a link, shown as spheres, a joint built by selecting two of them), modelled on Fusion 360. Proposal given (model, placement, editing, display, Ctrl+J with joint origins or faces). User: linked (a joint references its joint origins and follows edits to them); add as task 10 and renumber.
 - 2026-11-24: Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
     1. A joint stores both anchors: `origin` (joint frame in the parent link) and a new `child_anchor` (joint frame in the child link). The child's position is derived; its geometry is never rewritten. Exporters re-express the child for URDF/MJCF. Schema version 3.
     2. Links get a `placement` used while they have no parent joint (the "link position" fields).
@@ -78,11 +79,12 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 7 | Joint creation by snapping | DONE (needs GUI check) (commit "M2 task 7: joint creation by snapping") |
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
 | 9 | Mating design, plus link and part position fields | DONE (needs GUI check) (commit "M2 task 9: mating and placement") |
-| 10 | Live physics/validation panel | TODO |
-| 11 | Joint slider preview | TODO |
-| 12 | Save/open/recover | TODO |
-| 13 | Export dialog | TODO |
-| 14 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport) |
+| 10 | Joint origins (linked to joints; schema v4) | TODO |
+| 11 | Live physics/validation panel | TODO |
+| 12 | Joint slider preview | TODO |
+| 13 | Save/open/recover | TODO |
+| 14 | Export dialog | TODO |
+| 15 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport) |
 
 ## M1 status (done, tag `m1`)
 
@@ -154,7 +156,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] With a project directory (`uv run rforge-gui /tmp/t.rforge`): rotate the view, quit, relaunch: the camera comes back.
 - [ ] Resizing the window and dragging docks does not distort or blank the 3D view; HiDPI looks sharp.
 - [ ] No `vtkOpenGLRenderWindow ... Failed to get red color buffer size` lines in the terminal at start-up (reported by the user 2026-11-17, now hidden).
-- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 14 otherwise).
+- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 15 otherwise).
 
 ### M2 task 4: project tree and selection
 
@@ -168,7 +170,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] (grouping) Under "Unassigned parts" each imported file is a node with a part count; the XL330 shows its case parts, screws and LED cap, plus two connector sub-assemblies `XL330_B3B_EH:1 (4)` and `:2 (4)` (collapsed).
 - [ ] Click the `xl330-Body.step (16)` node: all 16 parts turn orange and their rows are selected. Click a connector node: only its shell and 3 pins.
 - [ ] Click a pin in the 3D view: its connector expands in the tree to show the selected row.
-- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for polish (now task 14).
+- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for polish (now task 15).
 
 ### M2 task 5: face picking
 
@@ -309,3 +311,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user asked why the orient fields did not follow the buttons, and what Centre does at the STEP origin. Revised: the fields show and set the geometry's rotation and shift relative to its CAD import (`link_geometry_offset`), with Reset to CAD (`edits.set_part_placements`, `cad_placements`); Centre and Reset are no-ops (no undo step) when there is nothing to do; Apply removed. Test rewritten. Wayland grab: roll 90 after X +90°. All checks pass (475 passed, 1 skipped).
 - 2026-11-24: user request: hide joints with a checkbox like links. Joint rows are checkable; hidden joints are not drawn; Hide/Unhide include joints; Isolate keeps hidden joints hidden. Test: 1 new. Wayland grab with the horn joint unticked. All checks pass (476 passed, 1 skipped).
 - 2026-11-24: user asked the motion axis colour (white) and for it to render on top of the joint origin. The axis is now its own actor in a third renderer layer above the triads. Test: 1 new. Wayland grab of the horn joint. All checks pass (477 passed, 1 skipped).
+- 2026-11-24: added task 10 (joint origins, linked) and renumbered: physics/validation 11, joint sliders 12, save/open 13, export dialog 14, polish 15. Forward references updated; older log entries keep their numbers.
