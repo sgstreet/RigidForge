@@ -103,9 +103,7 @@ class ProjectTree(QTreeView):
                         "No parts and no inertial override: this link has no mass.\n"
                         "Fine for a frame-only link; a moving link needs parts or an override."
                     )
-                files = self._add_by_file(
-                    row, parts, scope=f"link:{link.id}:", single_file_level=False
-                )
+                files = self._add_by_file(row, parts, scope=f"link:{link.id}:", file_rows=False)
                 if files and not empty:
                     row.setToolTip("From " + ", ".join(files))
                 links.appendRow(row)
@@ -159,14 +157,15 @@ class ProjectTree(QTreeView):
         parent: QStandardItem,
         parts: list[Part],
         scope: str,
-        single_file_level: bool = True,
+        file_rows: bool = True,
     ) -> list[str]:
         """File nodes, then sub-assembly nodes, then part rows named by instance.
 
         Used under each link and under Unassigned parts. ``scope`` keeps node keys (and so
         remembered expansion) separate for each place a file appears. With
-        ``single_file_level=False`` (links), a file node is left out when every part comes
-        from the same file, since the link already stands for it. Returns the file names.
+        ``file_rows=False`` (links) there are no file rows: the GUI keeps one file per link,
+        and the link stands for it. A link mixing files (built by a script) still lists its
+        sub-assemblies, which stay separate per file. Returns the file names.
         """
         nodes: dict[str, tuple[QStandardItem, list[str]]] = {}
 
@@ -197,12 +196,10 @@ class ProjectTree(QTreeView):
             return Path(source.original_path).name if source.original_path else source.asset
 
         files = list(dict.fromkeys(file_name(p) for p in parts))
-        one_file = len({(p.source.sha256, p.source.asset) for p in parts}) == 1
-        skip_file = one_file and not single_file_level
         for part in parts:
             source = part.source
             file_key = f"{scope}file:{source.sha256}:{source.asset}"
-            if skip_file:
+            if not file_rows:
                 here, chain = parent, []
             else:
                 here = node(file_key, file_name(part), parent, source.asset, is_file=True)

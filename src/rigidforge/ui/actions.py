@@ -97,8 +97,29 @@ class EditActions(QObject):
             return link.id
         return None
 
+    def _files_of(self, part_ids: list[UUID], link_id: UUID | None = None) -> set[str]:
+        """The source files (by content) of these parts, plus those already in ``link_id``."""
+        doc = self.document
+        parts = [p for i in part_ids if (p := doc.part(i)) is not None]
+        if link_id is not None:
+            parts += doc.parts_of_link(link_id)
+        return {f"{p.source.sha256}:{p.source.asset}" for p in parts}
+
+    def _refuse_mixed(self, what: str, files: set[str]) -> bool:
+        """The GUI keeps one STEP file per link (decided 2026-11-23); scripts and the core
+        model still allow mixing. Returns True (and reports) when the edit would mix."""
+        if len(files) <= 1:
+            return False
+        self.report(
+            f"{what}: the parts come from {len(files)} files, and a link holds the parts of one "
+            "STEP file. Combine them in CAD into one file, or make one link per file."
+        )
+        return True
+
     def do_make_link(self) -> UUID | None:
         parts = self._of_kind(ItemKind.PART)
+        if self._refuse_mixed("Make link", self._files_of(parts)):
+            return None
         link = self._run("Make link from selection", lambda m: edits.make_link_from_parts(m, parts))
         if link is not None:
             self.selection.set({link.id})
@@ -108,6 +129,8 @@ class EditActions(QObject):
     def do_move_to_link(self, link_id: UUID) -> None:
         parts = self._of_kind(ItemKind.PART)
         name = self.document.display_name(link_id)
+        if self._refuse_mixed(f"Move to {name}", self._files_of(parts, link_id)):
+            return
         self._run(f"Move to {name}", lambda m: edits.assign_parts(m, parts, link_id))
 
     def do_unassign(self) -> None:

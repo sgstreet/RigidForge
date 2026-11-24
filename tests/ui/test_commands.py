@@ -149,3 +149,23 @@ def test_move_unassign_rename_and_delete(qtbot: QtBot) -> None:
         "&Make Link from Selection",
         "Move to Link",
     ]
+
+
+def test_the_gui_keeps_one_file_per_link(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "coxa-frame.step")
+    qtbot.waitUntil(lambda: len(window.document.model.parts) == 17, timeout=60_000)
+    doc, actions = window.document, window.edit_actions
+    servo = [p.id for p in doc.model.parts if "xl330" in p.source.asset]
+    coxa = [p.id for p in doc.model.parts if "coxa" in p.source.asset]
+    window.selection.set({servo[0], coxa[0]})
+    assert actions.do_make_link() is None
+    assert doc.model.links == [] and "from 2 files" in window.log_view.toPlainText()
+    window.selection.set(set(servo))
+    link = actions.do_make_link()
+    assert link is not None
+    window.selection.set(set(coxa))
+    count = doc.undo_stack.count()
+    actions.do_move_to_link(link)  # would mix files: refused
+    assert doc.undo_stack.count() == count
+    assert all(doc.part(p).link is None for p in coxa)  # type: ignore[union-attr]

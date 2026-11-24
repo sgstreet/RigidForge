@@ -265,13 +265,19 @@ def test_a_link_keeps_the_file_hierarchy(qtbot: QtBot, servo: LoadedStep) -> Non
     assert tree.isExpanded(model.index(model.rowCount(link_row) - 1, 0, link_row))
 
 
-def test_a_link_from_two_files_keeps_file_nodes(qtbot: QtBot, servo: LoadedStep) -> None:
+def test_a_mixed_link_from_a_script_still_shows_without_file_rows(
+    qtbot: QtBot, servo: LoadedStep
+) -> None:
     from rigidforge.core import edits
 
     doc, _, tree = _tree(qtbot, servo)
     doc.add_step(load_step(HEXAPOD / "coxa-frame.step"), HEXAPOD / "coxa-frame.step")
     every = [p.id for p in doc.model.parts]
-    doc.execute("make", lambda m: edits.make_link_from_parts(m, every, "coxa"))
+    doc.execute("make", lambda m: edits.make_link_from_parts(m, every, "coxa"))  # core allows it
     model = tree.model()
     link_row = model.index(0, 0, model.index(0, 0))
-    assert _children(tree, link_row) == ["xl330-Body.step (16)", "coxa-frame.step (1)"]
+    rows = _children(tree, link_row)
+    assert not any(r.endswith(".step (16)") or r.endswith(".step (1)") for r in rows)
+    assert "XL330_B3B_EH:1 (4)" in rows and len(rows) == 11  # 8 + 2 connectors + coxa frame
+    tip = link_row.data(Qt.ItemDataRole.ToolTipRole)
+    assert "xl330-Body.step" in tip and "coxa-frame.step" in tip
