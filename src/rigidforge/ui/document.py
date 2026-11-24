@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy as np
+from numpy.typing import NDArray
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QUndoStack
 
@@ -140,6 +141,28 @@ class ProjectDocument(QObject):
         """Description of one face of a part, in world coordinates (joints at zero)."""
         faces = self.faces_world(part_id)
         return faces[face_id] if 0 <= face_id < len(faces) else None
+
+    def link_geometry_bounds(
+        self, link_id: UUID
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+        """(min, max) corners of a link's loaded geometry in the link frame, or ``None``."""
+        lows: list[NDArray[np.float64]] = []
+        highs: list[NDArray[np.float64]] = []
+        for part in self.parts_of_link(link_id):
+            loaded = self.geometry.get(part.source.sha256)
+            leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+            if loaded is None or leaf is None:
+                continue
+            points = loaded.product_of(leaf).mesh.points
+            if points.size == 0:
+                continue
+            m = matrix_from_pose(part.placement)
+            placed = points @ m[:3, :3].T + m[:3, 3]
+            lows.append(placed.min(axis=0))
+            highs.append(placed.max(axis=0))
+        if not lows:
+            return None
+        return np.min(lows, axis=0), np.max(highs, axis=0)
 
     def part_from_single_part_file(self, part_id: UUID) -> bool:
         """True if the part's file holds just this one placed shape (its placement may then be

@@ -20,6 +20,7 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
+from numpy.typing import NDArray
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
@@ -28,10 +29,12 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -160,7 +163,7 @@ class PropertyPanel(QScrollArea):
         if not self._applying:
             self.rebuild()
 
-    def _apply(self, text: str, merge_key: str, edit: Callable[[RobotModel], Any]) -> bool:
+    def _apply(self, text: str, merge_key: str | None, edit: Callable[[RobotModel], Any]) -> bool:
         self._applying = True
         try:
             self.document.execute(text, edit, merge_key)
@@ -436,6 +439,8 @@ class PropertyPanel(QScrollArea):
                 )
             )
         if parts:
+            self._orient_group(layout, link)
+        if parts:
             note = (
                 "The override below is set, so these part masses are not used for this link."
                 if link.inertial_override is not None
@@ -444,6 +449,85 @@ class PropertyPanel(QScrollArea):
             self._mass_group(layout, parts, f"Mass of its {len(parts)} parts", note)
             self._export_group(layout, parts, f"Export of its {len(parts)} parts")
         self._override_group(layout, link.id, link.inertial_override, "link frame")
+
+    def _orient_group(self, layout: QVBoxLayout, link: Link) -> None:
+        """Turn or shift all of a link's parts inside the link; the link frame stays."""
+        box = QGroupBox("Orient geometry")
+        outer = QVBoxLayout(box)
+        layout.addWidget(box)
+        outer.addWidget(
+            _wrapped(
+                "Turns or shifts all of this link's parts inside the link, about the link "
+                "origin. The link's axes, placement and joints stay where they are."
+            )
+        )
+
+        def apply(transform: NDArray[np.float64], what: str) -> None:
+            self._apply(
+                f"{what} {link.name} geometry",
+                None,
+                lambda m: edits.reorient_link_geometry(m, link.id, transform),
+            )
+
+        grid = QGridLayout()
+        for row, axis in enumerate("xyz"):
+            for column, degrees in enumerate((90, -90)):
+                button = QPushButton(f"{axis.upper()} {degrees:+d}\u00b0")
+                button.setToolTip(
+                    f"Rotate the geometry {degrees:+d} degrees about the link's {axis} axis"
+                )
+                self.fields[f"orient.{axis}{degrees:+d}"] = button
+                rpy = [0.0, 0.0, 0.0]
+                rpy["xyz".index(axis)] = math.radians(degrees)
+                t = np.eye(4)
+                t[:3, :3] = rotation_from_rpy(*rpy)
+                button.clicked.connect(lambda _c=False, m=t: apply(m, "Rotate"))
+                grid.addWidget(button, row, column)
+        outer.addLayout(grid)
+
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        outer.addLayout(form)
+        spins: dict[str, list[QDoubleSpinBox]] = {}
+        for key, label in (("rpy", "Rotate: roll, pitch, yaw (deg)"), ("xyz", "Shift (mm)")):
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            spins[key] = []
+            for axis in "xyz":
+                spin = _spin(0.0, -1e6, 1e6, 3)
+                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+                spin.setMinimumWidth(48)
+                self.fields[f"orient.{key}.{axis}"] = spin
+                spins[key].append(spin)
+                line.addWidget(spin)
+            form.addRow(label, row)
+
+        def apply_numbers() -> None:
+            t = np.eye(4)
+            t[:3, :3] = rotation_from_rpy(*(math.radians(s.value()) for s in spins["rpy"]))
+            t[:3, 3] = [s.value() / MM for s in spins["xyz"]]
+            if not np.allclose(t, np.eye(4)):
+                apply(t, "Orient")
+
+        def centre() -> None:
+            bounds = self.document.link_geometry_bounds(link.id)
+            if bounds is None:
+                return
+            t = np.eye(4)
+            t[:3, 3] = -(bounds[0] + bounds[1]) / 2
+            apply(t, "Centre")
+
+        buttons = QHBoxLayout()
+        for text, key, slot in (
+            ("Apply", "orient.apply", apply_numbers),
+            ("Centre on link origin", "orient.centre", centre),
+        ):
+            button = QPushButton(text)
+            self.fields[key] = button
+            button.clicked.connect(lambda _c=False, f=slot: f())
+            buttons.addWidget(button)
+        outer.addLayout(buttons)
 
     # -- inertia override ----------------------------------------------------------------
 

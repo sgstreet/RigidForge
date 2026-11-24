@@ -35,7 +35,7 @@ from rigidforge.core.model import (
     Part,
     RobotModel,
 )
-from rigidforge.core.transforms import pose_from_matrix
+from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 
 
 class EditError(ValueError):
@@ -180,6 +180,22 @@ def make_link_from_parts(model: RobotModel, part_ids: Iterable[UUID], name: str 
     link = add_link(model, name or suggest_link_name(parts))
     assign_parts(model, ids, link.id)
     return link
+
+
+def reorient_link_geometry(
+    model: RobotModel, link_id: UUID, transform: NDArray[np.float64]
+) -> None:
+    """Move all of a link's parts by one rigid ``transform`` given in the link frame.
+
+    The link frame stays where it is (so do its placement, its axes and the joints attached
+    to it); only the geometry turns or shifts inside it. The parts move together, so their
+    positions relative to each other (from CAD) are kept.
+    """
+    _link(model, link_id)
+    change = np.asarray(transform, dtype=np.float64)
+    for part in model.parts:
+        if part.link == link_id:
+            part.placement = _pose(change @ matrix_from_pose(part.placement))
 
 
 def remove_parts(model: RobotModel, part_ids: Iterable[UUID]) -> None:

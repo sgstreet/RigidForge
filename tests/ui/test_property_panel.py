@@ -316,3 +316,48 @@ def test_single_part_file_placement_is_editable(qtbot: QtBot) -> None:
     assert doc.part(coxa).placement.xyz == pytest.approx((0.0, 0.005, 0.0))  # type: ignore[union-attr]
     selection.set({servo[0]})
     assert "placement.xyz.y" not in panel.fields  # part of a 16-part assembly: read-only
+
+
+def test_orient_geometry_turns_shifts_and_centres_a_links_parts(qtbot: QtBot) -> None:
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QPushButton
+
+    from rigidforge.jobs import load_step
+
+    hexapod = Path(__file__).parent.parent / "data" / "hexapod-leg"
+    doc = ProjectDocument()
+    selection = SelectionModel()
+    panel = PropertyPanel(doc, selection, "Select something")
+    qtbot.addWidget(panel)
+    parts = doc.add_step(load_step(hexapod / "xl330-Body.step"), hexapod / "xl330-Body.step")
+    link = doc.execute("make", lambda m: edits.make_link_from_parts(m, parts))
+    selection.set({link.id})
+    before = {d.part_id: d.transform.copy() for d in doc.part_displays()}
+    frame = link_world_transforms(doc.model)[link.id].copy()
+    count = doc.undo_stack.count()
+    button = panel.fields["orient.x+90"]
+    assert isinstance(button, QPushButton)
+    button.click()
+    turn = np.eye(4)
+    turn[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+    after = {d.part_id: d.transform for d in doc.part_displays()}
+    assert all(np.allclose(after[k], turn @ before[k], atol=1e-12) for k in before)
+    assert np.allclose(link_world_transforms(doc.model)[link.id], frame)  # axes unchanged
+    assert doc.undo_stack.count() == count + 1
+    _spin(panel, "orient.xyz.z").setValue(5.0)
+    apply = panel.fields["orient.apply"]
+    assert isinstance(apply, QPushButton)
+    apply.click()
+    shifted = {d.part_id: d.transform for d in doc.part_displays()}
+    assert all(np.allclose(shifted[k][:3, 3] - after[k][:3, 3], (0, 0, 0.005)) for k in after)
+    centre = panel.fields["orient.centre"]
+    assert isinstance(centre, QPushButton)
+    centre.click()
+    bounds = doc.link_geometry_bounds(link.id)
+    assert bounds is not None and np.allclose((bounds[0] + bounds[1]) / 2, 0.0, atol=1e-12)
+    doc.undo_stack.undo()
+    doc.undo_stack.undo()
+    doc.undo_stack.undo()
+    restored = {d.part_id: d.transform for d in doc.part_displays()}
+    assert all(np.allclose(restored[k], before[k]) for k in before)

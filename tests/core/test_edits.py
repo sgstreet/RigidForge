@@ -235,3 +235,20 @@ def test_link_placement_moves_the_link_and_is_ignored_while_jointed() -> None:
     assert _same_world(moved, _world(model))  # the joint places it, not the placement
     edits.remove_joint(model, joint.id)
     assert _same_world(before, _world(model))  # back at its (reset) placement
+
+
+def test_reorient_link_geometry_keeps_the_link_frame_and_its_joints() -> None:
+    model = _model(3)
+    a = edits.make_link_from_parts(model, [model.parts[0].id, model.parts[1].id])
+    b = edits.make_link_from_parts(model, [model.parts[2].id])
+    edits.add_joint(model, a.id, b.id, JointType.FIXED, _frame((0.05, 0.0, 0.0), 0.0))
+    before_links = link_world_transforms(model)
+    before = _world(model)
+    turn = _frame((0.0, 0.01, 0.0), math.pi / 2)
+    edits.reorient_link_geometry(model, a.id, turn)
+    after_links = link_world_transforms(model)
+    assert all(np.allclose(before_links[k], after_links[k]) for k in before_links)
+    after = _world(model)
+    for part in model.parts[:2]:  # turned inside the link (at the identity)
+        assert np.allclose(after[part.id], turn @ before[part.id])
+    assert np.allclose(after[model.parts[2].id], before[model.parts[2].id])  # child untouched
