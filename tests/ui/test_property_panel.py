@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit
 from pytestqt.qtbot import QtBot
 
@@ -236,3 +237,32 @@ def test_status_bar_follows_a_rename(qtbot: QtBot) -> None:
     assert link is not None
     window.edit_actions.do_rename("coxa")
     assert window.statusBar().currentMessage() == "Selected coxa"
+
+
+def test_export_flags_for_a_part_several_parts_and_a_link(qtbot: QtBot) -> None:
+    from PySide6.QtWidgets import QCheckBox
+
+    doc, selection, panel = _setup(qtbot)
+    first, second, loose = doc.model.parts
+    selection.set({loose.id})
+    visual = panel.fields["export.visual"]
+    assert isinstance(visual, QCheckBox) and visual.isChecked()
+    visual.click()
+    assert doc.part(loose.id).visual is False  # type: ignore[union-attr]
+    assert doc.part(loose.id).collision is True  # type: ignore[union-attr]
+    selection.set({first.id, loose.id})  # mixed: a partial tick, a click sets both
+    visual = panel.fields["export.visual"]
+    assert isinstance(visual, QCheckBox)
+    assert visual.checkState() == Qt.CheckState.PartiallyChecked
+    visual.click()
+    assert doc.part(first.id).visual and doc.part(loose.id).visual  # type: ignore[union-attr]
+    link = doc.model.links[0]
+    doc.execute("move", lambda m: edits.assign_parts(m, [loose.id], link.id))
+    selection.set({link.id})
+    collision = panel.fields["export.collision"]
+    assert isinstance(collision, QCheckBox)
+    collision.click()
+    assert all(not p.collision for p in doc.parts_of_link(link.id))
+    assert doc.part(second.id).collision  # type: ignore[union-attr]
+    doc.undo_stack.undo()
+    assert all(p.collision for p in doc.parts_of_link(link.id))

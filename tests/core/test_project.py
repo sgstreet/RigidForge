@@ -43,6 +43,7 @@ from rigidforge.core.project import (
 )
 
 GOLDEN = Path(__file__).parent.parent / "data" / "golden" / "project-v1"
+GOLDEN_V2 = Path(__file__).parent.parent / "data" / "golden" / "project-v2"
 
 
 def _uuid(n: int) -> UUID:
@@ -50,7 +51,7 @@ def _uuid(n: int) -> UUID:
 
 
 def golden_model() -> RobotModel:
-    """A fixed model (fixed IDs) whose saved form is the version 1 golden fixture."""
+    """A fixed model (fixed IDs): the version 1 and 2 golden fixtures both load to it."""
     base = Link(id=_uuid(1), name="base")
     arm = Link(
         id=_uuid(2),
@@ -193,18 +194,37 @@ def test_failed_save_keeps_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 # --- Golden fixture and schema versions -------------------------------------------------
 
 
-def test_golden_v1_loads_to_expected_model() -> None:
+def test_golden_v1_migrates_to_expected_model() -> None:
     loaded = load_project(GOLDEN)
     assert loaded.model == golden_model()
-    assert loaded.migrated_from is None
+    assert loaded.migrated_from == 1
+    assert all(p.visual and p.collision for p in loaded.model.parts)  # v2 flags, default on
 
 
-def test_golden_v1_resaves_byte_identical(tmp_path: Path) -> None:
-    loaded = load_project(GOLDEN)
+def test_golden_v1_resaves_as_golden_v2(tmp_path: Path) -> None:
+    save_project(load_project(GOLDEN).model, tmp_path / "out.rforge")
+    assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
+        GOLDEN_V2 / "project.json"
+    ).read_bytes()
+
+
+def test_golden_v2_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
+    loaded = load_project(GOLDEN_V2)
+    assert loaded.model == golden_model() and loaded.migrated_from is None
     save_project(loaded.model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN / "project.json"
+        GOLDEN_V2 / "project.json"
     ).read_bytes()
+
+
+def test_export_flags_round_trip(tmp_path: Path) -> None:
+    model = golden_model()
+    model.parts[0].visual = False
+    model.parts[1].collision = False
+    save_project(model, tmp_path / "p.rforge")
+    loaded = load_project(tmp_path / "p.rforge").model
+    assert (loaded.parts[0].visual, loaded.parts[0].collision) == (False, True)
+    assert (loaded.parts[1].visual, loaded.parts[1].collision) == (True, False)
 
 
 def _write(project: Path, data: dict[str, Any]) -> None:

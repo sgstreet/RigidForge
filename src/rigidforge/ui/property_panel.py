@@ -23,6 +23,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -303,6 +304,7 @@ class PropertyPanel(QScrollArea):
             link = self.document.link(first.link) if first.link else None
             form.addRow("Link:", _wrapped(link.name if link else "(unassigned)"))
         self._mass_group(layout, parts, "Mass")
+        self._export_group(layout, parts, "Export")
         if not many:
             self._override_group(layout, first.id, first.inertial_override, "part file frame")
 
@@ -354,6 +356,38 @@ class PropertyPanel(QScrollArea):
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
             mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
 
+    def _export_group(self, layout: QVBoxLayout, parts: list[Part], title: str) -> None:
+        """Whether these parts' meshes go into the exported visual and collision geometry.
+
+        Mixed values show a partial tick; clicking sets every part.
+        """
+        form = self._group(layout, title)
+        ids = [p.id for p in parts]
+        what = f"{len(parts)} parts" if len(parts) > 1 else parts[0].name
+        for field, label in (("visual", "Visual mesh"), ("collision", "Collision mesh")):
+            box = QCheckBox(label)
+            values = {bool(getattr(p, field)) for p in parts}
+            if len(values) > 1:
+                box.setTristate(True)
+                box.setCheckState(Qt.CheckState.PartiallyChecked)
+            else:
+                box.setChecked(values.pop())
+            self.fields[f"export.{field}"] = box
+
+            def clicked(_checked: bool, key: str = field, widget: QCheckBox = box) -> None:
+                value = widget.checkState() != Qt.CheckState.Unchecked
+
+                def edit(model: RobotModel) -> None:
+                    for part_id in ids:
+                        edits.set_fields(model, part_id, **{key: value})
+
+                state = "on" if value else "off"
+                self._apply(f"Turn {key} mesh {state} for {what}", f"{ids}:{key}", edit)
+
+            box.clicked.connect(clicked)
+            form.addRow(box)
+        form.addRow(_wrapped("Mass is set separately: a part can add mass without a mesh."))
+
     # -- links ---------------------------------------------------------------------------
 
     def _link_form(self, layout: QVBoxLayout, link: Link) -> None:
@@ -368,6 +402,7 @@ class PropertyPanel(QScrollArea):
                 else None
             )
             self._mass_group(layout, parts, f"Mass of its {len(parts)} parts", note)
+            self._export_group(layout, parts, f"Export of its {len(parts)} parts")
         self._override_group(layout, link.id, link.inertial_override, "link frame")
 
     # -- inertia override ----------------------------------------------------------------

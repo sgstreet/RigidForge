@@ -101,7 +101,7 @@ Open the app, import a STEP file, see the part tree and a 3D view, click a part 
 10. Live physics/validation panel: recompute via cache (keyed by hash), show inertia ellipsoid/CoM marker, list validation errors, click error -> select item. -> 4, 8
 11. Joint slider preview (FK with scipy), values saved in `workspace.json`. -> 7
 12. Save/open/recover: file dialogs, autosave recovery file, lock file, stale-source hint (no re-import yet). -> 6
-13. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. -> 10
+13. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. Writes visual and collision mesh files from the B-Rep tessellation (the M1 gap), honouring each part's `visual` and `collision` flags (schema version 2). -> 10
 14. Polish: error dialogs for unsupported STEP, empty states, shortcuts.
 
 Tasks 5 and 6 can run in parallel after 3/4.

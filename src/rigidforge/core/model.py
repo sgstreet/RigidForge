@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -124,6 +124,10 @@ class Part(_Model):
 
     ``placement`` puts the part file's frame in its link's frame. A part with no link is an
     imported candidate not yet assigned. Several parts may share one source (instancing).
+
+    ``visual`` and ``collision`` say whether the part's mesh goes into the exported visual
+    and collision geometry. They do not affect mass (use the ``Massless`` mass source for
+    that), so a screw can add mass without adding a mesh. Added in schema version 2.
     """
 
     id: UUID = Field(default_factory=_new_id)
@@ -135,6 +139,8 @@ class Part(_Model):
     mass: MassSource | None = None
     inertial_override: InertialOverride | None = None
     material: str | None = None
+    visual: bool = True
+    collision: bool = True
 
 
 # --- Links, joints and loop constraints ---------------------------------------------------

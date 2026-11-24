@@ -37,8 +37,20 @@ ASSETS_DIR = "assets"
 type Migration = Callable[[dict[str, Any]], dict[str, Any]]
 """Takes a project dict at version ``n`` and returns it at version ``n + 1``."""
 
-MIGRATIONS: dict[int, Migration] = {}
-"""Migrations keyed by the version they upgrade from. Empty while the schema is at 1."""
+
+def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 adds per-part ``visual`` and ``collision`` export flags (both on)."""
+    parts = cast(list[Any], data.get("parts") or [])
+    for part in parts:
+        if isinstance(part, dict):
+            entry = cast(dict[str, Any], part)
+            entry.setdefault("visual", True)
+            entry.setdefault("collision", True)
+    return data
+
+
+MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2}
+"""Migrations keyed by the version they upgrade from."""
 
 
 class ProjectError(Exception):
