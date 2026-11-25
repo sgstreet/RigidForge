@@ -17,3 +17,11 @@ JOINT_AXIS_COLOUR = (1.0, 1.0, 1.0)
 """sRGB 0..1, the motion axis of a joint."""
 JOINT_ORIGIN_COLOUR = (0.2, 0.78, 0.72)
 """sRGB 0..1, joint origin spheres (selected ones use SELECTED_COLOUR)."""
+LINK_ORIGIN_COLOUR = (0.88, 0.88, 0.92)
+"""sRGB 0..1, the sphere at a link's origin (shown with View > Show Link Origins)."""
+HOVER_EDGE_COLOUR = (0.45, 0.72, 1.0)
+"""sRGB 0..1, the outline of the face under the cursor while placing a joint origin or joint."""
+SNAP_POINT_COLOUR = (1.0, 1.0, 1.0)
+"""sRGB 0..1, snap point dots on the face under the cursor."""
+SNAP_ACTIVE_COLOUR = AXIS_COLOUR
+"""sRGB 0..1, the snap point a click would use."""

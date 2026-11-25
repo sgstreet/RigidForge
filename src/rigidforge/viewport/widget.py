@@ -25,13 +25,14 @@ from uuid import UUID
 import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from pyvistaqt import QtInteractor
 from vtkmodules.vtkCommonCore import vtkLogger
 from vtkmodules.vtkRenderingCore import (
     vtkActor,
     vtkCellPicker,
+    vtkCoordinate,
     vtkPolyDataMapper,
     vtkRenderer,
 )
@@ -49,9 +50,13 @@ from rigidforge.viewport.theme import (
     DEFAULT_PART_COLOUR,
     FACE_COLOUR,
     HINT_TEXT_COLOUR,
+    HOVER_EDGE_COLOUR,
     JOINT_AXIS_COLOUR,
     JOINT_ORIGIN_COLOUR,
+    LINK_ORIGIN_COLOUR,
     SELECTED_COLOUR,
+    SNAP_ACTIVE_COLOUR,
+    SNAP_POINT_COLOUR,
     VIEWPORT_BOTTOM,
     VIEWPORT_TOP,
 )
@@ -62,14 +67,32 @@ _CAMERA_KEYS = ("position", "focal_point", "view_up")
 CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
 PICK_TOLERANCE = 0.0005
+ORIGIN_PICK_SLOP_PX = 8
+"""A click this many pixels outside a joint or link origin's sphere still picks it."""
 _FACE_NAME = "picked_face"
+SNAP_PICK_PX = 12
+"""The cursor this near a snap point (on screen) chooses it."""
+HOVER_DELAY_MS = 15
+"""Mouse moves are picked at most this often while hovering is on."""
+
+
+@dataclass(frozen=True)
+class Hover:
+    """What the cursor is over while hovering is on: a ``Pick``, an ``OriginPick`` or
+    ``None``, and the display position (VTK convention, origin bottom left)."""
+
+    pick: "Pick | OriginPick | None"
+    x: int
+    y: int
 
 
 @dataclass(frozen=True)
 class OriginPick:
-    """A click on a joint origin's sphere."""
+    """A click on a joint origin's sphere, or on a link origin's sphere (``link`` true; the
+    id is then the link's)."""
 
     origin_id: UUID
+    link: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,6 +150,8 @@ class Viewport(QWidget):
 
     clicked = Signal(object, bool)
     """(``Pick``, ``OriginPick`` or ``None`` for empty space; True if Ctrl was held)."""
+    hovered = Signal(object)
+    """A ``Hover``, while ``set_hover_enabled(True)``, as the mouse moves."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -150,8 +175,9 @@ class Viewport(QWidget):
         self._show_joint_origins = True
         self._origin_frames: dict[UUID, NDArray[np.float64]] = {}
         self._selected_origins: frozenset[UUID] = frozenset()
-        self._origin_picker = vtkCellPicker()  # ray cast: works without a rendered frame
-        self._origin_picker.SetTolerance(PICK_TOLERANCE)
+        self.picked_origins: frozenset[UUID] = frozenset()
+        """Joint and link origins picked as a joint's sides (Ctrl+J): drawn larger, in the
+        picked-face colour, until the joint is made or cancelled."""
         self._picker = vtkCellPicker()
         self._picker.SetTolerance(PICK_TOLERANCE)
         self._press: tuple[int, int] | None = None
@@ -181,12 +207,25 @@ class Viewport(QWidget):
         self._link_frames: dict[UUID, NDArray[np.float64]] = {}
         self._selected_links: frozenset[UUID] = frozenset()
         self._origin_actors: list[vtkActor] = []
+        self.link_spheres: dict[UUID, vtkActor] = {}
+        """Each shown link origin's sphere (pickable, like a joint origin's)."""
         self.origin_count = 0
         """How many link origin triads are drawn (for tests)."""
         self._joint_displays: list[JointDisplay] = []
         self._joint_highlight: frozenset[UUID] = frozenset()
         self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
         self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_left_release)
+        self.plotter.iren.add_observer("MouseMoveEvent", self._on_mouse_move)
+        self._hover_enabled = False
+        self._hover_at: tuple[int, int] | None = None
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(HOVER_DELAY_MS)
+        self._hover_timer.timeout.connect(self._emit_hover)
+        self.hover_edges: vtkActor | None = None
+        """The outline of the face under the cursor (main layer, drawn over its face)."""
+        self.snap_actors: list[vtkActor] = []
+        """Snap point dots (overlay layer); the active one larger, in its own colour."""
         self._show_hint(True)
 
     # -- scene ---------------------------------------------------------------------------
@@ -278,13 +317,20 @@ class Viewport(QWidget):
     def _update_origins(self) -> None:
         for actor in self._origin_actors:
             self._overlay.RemoveActor(actor)
+        for actor in self.link_spheres.values():
+            self._overlay.RemoveActor(actor)
         self._origin_actors = []
+        self.link_spheres = {}
         self.origin_count = 0
         if not self._show_origins or not self._link_frames:
             return
-        bounds = self.scene_bounds()
-        scene = float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
+        scene = self._scene_size()
         size = max(0.05 * scene, 1e-3)
+        for link_id, frame in self._link_frames.items():
+            colour = SELECTED_COLOUR if link_id in self._selected_links else LINK_ORIGIN_COLOUR
+            actor = self._origin_sphere(link_id, frame, colour)
+            self._overlay.AddActor(actor)
+            self.link_spheres[link_id] = actor
         groups: dict[bool, list[NDArray[np.float64]]] = {False: [], True: []}
         for link_id, frame in self._link_frames.items():
             groups[link_id in self._selected_links].append(frame)
@@ -409,12 +455,46 @@ class Viewport(QWidget):
             selected = part_id in self._highlighted
             view.actor.prop.color = SELECTED_COLOUR if selected else view.colour
 
-    def pick_origin(self, x: int, y: int) -> UUID | None:
-        """The joint origin whose sphere is under (x, y), if any (spheres draw on top)."""
-        if not self.origin_spheres or not self._origin_picker.Pick(x, y, 0, self._overlay):
+    def pick_origin(self, x: int, y: int) -> OriginPick | None:
+        """The joint or link origin whose sphere is nearest (x, y) on screen, if the click
+        is on it or within ``ORIGIN_PICK_SLOP_PX`` of it.
+
+        Spheres draw on top of the parts and are small, and a joint origin usually sits on
+        the face it was snapped from, so a near miss would otherwise pick that face (and
+        snap to the origin's unadjusted frame). Measured in screen space, joint origins
+        before link origins when equally near.
+        """
+        candidates = [
+            *((k, False, a) for k, a in self.origin_spheres.items()),
+            *((k, True, a) for k, a in self.link_spheres.items()),
+        ]
+        if not candidates:
             return None
-        actor = self._origin_picker.GetActor()
-        return next((k for k, a in self.origin_spheres.items() if a is actor), None)
+        renderer = self.plotter.renderer
+        camera = renderer.GetActiveCamera()
+        up = np.asarray(camera.GetViewUp(), dtype=np.float64)
+        coordinate = vtkCoordinate()
+        coordinate.SetCoordinateSystemToWorld()
+        best: tuple[float, OriginPick] | None = None
+        for key, is_link, actor in candidates:
+            bounds = actor.GetBounds()
+            centre = np.array(
+                [
+                    (bounds[0] + bounds[1]) / 2,
+                    (bounds[2] + bounds[3]) / 2,
+                    (bounds[4] + bounds[5]) / 2,
+                ]
+            )
+            radius = (bounds[1] - bounds[0]) / 2
+            coordinate.SetValue(*centre)
+            cx, cy = coordinate.GetComputedDoubleDisplayValue(renderer)
+            coordinate.SetValue(*(centre + radius * up))
+            ex, ey = coordinate.GetComputedDoubleDisplayValue(renderer)
+            reach = math.hypot(ex - cx, ey - cy) + ORIGIN_PICK_SLOP_PX
+            distance = math.hypot(x - cx, y - cy)
+            if distance <= reach and (best is None or distance < best[0] - 1e-9):
+                best = (distance, OriginPick(key, link=is_link))
+        return best[1] if best is not None else None
 
     def pick(self, x: int, y: int) -> Pick | OriginPick | None:
         """What is under display position (x, y), VTK convention (origin bottom left).
@@ -423,7 +503,7 @@ class Viewport(QWidget):
         """
         origin = self.pick_origin(x, y)
         if origin is not None:
-            return OriginPick(origin)
+            return origin
         if not self._picker.Pick(x, y, 0, self.plotter.renderer):
             return None
         view = self.part_at_actor(self._picker.GetActor())
@@ -465,28 +545,43 @@ class Viewport(QWidget):
         self.origin_spheres = {}
         self._origin_triads = None
         if self._show_joint_origins and self._origin_frames:
-            bounds = self.scene_bounds()
-            scene = (
-                float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
-            )
-            radius = max(0.012 * scene, 3e-4)
+            radius = self._sphere_radius()
             for origin_id, frame in self._origin_frames.items():
-                sphere = pv.Sphere(
-                    radius=radius, center=frame[:3, 3], theta_resolution=20, phi_resolution=14
-                )
-                mapper = vtkPolyDataMapper()
-                mapper.SetInputData(sphere)
-                actor = vtkActor()
-                actor.SetMapper(mapper)
                 colour = (
                     SELECTED_COLOUR if origin_id in self._selected_origins else JOINT_ORIGIN_COLOUR
                 )
-                actor.GetProperty().SetColor(*colour)
+                actor = self._origin_sphere(origin_id, frame, colour)
                 self._overlay.AddActor(actor)
                 self.origin_spheres[origin_id] = actor
             self._origin_triads = _triads(list(self._origin_frames.values()), 3.5 * radius, 2.0)
             self._overlay.AddActor(self._origin_triads)
         self.plotter.render()
+
+    def set_picked_origins(self, ids: Iterable[UUID]) -> None:
+        """Highlight these joint or link origins as picked joint sides (empty: none)."""
+        picked = frozenset(ids)
+        if picked == self.picked_origins:
+            return
+        self.picked_origins = picked
+        self._update_origins()
+        self._draw_origins()
+
+    def _origin_sphere(
+        self, item_id: UUID, frame: NDArray[np.float64], colour: tuple[float, float, float]
+    ) -> vtkActor:
+        """An origin's sphere; a picked joint side is larger, in the picked-face colour."""
+        radius = self._sphere_radius()
+        if item_id in self.picked_origins:
+            return _sphere(frame[:3, 3], 1.5 * radius, FACE_COLOUR)
+        return _sphere(frame[:3, 3], radius, colour)
+
+    def _scene_size(self) -> float:
+        bounds = self.scene_bounds()
+        return float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.1
+
+    def _sphere_radius(self) -> float:
+        """Joint and link origin spheres: 1.2 % of the scene."""
+        return max(0.012 * self._scene_size(), 3e-4)
 
     # -- picked face ---------------------------------------------------------------------
 
@@ -546,6 +641,103 @@ class Viewport(QWidget):
         self.shown_face = None
         if render:
             self.plotter.render()
+
+    # -- hovering ------------------------------------------------------------------------
+
+    def set_hover_enabled(self, on: bool) -> None:
+        """Emit ``hovered`` as the mouse moves (off: stop, and clear the hover drawing)."""
+        self._hover_enabled = on
+        if not on:
+            self._hover_timer.stop()
+            self._hover_at = None
+            self.clear_hover()
+
+    def _on_mouse_move(self, *_: object) -> None:
+        if not self._hover_enabled or self._press is not None:
+            return
+        self._hover_at = self._event_position()
+        if not self._hover_timer.isActive():
+            self._hover_timer.start()
+
+    def _emit_hover(self) -> None:
+        if self._hover_enabled and self._hover_at is not None:
+            x, y = self._hover_at
+            self.hovered.emit(Hover(self.pick(x, y), x, y))
+
+    def show_hover(
+        self,
+        edges: NDArray[np.float64] | None,
+        snaps: Sequence[tuple[float, float, float]] = (),
+        active: tuple[float, float, float] | None = None,
+    ) -> None:
+        """Outline a face (``edges``: (k, 2, 3) world segments) and mark snap points, with
+        ``active`` (the one a click would use) larger. ``None`` and no snaps clear it."""
+        self.clear_hover(render=False)
+        if edges is not None and len(edges):
+            count = len(edges)
+            lines = np.column_stack(
+                [np.full(count, 2), 2 * np.arange(count), 2 * np.arange(count) + 1]
+            ).ravel()
+            poly = pv.PolyData(np.asarray(edges, dtype=np.float64).reshape(-1, 3), lines=lines)
+            mapper = vtkPolyDataMapper()
+            mapper.SetInputData(poly)
+            mapper.ScalarVisibilityOff()
+            mapper.SetResolveCoincidentTopologyToPolygonOffset()
+            mapper.SetRelativeCoincidentTopologyLineOffsetParameters(-4.0, -4.0)
+            actor = vtkActor()
+            actor.SetMapper(mapper)
+            actor.PickableOff()
+            prop = actor.GetProperty()
+            prop.SetColor(*HOVER_EDGE_COLOUR)
+            prop.SetLineWidth(3.0)
+            prop.LightingOff()
+            self.plotter.renderer.AddActor(actor)
+            self.hover_edges = actor
+        radius = 0.5 * self._sphere_radius()
+        for point in snaps:
+            centre = np.asarray(point, dtype=np.float64)
+            is_active = active is not None and np.allclose(centre, active, atol=1e-12)
+            if is_active:
+                continue
+            actor = _sphere(centre, radius, SNAP_POINT_COLOUR)
+            actor.PickableOff()
+            self._overlay.AddActor(actor)
+            self.snap_actors.append(actor)
+        if active is not None:
+            actor = _sphere(np.asarray(active, dtype=np.float64), 1.6 * radius, SNAP_ACTIVE_COLOUR)
+            actor.PickableOff()
+            self._overlay.AddActor(actor)
+            self.snap_actors.append(actor)
+        self.plotter.render()
+
+    def clear_hover(self, render: bool = True) -> None:
+        if self.hover_edges is None and not self.snap_actors:
+            return
+        if self.hover_edges is not None:
+            self.plotter.renderer.RemoveActor(self.hover_edges)
+            self.hover_edges = None
+        for actor in self.snap_actors:
+            self._overlay.RemoveActor(actor)
+        self.snap_actors = []
+        if render:
+            self.plotter.render()
+
+    def nearest_on_screen(
+        self, points: Sequence[tuple[float, float, float]], x: int, y: int, reach: float
+    ) -> int | None:
+        """Index of the point nearest display position (x, y) on screen, if within
+        ``reach`` pixels."""
+        renderer = self.plotter.renderer
+        coordinate = vtkCoordinate()
+        coordinate.SetCoordinateSystemToWorld()
+        best: tuple[float, int] | None = None
+        for index, point in enumerate(points):
+            coordinate.SetValue(*point)
+            px, py = coordinate.GetComputedDoubleDisplayValue(renderer)
+            distance = math.hypot(x - px, y - py)
+            if distance <= reach and (best is None or distance < best[0]):
+                best = (distance, index)
+        return best[1] if best is not None else None
 
     def _event_position(self) -> tuple[int, int]:
         x, y = self.plotter.iren.interactor.GetEventPosition()
@@ -665,6 +857,20 @@ def _joint_axis_line(display: JointDisplay, size: float) -> vtkActor | None:
     prop.SetColor(*JOINT_AXIS_COLOUR)
     prop.LightingOff()
     prop.SetLineWidth(3.5)
+    return actor
+
+
+def _sphere(
+    centre: NDArray[np.float64], radius: float, colour: tuple[float, float, float]
+) -> vtkActor:
+    """A pickable sphere (joint or link origin)."""
+    mapper = vtkPolyDataMapper()
+    mapper.SetInputData(
+        pv.Sphere(radius=radius, center=centre, theta_resolution=20, phi_resolution=14)
+    )
+    actor = vtkActor()
+    actor.SetMapper(mapper)
+    actor.GetProperty().SetColor(*colour)
     return actor
 
 

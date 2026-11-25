@@ -1,10 +1,10 @@
 """Joint origins: named frames on links, and joints linked to them (M2 task 10).
 
 A ``JointOrigin`` stores its inputs: ``snapped`` (the frame where it was snapped, in its
-link) adjusted by ``offset`` (along the snapped axes), ``angle`` (about the snapped z) and
-``flip`` (z reversed, by a half turn about x):
+link) and ``adjust`` (its rotation and shift relative to the snapped frame, expressed in
+it, as a link's geometry is oriented relative to its CAD import):
 
-    frame = snapped @ T(offset) @ Rz(angle) @ (Rx(pi) if flip)
+    frame = snapped @ adjust
 
 A joint may reference a joint origin on either side (``parent_origin``, ``child_origin``).
 Its numeric ``origin`` and ``child_anchor`` stay authoritative (exporters and kinematics use
@@ -17,7 +17,6 @@ edit to an origin, so a linked joint follows its origins:
 Deleting a referenced origin clears the reference and leaves the numbers as they were.
 """
 
-import math
 from uuid import UUID
 
 import numpy as np
@@ -29,13 +28,7 @@ from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 
 def joint_origin_frame(origin: JointOrigin) -> NDArray[np.float64]:
     """The joint origin's frame in its link (4x4)."""
-    adjust = np.eye(4)
-    adjust[:3, 3] = origin.offset
-    c, s = math.cos(origin.angle), math.sin(origin.angle)
-    turn = np.eye(4)
-    turn[:2, :2] = [[c, -s], [s, c]]
-    flip = np.diag([1.0, -1.0, -1.0, 1.0]) if origin.flip else np.eye(4)
-    return matrix_from_pose(origin.snapped) @ adjust @ turn @ flip
+    return matrix_from_pose(origin.snapped) @ matrix_from_pose(origin.adjust)
 
 
 def find_joint_origin(model: RobotModel, origin_id: UUID) -> tuple[Link, JointOrigin] | None:

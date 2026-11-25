@@ -357,3 +357,94 @@ def test_joint_origin_spheres_follow_frames_selection_and_option(
     assert set(viewport.origin_spheres) == {a, b}
     viewport.sync_joint_origins({})
     assert viewport.origin_spheres == {}
+
+
+def test_link_origin_spheres_are_picked_before_the_parts(qtbot: QtBot, viewport: Viewport) -> None:
+    from vtkmodules.vtkRenderingCore import vtkCoordinate
+
+    from rigidforge.viewport.theme import LINK_ORIGIN_COLOUR
+    from rigidforge.viewport.widget import OriginPick
+
+    _shown(viewport, qtbot)
+    box = _box_display()
+    viewport.sync([box])
+    viewport.plotter.view_xy()
+    viewport.plotter.reset_camera()
+    link, other = uuid.uuid4(), uuid.uuid4()
+    frame = np.eye(4)
+    frame[:3, 3] = (0.02, 0.015, 0.01)  # inside the box: the sphere still wins
+    viewport.set_link_origins({link: frame, other: np.eye(4)}, selected={other})
+    assert viewport.link_spheres == {}  # only with Show Link Origins
+    viewport.set_show_link_origins(True)
+    assert set(viewport.link_spheres) == {link, other}
+    colour = viewport.link_spheres[link].GetProperty().GetColor()
+    assert tuple(colour) == pytest.approx(LINK_ORIGIN_COLOUR)
+    selected = viewport.link_spheres[other].GetProperty().GetColor()
+    assert tuple(selected) == pytest.approx(SELECTED_COLOUR)
+    coordinate = vtkCoordinate()
+    coordinate.SetCoordinateSystemToWorld()
+    coordinate.SetValue(0.02, 0.015, 0.01)
+    x, y = coordinate.GetComputedDisplayValue(viewport.plotter.renderer)
+    assert viewport.pick(x, y) == OriginPick(link, link=True)
+    viewport.set_show_link_origins(False)
+    assert viewport.link_spheres == {}
+    hit = viewport.pick(x, y)
+    assert isinstance(hit, Pick) and hit.part_id == box.part_id
+
+
+def test_a_near_miss_still_picks_the_origin_sphere(qtbot: QtBot, viewport: Viewport) -> None:
+    """A joint origin sits on the face it snapped from: a click just beside its sphere must
+    pick the origin, not that face (whose snap ignores the origin's rotation)."""
+    from vtkmodules.vtkRenderingCore import vtkCoordinate
+
+    from rigidforge.viewport.widget import ORIGIN_PICK_SLOP_PX, OriginPick
+
+    _shown(viewport, qtbot)
+    box = _box_display()
+    viewport.sync([box])
+    viewport.plotter.view_xy()
+    viewport.plotter.reset_camera()
+    origin = uuid.uuid4()
+    frame = np.eye(4)
+    frame[:3, 3] = (0.02, 0.015, 0.02)  # on the top face
+    viewport.sync_joint_origins({origin: frame})
+    coordinate = vtkCoordinate()
+    coordinate.SetCoordinateSystemToWorld()
+    coordinate.SetValue(*frame[:3, 3])
+    cx, cy = coordinate.GetComputedDoubleDisplayValue(viewport.plotter.renderer)
+    bounds = viewport.origin_spheres[origin].GetBounds()
+    coordinate.SetValue(frame[0, 3] + (bounds[1] - bounds[0]) / 2, frame[1, 3], frame[2, 3])
+    ex, _ = coordinate.GetComputedDoubleDisplayValue(viewport.plotter.renderer)
+    radius_px = abs(ex - cx)
+    near = round(cx + radius_px + ORIGIN_PICK_SLOP_PX - 2)
+    assert viewport.pick(near, round(cy)) == OriginPick(origin)
+    far = round(cx + radius_px + ORIGIN_PICK_SLOP_PX + 15)
+    hit = viewport.pick(far, round(cy))
+    assert isinstance(hit, Pick) and hit.part_id == box.part_id
+
+
+def test_hovering_emits_and_draws_the_outline_and_snap_points(
+    qtbot: QtBot, viewport: Viewport
+) -> None:
+    from rigidforge.viewport.widget import Hover
+
+    _shown(viewport, qtbot)
+    viewport.sync([_box_display()])
+    iren = viewport.plotter.iren.interactor
+    iren.SetEventPosition(5, 5)
+    viewport._on_mouse_move()  # off: nothing
+    assert not viewport._hover_timer.isActive()  # pyright: ignore[reportPrivateUsage]
+    viewport.set_hover_enabled(True)
+    with qtbot.waitSignal(viewport.hovered, timeout=2000) as blocker:
+        viewport._on_mouse_move()
+    assert blocker.args is not None
+    hover = blocker.args[0]
+    assert isinstance(hover, Hover) and (hover.x, hover.y) == (5, 5)
+    edges = np.array([[[0, 0, 0], [0.01, 0, 0]], [[0.01, 0, 0], [0.01, 0.01, 0]]], dtype=float)
+    viewport.show_hover(edges, [(0.0, 0.0, 0.0), (0.01, 0.0, 0.0)], (0.01, 0.0, 0.0))
+    assert viewport.hover_edges is not None and len(viewport.snap_actors) == 2
+    big = viewport.snap_actors[-1].GetBounds()  # the active point, drawn last and larger
+    small = viewport.snap_actors[0].GetBounds()
+    assert big[1] - big[0] > small[1] - small[0]
+    viewport.set_hover_enabled(False)
+    assert viewport.hover_edges is None and viewport.snap_actors == []

@@ -483,21 +483,13 @@ class PropertyPanel(QScrollArea):
                 lambda m: edits.reorient_link_geometry(m, link.id, delta),
             )
 
-        grid = QGridLayout()
-        for row, axis in enumerate("xyz"):
-            for column, degrees in enumerate((90, -90)):
-                button = QPushButton(f"{axis.upper()} {degrees:+d}\u00b0")
-                button.setToolTip(
-                    f"Rotate the geometry {degrees:+d} degrees about the link's {axis} axis"
-                )
-                self.fields[f"orient.{axis}{degrees:+d}"] = button
-                rpy = [0.0, 0.0, 0.0]
-                rpy["xyz".index(axis)] = math.radians(degrees)
-                t = np.eye(4)
-                t[:3, :3] = rotation_from_rpy(*rpy)
-                button.clicked.connect(lambda _c=False, m=t: move_by(m, "Rotate"))
-                grid.addWidget(button, row, column)
-        outer.addLayout(grid)
+        outer.addLayout(
+            self._turn_buttons(
+                "orient",
+                "Rotate the geometry {deg} degrees about the link's {axis} axis",
+                lambda turn: move_by(turn, "Rotate"),
+            )
+        )
 
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
@@ -512,38 +504,16 @@ class PropertyPanel(QScrollArea):
                 )
             )
         else:
-            current_rpy = [math.degrees(v) for v in rpy_from_rotation(offset[:3, :3])]
-            current_xyz = [float(v) * MM for v in offset[:3, 3]]
-            spins: dict[str, list[QDoubleSpinBox]] = {}
-            for key, label, values in (
-                ("rpy", "Rotation from CAD (deg)", current_rpy),
-                ("xyz", "Shift from CAD (mm)", current_xyz),
-            ):
-                row_widget = QWidget()
-                line = QHBoxLayout(row_widget)
-                line.setContentsMargins(0, 0, 0, 0)
-                spins[key] = []
-                for axis, value in zip("xyz", values, strict=True):
-                    spin = _spin(value, -1e6, 1e6, 3)
-                    spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-                    spin.setMinimumWidth(48)
-                    spin.setToolTip(
-                        {"rpy": "Roll, pitch, yaw about x, y, z", "xyz": "Along x, y, z"}[key]
-                    )
-                    self.fields[f"orient.{key}.{axis}"] = spin
-                    spins[key].append(spin)
-                    line.addWidget(spin)
-                form.addRow(label, row_widget)
-
-            def set_offset(field: str) -> None:
-                target = np.eye(4)
-                target[:3, :3] = rotation_from_rpy(*(math.radians(x.value()) for x in spins["rpy"]))
-                target[:3, 3] = [x.value() / MM for x in spins["xyz"]]
-                move_by(target @ np.linalg.inv(offset), "Orient", f"{link.id}:orient:{field}")
-
-            for key in ("rpy", "xyz"):
-                for spin in spins[key]:
-                    spin.valueChanged.connect(lambda _v, f=key: set_offset(f))
+            current = offset
+            self._rotation_shift_rows(
+                form,
+                "orient",
+                current,
+                "CAD",
+                lambda target, f: move_by(
+                    target @ np.linalg.inv(current), "Orient", f"{link.id}:orient:{f}"
+                ),
+            )
 
         def centre() -> None:
             bounds = doc.link_geometry_bounds(link.id)
@@ -574,6 +544,70 @@ class PropertyPanel(QScrollArea):
             button.clicked.connect(lambda _c=False, f=slot: f())
             buttons.addWidget(button)
         outer.addLayout(buttons)
+
+    def _turn_buttons(
+        self, key: str, tip: str, on_turn: Callable[[NDArray[np.float64]], object]
+    ) -> QGridLayout:
+        """X/Y/Z +90 and -90 degree buttons; ``on_turn`` gets the 4x4 rotation."""
+        grid = QGridLayout()
+        for row, axis in enumerate("xyz"):
+            for column, degrees in enumerate((90, -90)):
+                button = QPushButton(f"{axis.upper()} {degrees:+d}\u00b0")
+                button.setToolTip(tip.format(deg=f"{degrees:+d}", axis=axis))
+                self.fields[f"{key}.{axis}{degrees:+d}"] = button
+                rpy = [0.0, 0.0, 0.0]
+                rpy["xyz".index(axis)] = math.radians(degrees)
+                turn = np.eye(4)
+                turn[:3, :3] = rotation_from_rpy(*rpy)
+                button.clicked.connect(lambda _c=False, m=turn: on_turn(m))
+                grid.addWidget(button, row, column)
+        return grid
+
+    def _rotation_shift_rows(
+        self,
+        form: QFormLayout,
+        key: str,
+        current: NDArray[np.float64],
+        reference: str,
+        on_set: Callable[[NDArray[np.float64], str], object],
+    ) -> None:
+        """Rotation (roll, pitch, yaw in deg) and shift (mm) of ``current``, relative to
+        ``reference``. Typing sets the whole transform; ``on_set`` gets it and the field
+        group ("rpy" or "xyz", for the merge key)."""
+        values = {
+            "rpy": [math.degrees(v) for v in rpy_from_rotation(current[:3, :3])],
+            "xyz": [float(v) * MM for v in current[:3, 3]],
+        }
+        spins: dict[str, list[QDoubleSpinBox]] = {}
+        for group, label in (
+            ("rpy", f"Rotation from {reference} (deg)"),
+            ("xyz", f"Shift from {reference} (mm)"),
+        ):
+            row_widget = QWidget()
+            line = QHBoxLayout(row_widget)
+            line.setContentsMargins(0, 0, 0, 0)
+            spins[group] = []
+            for axis, value in zip("xyz", values[group], strict=True):
+                spin = _spin(value, -1e6, 1e6, 3)
+                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+                spin.setMinimumWidth(48)
+                spin.setToolTip(
+                    {"rpy": "Roll, pitch, yaw about x, y, z", "xyz": "Along x, y, z"}[group]
+                )
+                self.fields[f"{key}.{group}.{axis}"] = spin
+                spins[group].append(spin)
+                line.addWidget(spin)
+            form.addRow(label, row_widget)
+
+        def changed(group: str) -> None:
+            target = np.eye(4)
+            target[:3, :3] = rotation_from_rpy(*(math.radians(x.value()) for x in spins["rpy"]))
+            target[:3, 3] = [x.value() / MM for x in spins["xyz"]]
+            on_set(target, group)
+
+        for group in ("rpy", "xyz"):
+            for spin in spins[group]:
+                spin.valueChanged.connect(lambda _v, g=group: changed(g))
 
     # -- inertia override ----------------------------------------------------------------
 
@@ -747,39 +781,52 @@ class PropertyPanel(QScrollArea):
         ]
         form.addRow("Used by:", _wrapped(", ".join(users) if users else "no joint"))
 
-        adjust = self._group(layout, "Adjust (relative to the snapped frame)")
-        adjust.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        self._vector_row(
-            adjust,
-            "Offset (mm, in the snapped frame):",
-            "offset",
-            (origin.offset[0] * MM, origin.offset[1] * MM, origin.offset[2] * MM),
-            lambda v: change(
-                f"Move {origin.name}", f"{oid}:offset", offset=tuple(x / MM for x in v)
-            ),
-            decimals=3,
-        )
-        angle = _spin(math.degrees(origin.angle), -360.0, 360.0, decimals=2, step=15.0)
-        self.fields["angle"] = angle
-        angle.valueChanged.connect(
-            lambda v: change(f"Turn {origin.name}", f"{oid}:angle", angle=math.radians(v))
-        )
-        adjust.addRow("Angle about z (deg):", angle)
-        flip = QCheckBox("Flip z")
-        flip.setChecked(origin.flip)
-        self.fields["flip"] = flip
-        flip.toggled.connect(lambda on: change(f"Flip {origin.name}", None, flip=on))
-        adjust.addRow(flip)
-        reset = QPushButton("Reset to Snap")
-        reset.setObjectName("reset_to_snap")
-        reset.setToolTip("Clear the offset, angle and flip")
-        reset.setEnabled(origin.offset != (0.0, 0.0, 0.0) or origin.angle != 0.0 or origin.flip)
-        reset.clicked.connect(
-            lambda: change(
-                f"Reset {origin.name}", None, offset=(0.0, 0.0, 0.0), angle=0.0, flip=False
+        box = QGroupBox("Orient")
+        outer = QVBoxLayout(box)
+        layout.addWidget(box)
+        outer.addWidget(
+            _wrapped(
+                "Turns or shifts the joint origin relative to where it snapped, about and "
+                "along the snapped axes. Joints made from it follow."
             )
         )
-        adjust.addRow(reset)
+        current = matrix_from_pose(origin.adjust)
+
+        def set_adjust(target: NDArray[np.float64], what: str, key: str | None) -> None:
+            if np.allclose(target, current, atol=1e-12):
+                return  # nothing to do: no undo step either
+            change(f"{what} {origin.name}", key, adjust=pose_from_matrix(target))
+
+        def turn(rotation: NDArray[np.float64]) -> None:
+            # in place: the rotation turns about the snapped axes, the shift stays
+            target = current.copy()
+            target[:3, :3] = rotation[:3, :3] @ current[:3, :3]
+            set_adjust(target, "Rotate", None)
+
+        outer.addLayout(
+            self._turn_buttons(
+                "adjust",
+                "Rotate the joint origin {deg} degrees about the snapped {axis} axis",
+                turn,
+            )
+        )
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        outer.addLayout(form)
+        self._rotation_shift_rows(
+            form,
+            "adjust",
+            current,
+            "snap",
+            lambda target, group: set_adjust(target, "Orient", f"{oid}:adjust:{group}"),
+        )
+        reset = QPushButton("Reset to Snap")
+        reset.setObjectName("reset_to_snap")
+        reset.setToolTip("Put the joint origin back where it snapped")
+        reset.setEnabled(not np.allclose(current, np.eye(4), atol=1e-12))
+        self.fields["adjust.reset"] = reset
+        reset.clicked.connect(lambda: set_adjust(np.eye(4), "Reset", None))
+        outer.addWidget(reset)
         self._pose_group(
             layout,
             "Frame in the link",

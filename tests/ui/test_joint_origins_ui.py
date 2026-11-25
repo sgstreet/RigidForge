@@ -15,7 +15,9 @@ from PySide6.QtWidgets import QDoubleSpinBox, QPushButton
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core.joint_origins import find_joint_origin
+from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.model import JointType
+from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import SurfaceKind
 from rigidforge.ui.joint_dialog import JointSpec, limits_for
 from rigidforge.ui.main_window import MainWindow
@@ -111,23 +113,33 @@ def test_place_origins_and_join_them(qtbot: QtBot) -> None:
     # the linked joint follows an edit made in the property panel
     window.selection.set({shaft})
     panel = window.properties
-    cast(QDoubleSpinBox, panel.fields["offset.z"]).setValue(2.0)  # mm
+    cast(QDoubleSpinBox, panel.fields["adjust.xyz.z"]).setValue(2.0)  # mm
     s, h = _world(window, shaft), _world(window, hub)
     assert s[2, 3] == pytest.approx(_flat_pick(window, "xl330").point[2] + 0.002)
     assert np.allclose(h[:3, 3], s[:3, 3], atol=1e-9)
     x_before = _world(window, shaft)[:3, 0].copy()
-    cast(QDoubleSpinBox, panel.fields["angle"]).setValue(90.0)
+    cast(QDoubleSpinBox, panel.fields["adjust.rpy.z"]).setValue(90.0)  # yaw
     s, h = _world(window, shaft), _world(window, hub)
     assert np.allclose(s[:3, 1], -x_before, atol=1e-9)  # turned a quarter about z
     assert np.allclose(h[:3, 3], s[:3, 3], atol=1e-9)
+    assert cast(QDoubleSpinBox, panel.fields["adjust.xyz.z"]).value() == pytest.approx(2.0)
+    # X +90 turns it in place about the snapped x: the fields follow, the shift stays
+    z_before = _world(window, shaft)[:3, 2].copy()
+    cast(QPushButton, panel.fields["adjust.x+90"]).click()
+    s, h = _world(window, shaft), _world(window, hub)
+    assert s[2, 3] == pytest.approx(_flat_pick(window, "xl330").point[2] + 0.002)
+    assert not np.allclose(s[:3, 2], z_before) and np.allclose(h[:3, 3], s[:3, 3], atol=1e-9)
+    assert cast(QDoubleSpinBox, panel.fields["adjust.xyz.z"]).value() == pytest.approx(2.0)
     reset = panel.findChild(QPushButton, "reset_to_snap")
     assert reset is not None and reset.isEnabled()
     reset.click()
     found = find_joint_origin(doc.model, shaft)
-    assert found is not None and (found[1].offset, found[1].angle) == ((0.0, 0.0, 0.0), 0.0)
-    window.edit_actions.undo.trigger()  # back to offset and angle
+    assert found is not None and np.allclose(matrix_from_pose(found[1].adjust), np.eye(4))
+    reset = panel.findChild(QPushButton, "reset_to_snap")
+    assert reset is not None and not reset.isEnabled()
+    window.edit_actions.undo.trigger()  # back to the turned frame
     found = find_joint_origin(doc.model, shaft)
-    assert found is not None and found[1].angle == pytest.approx(math.pi / 2)
+    assert found is not None and not np.allclose(matrix_from_pose(found[1].adjust), np.eye(4))
 
     # the joint form shows the linked anchors read-only
     window.selection.set({joint_id})
@@ -181,3 +193,206 @@ def test_cancel_and_refusals(qtbot: QtBot) -> None:
     window._on_viewport_clicked(pick, False)
     assert "not in a link" in window.log_view.toPlainText()
     assert window.document.joint_origin_frames() == {}
+
+
+def test_link_origins_as_joint_sides(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    doc = window.document
+    servo_link, coxa_link = (lk.id for lk in doc.model.links)
+    # a click on a link origin's sphere selects the link
+    window._on_viewport_clicked(OriginPick(coxa_link, link=True), False)
+    assert window.selection.ids == {coxa_link}
+    shaft = _place(window, _flat_pick(window, "xl330"))
+    parent = window.mate_pick(OriginPick(shaft))
+    child = window.mate_pick(OriginPick(coxa_link, link=True))
+    assert parent is not None and child is not None
+    assert child.origin is None and child.link == coxa_link and child.frame is not None
+    spec = JointSpec(servo_link, coxa_link, JointType.FIXED, "mount", None)
+    joint_id = window.add_joint_by_mate(parent, child, spec)
+    joint = doc.joint(joint_id)  # type: ignore[arg-type]
+    assert joint is not None and (joint.parent_origin, joint.child_origin) == (shaft, None)
+    s = _world(window, shaft)
+    coxa = link_world_transforms(doc.model)[coxa_link]
+    assert np.allclose(coxa[:3, 3], s[:3, 3], atol=1e-9)  # the coxa's origin is on the shaft
+    assert np.allclose(coxa[:3, :3], s[:3, :3], atol=1e-9)  # axes aligned with a link origin
+    # the parent side can be a link origin too; a face on the child mates against it
+    assert joint_id is not None
+    window.selection.set({joint_id})
+    window.edit_actions.do_remove()
+    parent = window.mate_pick(OriginPick(servo_link, link=True))
+    child = window.mate_pick(_flat_pick(window, "coxa"))
+    assert parent is not None and child is not None
+    joint_id = window.add_joint_by_mate(parent, child, spec)
+    joint = doc.joint(joint_id)  # type: ignore[arg-type]
+    assert joint is not None and np.allclose(matrix_from_pose(joint.origin), np.eye(4))
+
+
+def test_a_turned_origin_keeps_its_turn_against_a_link_origin(qtbot: QtBot) -> None:
+    """The user's report (2026-11-24): a joint origin turned X +90 twice, then joined to the
+    parent's link origin, came out as if never turned, because origins met z opposed."""
+    window = _window(qtbot)
+    doc = window.document
+    servo_link, coxa_link = (lk.id for lk in doc.model.links)
+    hub = _place(window, _flat_pick(window, "coxa"))
+    window.selection.set({hub})
+    for _ in range(2):
+        cast(QPushButton, window.properties.fields["adjust.x+90"]).click()
+    parent = window.mate_pick(OriginPick(servo_link, link=True))
+    child = window.mate_pick(OriginPick(hub))
+    assert parent is not None and child is not None
+    assert parent.is_link_origin and not child.is_link_origin
+    servo = link_world_transforms(doc.model)[servo_link]
+    for flip in (False, True):
+        spec = JointSpec(servo_link, coxa_link, JointType.FIXED, "mount", None, flip=flip)
+        joint_id = window.add_joint_by_mate(parent, child, spec)
+        assert joint_id is not None
+        h = _world(window, hub)
+        assert np.allclose(h[:3, 3], servo[:3, 3], atol=1e-9)  # the hub is on the origin
+        if flip:
+            assert np.allclose(h[:3, 2], -servo[:3, 2], atol=1e-9)  # Flip opposes z
+        else:
+            assert np.allclose(h[:3, :3], servo[:3, :3], atol=1e-9)  # the turn is kept
+        window.selection.set({joint_id})
+        window.edit_actions.do_remove()
+
+
+def test_the_action_log_records_the_order_of_events(
+    qtbot: QtBot, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rigidforge.ui.action_log import LOGGER_NAME
+
+    window = _window(qtbot)
+    doc = window.document
+    _servo_link, coxa_link = (lk.id for lk in doc.model.links)
+    monkeypatch.setattr(window, "add_joint_by_mate", lambda p, c, spec=None: None)  # no dialog
+    caplog.set_level("INFO", logger=LOGGER_NAME)
+    caplog.clear()
+    shaft = _place(window, _flat_pick(window, "xl330"))
+    window.selection.set({shaft})
+    cast(QPushButton, window.properties.fields["adjust.x+90"]).click()
+    window.start_joint()
+    window._on_viewport_clicked(OriginPick(shaft), False)
+    window._on_viewport_clicked(OriginPick(coxa_link, link=True), False)
+    messages = [r.getMessage() for r in caplog.records if r.name == LOGGER_NAME]
+    text = "\n".join(messages)
+    order = [
+        "start add joint origin (face)",
+        "click (placing joint origin (face)): part ",
+        "edit: Add joint origin",
+        "edit: Rotate xl330-Body_origin",
+        "rpy (deg) 90.000, 0.000, 0.000",
+        "start add joint (Ctrl+J)",
+        "click (joint mode): joint origin xl330-Body_origin",
+        "joint parent side: joint origin xl330-Body_origin",
+        "joint child side: link origin of coxa-frame",
+    ]
+    positions = [text.find(m) for m in order]
+    assert all(p >= 0 for p in positions), list(zip(order, positions, strict=True))
+    assert positions == sorted(positions)
+    window.edit_actions.undo.trigger()
+    window.edit_actions.redo.trigger()
+    undo = [r.getMessage() for r in caplog.records if r.getMessage().startswith(("undo", "redo"))]
+    assert undo == ["undo: Rotate xl330-Body_origin", "redo: Rotate xl330-Body_origin"]
+
+
+def test_session_log_file(tmp_path: Path) -> None:
+    import logging
+
+    from rigidforge.ui.action_log import LOGGER_NAME, action, start_session_log
+
+    path = start_session_log(tmp_path / "state" / "actions.log")
+    try:
+        action("edit: something", "detail one")
+    finally:
+        logger = logging.getLogger(LOGGER_NAME)
+        for handler in list(logger.handlers):
+            handler.close()
+            logger.removeHandler(handler)
+        logger.propagate = True
+    text = path.read_text()
+    assert "session start" in text and "edit: something\n    detail one" in text
+
+
+def test_hiding_a_link_hides_its_joint_origins(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    _servo_link, coxa_link = (lk.id for lk in window.document.model.links)
+    shaft = _place(window, _flat_pick(window, "xl330"))
+    hub = _place(window, _flat_pick(window, "coxa"))
+    drawn = window.viewport._origin_frames  # pyright: ignore[reportPrivateUsage]
+    assert drawn.keys() == {shaft, hub}
+    window.view_state.hide({coxa_link})
+    assert window.viewport._origin_frames.keys() == {shaft}  # pyright: ignore[reportPrivateUsage]
+    window.view_state.isolate(window.document.model, {coxa_link})  # hides the servo link
+    assert window.viewport._origin_frames.keys() == {hub}  # pyright: ignore[reportPrivateUsage]
+    window.view_state.set_hidden(set())
+    assert window.viewport._origin_frames.keys() == {shaft, hub}  # pyright: ignore[reportPrivateUsage]
+
+
+def test_origins_picked_as_joint_sides_are_highlighted(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(qtbot)
+    viewport = window.viewport
+    _servo_link, coxa_link = (lk.id for lk in window.document.model.links)
+    shaft = _place(window, _flat_pick(window, "xl330"))
+    viewport.set_show_link_origins(True)
+    plain = viewport.link_spheres[coxa_link].GetBounds()
+    seen: list[frozenset[object]] = []
+    monkeypatch.setattr(
+        window, "add_joint_by_mate", lambda p, c, spec=None: seen.append(viewport.picked_origins)
+    )
+    window.start_joint()
+    window._on_viewport_clicked(OriginPick(shaft), False)
+    assert viewport.picked_origins == {shaft}
+    window._on_viewport_clicked(OriginPick(coxa_link, link=True), False)
+    assert seen == [{shaft, coxa_link}]  # both lit while the dialog is up
+    assert viewport.picked_origins == frozenset()  # and cleared after it
+    window.start_joint()
+    window._on_viewport_clicked(OriginPick(coxa_link, link=True), False)
+    big = viewport.link_spheres[coxa_link].GetBounds()
+    assert big[1] - big[0] > 1.4 * (plain[1] - plain[0])  # drawn larger
+    window.cancel_joint()
+    assert viewport.picked_origins == frozenset()
+
+
+def test_hovering_outlines_the_face_and_a_click_uses_the_snap_point(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rigidforge.importers.snap_points import MeshFaces, snap_points
+    from rigidforge.viewport.widget import Hover
+
+    window = _window(qtbot)
+    doc, viewport = window.document, window.viewport
+    part = max(
+        (p for p in doc.model.parts if "coxa" in p.source.asset),
+        key=lambda p: len(doc.faces_world(p.id)),
+    )
+    faces = doc.faces_world(part.id)
+    bore = next(f for f in faces if f.kind == SurfaceKind.CYLINDER)
+    found = doc.part_mesh(part.id)
+    assert found is not None
+    points = snap_points(faces, MeshFaces(found[1]), found[2], bore.index)
+    assert points[0].label == "centre"
+    # Ctrl+J: the outline only
+    window.start_joint()
+    window._on_viewport_hovered(Hover(Pick(part.id, bore.index, bore.centroid), 10, 10))
+    assert viewport.hover_edges is not None and viewport.snap_actors == []
+    window.cancel_joint()
+    assert viewport.hover_edges is None
+    # placing a joint origin: the outline, the snap points, and the one under the cursor
+    window.start_joint_origin("face")
+    monkeypatch.setattr(viewport, "nearest_on_screen", lambda pts, x, y, reach: 1)  # an end
+    window._on_viewport_hovered(Hover(Pick(part.id, bore.index, bore.centroid), 10, 10))
+    assert viewport.hover_edges is not None and len(viewport.snap_actors) == len(points)
+    window._on_viewport_clicked(Pick(part.id, bore.index, bore.centroid), False)
+    (origin_id,) = window.selection.ids
+    assert _world(window, origin_id)[:3, 3] == pytest.approx(points[1].point, abs=1e-9)
+    assert viewport.hover_edges is None and viewport.snap_actors == []  # mode ended
+    # away from every snap point, a click snaps where it lands, as before
+    window.start_joint_origin("face")
+    monkeypatch.setattr(viewport, "nearest_on_screen", lambda pts, x, y, reach: None)
+    window._on_viewport_hovered(Hover(Pick(part.id, bore.index, bore.centroid), 10, 10))
+    window._on_viewport_clicked(Pick(part.id, bore.index, bore.centroid), False)
+    (origin_id,) = window.selection.ids
+    assert bore.origin is not None
+    assert _world(window, origin_id)[:3, 3] == pytest.approx(bore.origin, abs=1e-9)

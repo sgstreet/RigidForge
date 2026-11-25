@@ -7,6 +7,7 @@ import pytest
 
 from rigidforge.core import edits
 from rigidforge.core.edits import EditError
+from rigidforge.core.geometry import Pose
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.model import JointOrigin, JointType, Link, RobotModel
@@ -31,15 +32,21 @@ def _two_links() -> tuple[RobotModel, Link, Link]:
     return model, a, b
 
 
-def test_frame_is_snapped_then_offset_angle_and_flip() -> None:
+def _adjust(xyz: tuple[float, float, float], angle: float = 0.0, axis: int = 2) -> Pose:
+    return pose_from_matrix(_frame(xyz, angle, axis))
+
+
+def test_frame_is_snapped_then_adjusted_in_the_snapped_frame() -> None:
     snapped = _frame((0.01, 0.02, 0.03), 0.3, axis=0)
     origin = JointOrigin(name="o", snapped=pose_from_matrix(snapped))
     assert np.allclose(joint_origin_frame(origin), snapped)
-    moved = origin.model_copy(update={"offset": (0.0, 0.0, 0.005), "angle": math.pi / 2})
+    moved = origin.model_copy(update={"adjust": _adjust((0.0, 0.0, 0.005), math.pi / 2)})
     frame = joint_origin_frame(moved)
     assert np.allclose(frame[:3, 3], snapped[:3, 3] + 0.005 * snapped[:3, 2])  # along snapped z
     assert np.allclose(frame[:3, 0], snapped[:3, 1])  # x turned onto y about z
-    flipped = joint_origin_frame(origin.model_copy(update={"flip": True}))
+    flipped = joint_origin_frame(
+        origin.model_copy(update={"adjust": _adjust((0, 0, 0), math.pi, 0)})
+    )
     assert np.allclose(flipped[:3, 2], -snapped[:3, 2]) and np.allclose(
         flipped[:3, 0], snapped[:3, 0]
     )
@@ -50,15 +57,18 @@ def test_add_edit_and_name_joint_origins() -> None:
     first = edits.add_joint_origin(model, a.id, np.eye(4))
     second = edits.add_joint_origin(model, a.id, np.eye(4))
     assert (first.name, second.name) == ("servo_origin", "servo_origin_2")
-    edits.edit_joint_origin(model, first.id, name="shaft", angle=0.5)
+    edits.edit_joint_origin(model, first.id, name="shaft", adjust=_adjust((0, 0, 0), 0.5))
     found = find_joint_origin(model, first.id)
-    assert found is not None and found[1].name == "shaft" and found[1].angle == 0.5
+    assert found is not None and found[1].name == "shaft"
+    assert np.allclose(matrix_from_pose(found[1].adjust), _frame((0, 0, 0), 0.5))
     with pytest.raises(EditError, match="already used"):
         edits.edit_joint_origin(model, second.id, name="shaft")
     with pytest.raises(EditError, match="no field"):
         edits.edit_joint_origin(model, second.id, colour="red")
     with pytest.raises(EditError):
-        edits.edit_joint_origin(model, second.id, offset="far")
+        edits.edit_joint_origin(model, second.id, adjust="far")
+    with pytest.raises(EditError, match="no field"):
+        edits.edit_joint_origin(model, second.id, angle=0.5)  # the Fusion fields are gone
 
 
 def _linked_joint() -> tuple[RobotModel, Link, Link, JointOrigin, JointOrigin]:
@@ -105,11 +115,11 @@ def test_a_joint_from_two_origins_brings_them_together() -> None:
 def test_linked_joint_follows_edits_to_either_origin() -> None:
     model, a, b, shaft, hub = _linked_joint()
     base_before = link_world_transforms(model)[a.id].copy()
-    edits.edit_joint_origin(model, shaft.id, offset=(0.0, 0.0, 0.003))  # raise the shaft origin
+    edits.edit_joint_origin(model, shaft.id, adjust=_adjust((0.0, 0.0, 0.003)))  # raise it
     assert np.allclose(link_world_transforms(model)[a.id], base_before)  # the parent stays
     shaft_w, hub_w = _shaft_world(model, a, shaft.id), _hub_world(model, b, hub.id)
     assert np.allclose(hub_w[:3, 3], shaft_w[:3, 3])  # the child followed
-    edits.edit_joint_origin(model, hub.id, angle=0.9, offset=(0.001, 0.0, 0.0))
+    edits.edit_joint_origin(model, hub.id, adjust=_adjust((0.001, 0.0, 0.0), 0.9))
     shaft_w, hub_w = _shaft_world(model, a, shaft.id), _hub_world(model, b, hub.id)
     assert np.allclose(hub_w[:3, 3], shaft_w[:3, 3])
     assert np.allclose(hub_w[:3, 2], -shaft_w[:3, 2])

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtGui import QUndoCommand
 
 from rigidforge.core.model import RobotModel
+from rigidforge.ui.action_log import action
 
 if TYPE_CHECKING:
     from rigidforge.ui.document import ProjectDocument
@@ -36,11 +37,16 @@ class ModelCommand(QUndoCommand):
         self.before = before
         self.after = after
         self.merge_key = merge_key
+        self._pushed = False
 
     def redo(self) -> None:
+        if self._pushed:  # QUndoStack.push calls redo once; execute logged that edit
+            action(f"redo: {self.text()}")
+        self._pushed = True
         self.document.set_model(self.after.model_copy(deep=True))
 
     def undo(self) -> None:
+        action(f"undo: {self.text()}")
         self.document.set_model(self.before.model_copy(deep=True))
 
     def id(self) -> int:

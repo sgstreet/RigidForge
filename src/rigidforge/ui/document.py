@@ -24,11 +24,14 @@ from PySide6.QtGui import QUndoStack
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import Joint, JointOrigin, JointType, Link, Part, RobotModel
+from rigidforge.core.model_diff import describe_changes
 from rigidforge.core.project import add_asset, asset_name
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
+from rigidforge.importers.tessellation import FaceMesh
 from rigidforge.jobs import LoadedStep
+from rigidforge.ui.action_log import action
 from rigidforge.ui.commands import ModelCommand
 from rigidforge.viewport.scene import JointDisplay, PartDisplay
 
@@ -72,7 +75,12 @@ class ProjectDocument(QObject):
         """
         before = self.model.model_copy(deep=True)
         after = self.model.model_copy(deep=True)
-        result = edit(after)
+        try:
+            result = edit(after)
+        except Exception as exc:
+            action(f"edit refused: {text}: {str(exc).splitlines()[0] if str(exc) else exc!r}")
+            raise
+        action(f"edit: {text}", *describe_changes(before, after))
         self.undo_stack.push(ModelCommand(self, text, before, after, merge_key))
         return result
 
@@ -230,6 +238,19 @@ class ProjectDocument(QObject):
         part = self.part(part_id)
         loaded = self.geometry.get(part.source.sha256) if part is not None else None
         return loaded is not None and len(loaded.leaves) == 1
+
+    def part_mesh(self, part_id: UUID) -> tuple[str, FaceMesh, NDArray[np.float64]] | None:
+        """A part's display mesh key, mesh (in its own frame) and world transform (joints at
+        zero), or ``None`` if its geometry is not loaded."""
+        part = self.part(part_id)
+        if part is None:
+            return None
+        loaded = self.geometry.get(part.source.sha256)
+        leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+        if loaded is None or leaf is None:
+            return None
+        world = part_world_transform(part, link_world_transforms(self.model))
+        return f"{loaded.sha256}:{leaf.product}", loaded.product_of(leaf).mesh, world
 
     def faces_world(self, part_id: UUID) -> list[FaceInfo]:
         """Every face of a part, in world coordinates (joints at zero); empty if unknown."""

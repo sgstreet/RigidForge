@@ -358,13 +358,14 @@ def add_joint_origin(
 
 
 def edit_joint_origin(model: RobotModel, origin_id: UUID, **changes: Any) -> None:
-    """Change a joint origin's name, offset, angle, flip or snapped frame; linked joints
-    follow. Names must stay unique among joint origins."""
+    """Change a joint origin's name, adjust pose (rotation and shift relative to the
+    snapped frame) or snapped frame; linked joints follow. Names must stay unique among
+    joint origins."""
     found = find_joint_origin(model, origin_id)
     if found is None:
         raise EditError(f"no joint origin {origin_id}")
     origin = found[1]
-    allowed = {"name", "offset", "angle", "flip", "snapped"}
+    allowed = {"name", "adjust", "snapped"}
     if not changes.keys() <= allowed:
         raise EditError(f"joint origins have no field {sorted(changes.keys() - allowed)[0]!r}")
     if "name" in changes:

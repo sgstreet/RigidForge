@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
+from rigidforge.ui.action_log import start_session_log
 from rigidforge.ui.main_window import APP_NAME, MainWindow
 from rigidforge.ui.style import apply_style, install_logging_rules
 
@@ -30,7 +31,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_style(app)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
+    log_path = start_session_log()
     window = MainWindow(project.resolve() if project is not None else None)
+    window.log(f"Action log: {log_path}")
     window.show()
     return app.exec()
 

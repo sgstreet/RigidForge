@@ -202,17 +202,16 @@ class JointOrigin(_Model):
     Origin; schema version 4).
 
     Inputs are stored, the frame is derived (``core.joint_origins.joint_origin_frame``):
-    ``snapped`` is the frame where it was snapped (in the link frame); ``offset`` (m, along
-    the snapped axes), ``angle`` (rad, about the snapped z) and ``flip`` (z reversed) adjust
-    it. ``snap_hint`` records the face it was snapped from (a hint only).
+    ``snapped`` is the frame where it was snapped (in the link frame), and ``adjust`` is the
+    rotation and shift of the frame relative to it, in the snapped frame (the same way a
+    link's geometry is oriented relative to its CAD import), so the frame is
+    ``snapped @ adjust``. ``snap_hint`` records the face it was snapped from (a hint only).
     """
 
     id: UUID = Field(default_factory=_new_id)
     name: str
     snapped: Pose = Field(default_factory=Pose)
-    offset: Vec3 = (0.0, 0.0, 0.0)
-    angle: float = 0.0
-    flip: bool = False
+    adjust: Pose = Field(default_factory=Pose)
     snap_hint: SnapHint | None = None
 
 
