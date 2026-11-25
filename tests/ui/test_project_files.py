@@ -1,0 +1,236 @@
+"""Save, open and recover in the window (M2 task 13). Dialogs are answered by the test."""
+
+import json
+import os
+import shutil
+import socket
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from pytestqt.qtbot import QtBot
+
+from rigidforge.core import edits
+from rigidforge.core.project import PROJECT_FILE, load_project
+from rigidforge.core.recovery import LOCK_FILE, RECOVERY_FILE, read_lock
+from rigidforge.ui.main_window import MainWindow
+from rigidforge.ui.project_files import (
+    CANCEL,
+    DONT_SAVE,
+    OK,
+    OVERWRITE,
+    READ_ONLY,
+    RECOVER,
+)
+
+pytestmark = pytest.mark.gui
+
+HORN = Path(__file__).parent.parent / "data" / "hexapod-leg" / "xl330-drive-horn.step"
+
+
+class Answers:
+    """Answers dialogs by title, and records every question."""
+
+    def __init__(self, **by_title: str) -> None:
+        self.by_title = {k.replace("_", " "): v for k, v in by_title.items()}
+        self.asked: list[tuple[str, str]] = []
+
+    def __call__(self, title: str, text: str, choices: Sequence[str]) -> str:
+        self.asked.append((title, text))
+        answer = self.by_title.get(title)
+        if answer is not None:
+            assert answer in choices, (title, choices)
+            return answer
+        return DONT_SAVE if DONT_SAVE in choices else choices[-1]
+
+    def titles(self) -> list[str]:
+        return [t for t, _ in self.asked]
+
+
+def _window(qtbot: QtBot, answers: Answers | None = None) -> MainWindow:
+    window = MainWindow()
+    window.ask = answers or Answers()  # type: ignore[method-assign]
+    qtbot.addWidget(window)
+    return window
+
+
+def _import(qtbot: QtBot, window: MainWindow, path: Path = HORN) -> None:
+    window.import_step(path)
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+
+
+def _saved_project(qtbot: QtBot, tmp_path: Path) -> Path:
+    window = _window(qtbot)
+    _import(qtbot, window)
+    assert window.files.save_as(tmp_path / "robot")
+    window.close()
+    return tmp_path / "robot.rforge"
+
+
+def test_save_as_writes_the_project_and_its_assets(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    _import(qtbot, window)
+    window.document.execute("Make link", lambda m: edits.make_link_from_parts(m, [m.parts[0].id]))
+    assert window.windowTitle().startswith("RigidForge *")
+    assert window.files.save_as(tmp_path / "robot")
+    project = tmp_path / "robot.rforge"
+    assert load_project(project).model == window.document.model
+    (asset,) = (project / "assets").iterdir()
+    assert asset.name == window.document.model.parts[0].source.asset
+    assert read_lock(project).pid == os.getpid()  # type: ignore[union-attr]
+    assert window.windowTitle() == "robot.rforge - RigidForge"
+    assert window.document.undo_stack.isClean()
+    window.close()
+    assert not (project / LOCK_FILE).exists()
+    assert (project / "workspace.json").exists()
+
+
+def test_reopen_loads_model_and_geometry(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    window = _window(qtbot)
+    assert window.files.open(project)
+    assert len(window.document.model.parts) == 1
+    qtbot.waitUntil(lambda: bool(window.viewport.parts), timeout=60_000)
+    assert window.document.undo_stack.isClean()
+    assert window.mass.parts or window.document.units  # unit results came with the geometry
+
+
+def test_save_on_an_untitled_project_asks_where(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    asked: list[str] = []
+    window.choose_save_path = lambda title: (asked.append(title), tmp_path / "a.rforge")[1]  # type: ignore[method-assign]
+    assert window.files.save()
+    assert asked == ["Save Project As"] and (tmp_path / "a.rforge" / PROJECT_FILE).is_file()
+
+
+def test_save_as_refuses_a_non_empty_directory(qtbot: QtBot, tmp_path: Path) -> None:
+    answers = Answers()
+    window = _window(qtbot, answers)
+    target = tmp_path / "x.rforge"
+    target.mkdir()
+    (target / "other.txt").write_text("not a project")
+    assert not window.files.save_as(target)
+    assert answers.titles() == ["Save Project As"]
+    assert not (target / PROJECT_FILE).exists()
+
+
+def test_unsaved_changes_are_asked_about(qtbot: QtBot, tmp_path: Path) -> None:
+    answers = Answers(Unsaved_Changes=CANCEL)
+    window = _window(qtbot, answers)
+    window.document.execute("Add link", lambda m: edits.add_link(m))
+    assert not window.files.new()
+    assert window.document.model.links
+    answers.by_title["Unsaved Changes"] = DONT_SAVE
+    assert window.files.new()
+    assert not window.document.model.links and window.document.undo_stack.isClean()
+
+
+def test_autosave_then_recover_after_a_crash(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    window = _window(qtbot)
+    window.files.open(project)
+    assert not window.files.autosave()  # nothing unsaved
+    window.document.execute("Rename", lambda m: setattr(m, "name", "edited"))
+    assert window.files.autosave()
+    assert not window.files.autosave()  # unchanged since the last one
+    recovery = (project / RECOVERY_FILE).read_bytes()
+    window.document.undo_stack.undo()
+    assert not window.files.autosave() and not (project / RECOVERY_FILE).exists()
+    window.close()
+
+    # a crash: the recovery file and a dead process's lock are left behind
+    (project / RECOVERY_FILE).write_bytes(recovery)
+    lock = {"pid": 2**22 - 7, "host": socket.gethostname(), "user": "u", "started": "t"}
+    (project / LOCK_FILE).write_text(json.dumps(lock))
+    answers = Answers(Recover_Unsaved_Changes=RECOVER)
+    again = _window(qtbot, answers)
+    assert again.files.open(project)
+    assert answers.titles() == ["Recover Unsaved Changes"]
+    assert again.document.model.name == "edited"
+    assert not again.document.undo_stack.isClean()
+    again.document.undo_stack.undo()
+    assert again.document.model.name == "robot"
+    assert read_lock(project).pid == os.getpid()  # type: ignore[union-attr]
+
+
+def test_discarding_a_recovery_removes_it(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    window = _window(qtbot)
+    window.files.open(project)
+    window.document.execute("Rename", lambda m: setattr(m, "name", "edited"))
+    window.files.autosave()
+    recovery = (project / RECOVERY_FILE).read_bytes()
+    window.close()
+    (project / RECOVERY_FILE).write_bytes(recovery)
+    again = _window(qtbot, Answers(Recover_Unsaved_Changes="Discard"))
+    assert again.files.open(project)
+    assert again.document.model.name == "robot"
+    assert not (project / RECOVERY_FILE).exists()
+
+
+def test_a_project_open_elsewhere_can_be_opened_read_only(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    lock = {"pid": os.getppid(), "host": socket.gethostname(), "user": "u", "started": "t"}
+    (project / LOCK_FILE).write_text(json.dumps(lock))
+    answers = Answers(Project_In_Use=CANCEL)
+    window = _window(qtbot, answers)
+    assert not window.files.open(project)
+    answers.by_title["Project In Use"] = READ_ONLY
+    assert window.files.open(project)
+    assert window.document.read_only and "(read-only)" in window.windowTitle()
+    assert not window.files.save()  # goes to Save As, which the test declines
+    assert not window.files.autosave()
+    window.close()
+    assert read_lock(project).pid == os.getppid()  # type: ignore[union-attr]
+
+
+def test_outside_edits_are_not_overwritten_silently(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    answers = Answers(Project_Changed_on_Disk=CANCEL)
+    window = _window(qtbot, answers)
+    window.files.open(project)
+    text = (project / PROJECT_FILE).read_text().replace('"robot"', '"outside"')
+    (project / PROJECT_FILE).write_text(text)
+    window.document.execute("Add link", lambda m: edits.add_link(m))
+    assert not window.files.save()
+    answers.by_title["Project Changed on Disk"] = OVERWRITE
+    assert window.files.save()
+    assert load_project(project).model.links
+
+
+def test_changed_sources_are_hinted(qtbot: QtBot, tmp_path: Path) -> None:
+    original = tmp_path / "horn.step"
+    shutil.copy(HORN, original)
+    window = _window(qtbot)
+    _import(qtbot, window, original)
+    window.files.save_as(tmp_path / "robot")
+    window.close()
+    with original.open("a") as file:
+        file.write("/* edited */\n")
+    answers = Answers(Source_Files_Changed=OK)
+    again = _window(qtbot, answers)
+    again.files.open(tmp_path / "robot.rforge")
+    assert "Source Files Changed" in answers.titles()
+    assert "changed since import" in again.log_view.toPlainText()
+
+
+def test_undo_past_a_save_keeps_the_asset(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    _import(qtbot, window)
+    window.files.save_as(tmp_path / "robot")
+    window.document.undo_stack.undo()  # the import
+    assert not window.document.model.parts
+    window.files.save()
+    assert list((tmp_path / "robot.rforge" / "assets").iterdir())  # undo history uses it
+    window.document.undo_stack.redo()
+    assert window.files.save()
+
+
+def test_open_refuses_a_directory_without_a_project(qtbot: QtBot, tmp_path: Path) -> None:
+    answers = Answers()
+    window = _window(qtbot, answers)
+    assert not window.files.open(tmp_path)
+    assert answers.titles() == ["Open Project"]

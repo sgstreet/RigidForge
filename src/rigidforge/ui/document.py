@@ -8,7 +8,13 @@ directly from the UI: it would bypass undo.
 Geometry: imported files are tessellated in worker processes (``rigidforge.jobs``). The
 resulting ``LoadedStep`` is kept by file sha256, which is also the key of the file's copy in
 ``assets/``, so a part finds its mesh through ``PartSource.sha256`` and ``assembly_path``.
-Without a project directory, copies wait in ``pending_assets`` until the first save (task 13).
+Without a project directory (or while it is open read-only), copies wait in
+``pending_assets`` until the first save.
+
+Saving and opening (task 13): ``save_to(directory)`` writes ``project.json`` and the asset
+copies and marks the undo stack clean; ``reset(...)`` replaces everything with an opened
+project, whose geometry the window then loads from ``assets/`` in worker processes and
+hands back through ``add_geometry``.
 """
 
 from collections.abc import Callable
@@ -25,7 +31,15 @@ from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import Joint, JointOrigin, JointType, Link, Part, RobotModel
 from rigidforge.core.model_diff import describe_changes
-from rigidforge.core.project import add_asset, asset_name
+from rigidforge.core.project import (
+    ProjectError,
+    add_asset,
+    asset_name,
+    asset_path,
+    copy_asset,
+    remove_unused_assets,
+    save_project,
+)
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
@@ -66,6 +80,11 @@ class ProjectDocument(QObject):
         once per product in the import worker. In memory; the on-disk cache comes with
         saving (task 13)."""
         self.unit_errors: dict[str, str] = {}
+        self.read_only = False
+        """Opened read-only (a newer schema, or another process holds the lock): Save must
+        go to a new directory."""
+        self.disk_hash: str | None = None
+        """sha256 of ``project.json`` as last read or written, to notice outside edits."""
         self.joint_positions: dict[UUID, float] = {}
         """Joint preview values (rad or m) by joint id (task 12). View state, not the model:
         every world transform the GUI uses comes from ``world()`` with these, so the view,
@@ -85,6 +104,95 @@ class ProjectDocument(QObject):
 
     def set_joint_position(self, joint_id: UUID, value: float) -> None:
         self.set_joint_positions({**self.joint_positions, joint_id: value})
+
+    # -- opening and saving (task 13) -----------------------------------------------------
+
+    def reset(
+        self,
+        project_dir: Path | None,
+        model: RobotModel | None = None,
+        disk_hash: str | None = None,
+        read_only: bool = False,
+    ) -> None:
+        """Start over with an opened (or new, empty) project: no geometry, no undo history,
+        joints at zero."""
+        self.project_dir = project_dir
+        name = project_dir.stem if project_dir is not None else "robot"
+        self.model = model if model is not None else RobotModel(name=name or "robot")
+        self.disk_hash = disk_hash
+        self.read_only = read_only
+        self.geometry.clear()
+        self.pending_assets.clear()
+        self.units.clear()
+        self.unit_errors.clear()
+        self.undo_stack.clear()
+        self.joint_positions = {}
+        self.changed.emit()
+        self.pose_changed.emit()
+
+    def replace_model(self, text: str, model: RobotModel) -> None:
+        """Replace the whole model as one undoable step (recovered edits)."""
+        before = self.model.model_copy(deep=True)
+        action(f"edit: {text}", *describe_changes(before, model))
+        self.undo_stack.push(ModelCommand(self, text, before, model.model_copy(deep=True)))
+
+    def geometry_sources(self) -> dict[str, tuple[str, float]]:
+        """Asset name and scale by sha256, for every source file whose geometry is not
+        loaded yet."""
+        needed: dict[str, tuple[str, float]] = {}
+        for part in self.model.parts:
+            src = part.source
+            if src.sha256 not in self.geometry:
+                needed.setdefault(src.sha256, (src.asset, src.scale_to_si))
+        return needed
+
+    def add_geometry(self, loaded: LoadedStep, sha256: str | None = None) -> None:
+        """Geometry loaded for an opened project (no model change, no undo step), kept
+        under ``sha256`` (the parts' key; default the file's own hash)."""
+        self.geometry[sha256 or loaded.sha256] = loaded
+        self.changed.emit()
+
+    def history_assets(self) -> set[str]:
+        """Assets used by the model or any model in the undo history."""
+        used = {p.source.asset for p in self.model.parts}
+        for index in range(self.undo_stack.count()):
+            command = self.undo_stack.command(index)
+            if isinstance(command, ModelCommand):
+                for model in (command.before, command.after):
+                    used.update(p.source.asset for p in model.parts)
+        return used
+
+    def save_to(self, directory: Path) -> list[str]:
+        """Save the project into ``directory`` (created if needed) and mark it clean.
+
+        Copies every asset the model or its undo history uses: from the files imported
+        before the project had a directory, or from the previous project directory on a
+        save to a new one. Then removes asset files nothing uses any more. Returns the
+        problems met (assets that could not be copied); the save goes ahead regardless.
+        """
+        directory.mkdir(parents=True, exist_ok=True)
+        problems: list[str] = []
+        needed = self.history_assets()
+        old = self.project_dir
+        for name in sorted(needed):
+            source = self.pending_assets.get(name)
+            try:
+                if source is None and old is not None and old.resolve() != directory.resolve():
+                    candidate = asset_path(old, name)
+                    source = candidate if candidate.is_file() else None
+                if source is None:
+                    continue
+                copy_asset(directory, name, source)
+            except (OSError, ProjectError) as exc:
+                problems.append(f"{name}: {exc}")
+                continue
+            self.pending_assets.pop(name, None)
+        self.disk_hash = save_project(self.model, directory)
+        remove_unused_assets(self.model, directory, keep=needed)
+        self.project_dir = directory
+        self.read_only = False
+        self.undo_stack.setClean()
+        return problems
 
     # -- changing the model --------------------------------------------------------------
 
@@ -351,7 +459,7 @@ class ProjectDocument(QObject):
         when it is first saved. Undoing the import removes the parts; the geometry and the
         asset copy stay (unused assets are cleaned up on save).
         """
-        if self.project_dir is not None:
+        if self.project_dir is not None and not self.read_only:
             asset, digest = add_asset(self.project_dir, original)
         else:
             digest = loaded.sha256

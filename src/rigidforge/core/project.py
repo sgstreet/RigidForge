@@ -21,7 +21,7 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -288,6 +288,21 @@ def add_asset(project: Path, source: Path) -> tuple[str, str]:
     return name, digest
 
 
+def copy_asset(project: Path, name: str, source: Path) -> str:
+    """Copy ``source`` into the project's ``assets/`` under ``name`` (as it was named by
+    ``add_asset`` in another project, or before the project had a directory).
+
+    Returns the copy's sha256. An existing file with the same bytes is kept.
+    """
+    target = asset_path(project, name)
+    digest = sha256_file(source)
+    if target.is_file() and sha256_file(target) == digest:
+        return digest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(target, source.read_bytes())
+    return digest
+
+
 def asset_path(project: Path, name: str) -> Path:
     """Resolve an asset name to a file inside ``assets/``.
 
@@ -335,12 +350,14 @@ def _asset_problem(project: Path, src: PartSource) -> str | None:
     return None
 
 
-def remove_unused_assets(model: RobotModel, project: Path) -> list[str]:
-    """Delete asset files no part refers to, and return their names.
+def remove_unused_assets(model: RobotModel, project: Path, keep: Iterable[str] = ()) -> list[str]:
+    """Delete asset files no part refers to (and not named in ``keep``), and return their
+    names.
 
-    Callers decide when to run this (the GUI keeps old copies until save, for undo).
+    Callers decide when to run this. The GUI runs it on save and keeps the assets that a
+    model in its undo history still uses, so undoing past a save still finds its files.
     """
-    used = {p.source.asset for p in model.parts}
+    used = {p.source.asset for p in model.parts} | set(keep)
     removed: list[str] = []
     assets = project / ASSETS_DIR
     if not assets.is_dir():

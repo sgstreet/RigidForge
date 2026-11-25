@@ -82,9 +82,9 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 10 | Joint origins (linked to joints; schema v4) | DONE (needs GUI check; commit "M2 task 10: joint origins") |
 | 11 | Live physics/validation panel | DONE (needs GUI check; commit "M2 task 11: live physics and validation panels") |
 | 12 | Joint slider preview | DONE (needs GUI check; commit "M2 task 12: joint slider preview") |
-| 13 | Save/open/recover | TODO |
+| 13 | Save/open/recover | DONE (needs GUI check; commit "M2 task 13: save, open and recover") |
 | 14 | Export dialog | TODO |
-| 15 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport; unified orient UI; viewport axes upper right with +x to the upper right; view cube; project material density library; view and use part material) |
+| 15 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport; unified orient UI; viewport axes upper right with +x to the upper right; view cube; project material density library; view and use part material; duplicate links and joints with rename) |
 
 ## M1 status (done, tag `m1`)
 
@@ -266,6 +266,18 @@ Task 12 (joint slider preview), 2026-11-24:
 - [ ] Fixed joints have no row; with no moving joints the tab shows guidance text.
 - [ ] For a project directory, close and reopen: the slider values come back (and the panel layout resets once, because the dock set changed).
 
+Task 13 (save/open/recover), 2026-11-25:
+
+- [ ] Start `uv run rforge-gui` with no project, import `coxa-frame.step`, make a link. The title is `RigidForge *`. Ctrl+S opens a save dialog; save as `~/robots/leg` (any new directory). It becomes `leg.rforge/` with `project.json`, `assets/coxa-frame-<hash>.step`, `rforge.lock` and (on close) `workspace.json`; the title is `leg.rforge - RigidForge`.
+- [ ] File > Open Project, choose `leg.rforge`: the status bar shows "Loading geometry" and the parts appear without the window freezing; the camera, hidden items and joint sliders are as you left them.
+- [ ] Make an edit, wait 30 s, then kill the app (`kill -9` on its PID, or close the terminal). `leg.rforge/project.recovery.json` exists. Start it again on `leg.rforge`: it offers "Recover Unsaved Changes" with the time. Recover: the edit is back and the title has `*`; Ctrl+Z returns to the saved project.
+- [ ] With `leg.rforge` open, start a second `rforge-gui leg.rforge`: it says the project is open in another RigidForge (your user, host and PID). Open Read-Only: the title says "(read-only)" and Ctrl+S asks for a new location. Cancel closes nothing.
+- [ ] Make an edit and close the window (or Ctrl+N, or Open): it asks Save / Don't Save / Cancel; Cancel keeps the window open with the edit.
+- [ ] Edit `leg.rforge/project.json` in a text editor while it is open, then save in RigidForge: it asks before overwriting.
+- [ ] Import a STEP from a folder outside the project, save, change that original file (re-save it in CAD), reopen: a "Source Files Changed" note lists it; the project still shows its imported copy.
+- [ ] Save As into a non-empty folder that is not a project is refused with a message.
+- [ ] Note: `rforge-gui .` in the repo root now also writes `rforge.lock` there while open (gitignored, removed on close), and Save writes `project.json` there.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -365,3 +377,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user request: show the mass a density gives, and the density a measured mass implies, in the property panel's mass section (read-only, from the cached volume; `ProjectDocument.part_volume`). Test: 1 new.
 - 2026-11-24: user question: a 9 g measured mass on the servo's 16 parts gave each part 9 g (144 g total; the action log confirmed it). User decision: measured mass for several parts is their total, shared either by one density for all (default) or by scaling their own densities. Schema version 5 (`MeasuredGroup`, `RobotModel.mass_groups`; migration; golden v5); `physics.mass.group_densities` used by the live panel and the export pipeline; `bad_mass_group` validation; `edits.set_mass_group`/`leave_mass_groups`; property panel "Measured mass, all together" / "each part", share choice and an explanation with the numbers; member view with its share and Leave the group. Tests: 4 new, project goldens updated. Wayland grab: XL330 at 9 g, 615.6 kg/m³ for every part. All checks pass (522 passed, 1 skipped).
 - 2026-11-24: task 12 (joint slider preview) done, needs GUI check: `ProjectDocument.joint_positions` and `world()` (all GUI forward kinematics now at the preview pose, so view, picking, snapping, origins and mass marks agree), `pose_changed`; Joints dock (`ui.joint_sliders`: slider and degrees/mm field per moving joint over its limits, Zero All), `LAYOUT_VERSION` 2; positions saved in `workspace.json` `joint_sliders`. Not an edit: no undo step, no dirty mark. Tests: 4 new. Wayland grab: coxa turned 45 degrees on its joint. All checks pass (526 passed, 1 skipped). Next: task 13 (save/open/recover).
+- 2026-11-25: task 13 (save/open/recover) done, needs GUI check: File > New, Open Project, Save, Save As (`ui.project_files.ProjectFiles`; dialogs through `MainWindow.ask`/`choose_*`, replaced in tests); headless `core.recovery` (lock file `rforge.lock` with PID/host/user, stale after the process dies, read-only or open-anyway otherwise; recovery file `project.recovery.json` written by a 30 s autosave while dirty, offered on open as one undoable step, removed on save, discard or a clean close; outside-edit check against the hash read; `stale_sources` hint, no re-import). Opening loads geometry from `assets/` in worker processes; Save As copies assets from pending imports or the old directory (`core.project.copy_asset`); unused assets are removed on save except those the undo history still uses. The command line still opens a directory without `project.json` as a new project. Also: two items added to task 15 at the user's request (duplicate links and joints with rename; discuss the tree for repeated assemblies such as six legs). Not done: recovery for untitled projects (no directory to write it to), an on-disk unit-mass cache (recomputed in the worker on open). Tests: 22 new (10 headless, 12 GUI); `tests/ui/conftest.py` answers dialogs so none blocks a headless run. All checks pass (548 passed, 1 skipped). Next: task 14 (export dialog).

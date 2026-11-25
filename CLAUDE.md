@@ -51,7 +51,7 @@ A project is a `*.rforge/` directory: `project.json` (canonical model), `assets/
 - Every link, joint and part is referenced by a stable UUID. Names are not keys.
 - Joint frames are numeric and authoritative. B-Rep snap references are hints only. Since schema version 3 a joint stores both anchors (`origin` in the parent link, `child_anchor` in the child link), and a link stores its `placement` for when it has no parent joint; the child's geometry is never rewritten by a joint (design doc section 7, "Mating and placement"). Since version 4 a link holds named joint origins, and a joint made from them references them and is refreshed from them after each origin edit (`core.joint_origins.refresh_linked_joints`). Since version 5 the model holds measured groups (parts weighed together, `RobotModel.mass_groups`); a group's mass replaces its members' own mass sources, shared by one density (default) or by scaling their own densities.
 - JSON is written with sorted keys and stable ordering. `schema_version` drives dict-to-dict migrations that run before pydantic validation. Unknown extension keys must round-trip.
-- Saves are atomic (temp file, fsync, rename).
+- Saves are atomic (temp file, fsync, rename). While open, the GUI keeps `rforge.lock` (PID and host) and an autosaved `project.recovery.json` in the project directory (`core.recovery`); both are gitignored.
 
 ## Milestone workflow
 

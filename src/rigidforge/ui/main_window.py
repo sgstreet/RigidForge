@@ -1,12 +1,16 @@
 """Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
+The File menu's new/open/save/recover rules live in ``rigidforge.ui.project_files`` (task
+13); the window supplies the dialogs (``ask``, ``choose_directory``, ``choose_save_path``,
+which tests replace) and loads an opened project's geometry in worker processes.
+
 Every dock is live: the project tree, properties, physics and validation (task 11: mass
 properties and the validation report recomputed after every edit), and the log.
 """
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -21,6 +25,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QTabWidget,
@@ -33,6 +38,7 @@ from rigidforge.core.joint_origins import joint_origin_frame
 from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
+from rigidforge.core.project import ProjectError, asset_path
 from rigidforge.core.transforms import frame_from_axis, pose_from_matrix
 from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
@@ -46,6 +52,7 @@ from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.physics_panel import PhysicsPanel
+from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
@@ -166,10 +173,9 @@ class MainWindow(QMainWindow):
     def __init__(self, project_dir: Path | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("MainWindow")
-        self.project_dir = project_dir
         self.workspace = Workspace()
         self.docks: dict[str, QDockWidget] = {}
-        self.document = ProjectDocument(project_dir, self)
+        self.document = ProjectDocument(None, self)
         self.picked_face: tuple[UUID, int, FaceInfo] | None = None
         self.joint_mode = False
         """True between Ctrl+J and the child pick (or Esc)."""
@@ -181,6 +187,8 @@ class MainWindow(QMainWindow):
         """The last picked face (part, face id, world description), for joint snapping."""
         self.selection = SelectionModel(self)
         self._imports: dict[int, tuple[Path, float]] = {}
+        self._geometry_jobs: dict[int, tuple[str, str]] = {}
+        """Job id to (sha256, asset name) while an opened project's geometry loads."""
 
         self.worker = WorkerService(parent=self)
         self.worker.progress.connect(self._on_job_progress)
@@ -203,6 +211,7 @@ class MainWindow(QMainWindow):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
+        self.files = ProjectFiles(self)
         self._dirty = False
         self.document.undo_stack.cleanChanged.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
@@ -232,9 +241,9 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
         self._refresh_physics()
         self.statusBar().showMessage("Ready")
-        self._update_title()
+        self.update_title()
         if project_dir is not None:
-            self.load_workspace()
+            self.files.open(project_dir, create=True)
 
     # -- construction --------------------------------------------------------------------
 
@@ -277,6 +286,23 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         bar = self.menuBar()
         file_menu = bar.addMenu("&File")
+        for text, name, shortcut, slot in (
+            ("&New Project", "action_new", QKeySequence.StandardKey.New, self.files.new),
+            (
+                "&Open Project...",
+                "action_open",
+                QKeySequence.StandardKey.Open,
+                self.files.open_dialog,
+            ),
+            ("&Save", "action_save", QKeySequence.StandardKey.Save, self.files.save),
+            ("Save &As...", "action_save_as", QKeySequence.StandardKey.SaveAs, self.files.save_as),
+        ):
+            item = QAction(text, self)
+            item.setObjectName(name)
+            item.setShortcut(QKeySequence(shortcut))
+            item.triggered.connect(lambda _=False, slot=slot: slot())
+            file_menu.addAction(item)
+        file_menu.addSeparator()
         import_action = QAction("&Import STEP...", self)
         import_action.setObjectName("action_import_step")
         import_action.setShortcut(QKeySequence("Ctrl+I"))
@@ -394,16 +420,51 @@ class MainWindow(QMainWindow):
     def _on_clean_changed(self, clean: bool) -> None:
         # Use the signal's value: the stack also emits this while it is being destroyed.
         self._dirty = not clean
-        self._update_title()
+        self.update_title()
 
-    def _update_title(self) -> None:
-        """``name - RigidForge``, with ``*`` after the name while there are unsaved edits."""
+    @property
+    def project_dir(self) -> Path | None:
+        return self.document.project_dir
+
+    def update_title(self) -> None:
+        """``name - RigidForge``, with ``*`` after the name while there are unsaved edits and
+        "(read-only)" when saving must go elsewhere."""
         name = self.project_dir.name if self.project_dir is not None else None
         dirty = "*" if self._dirty else ""
         if name is None:
             self.setWindowTitle(f"{APP_NAME}{dirty and ' *'}")
         else:
-            self.setWindowTitle(f"{name}{dirty} - {APP_NAME}")
+            read_only = " (read-only)" if self.document.read_only else ""
+            self.setWindowTitle(f"{name}{dirty}{read_only} - {APP_NAME}")
+
+    # -- dialogs (replaced in tests) ------------------------------------------------------
+
+    def ask(self, title: str, text: str, choices: Sequence[str]) -> str:
+        """Ask a question with one button per choice; returns the chosen label. The first
+        choice is the default; closing the box picks the last (Cancel or OK)."""
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setText(text)
+        buttons = [box.addButton(c, QMessageBox.ButtonRole.ActionRole) for c in choices]
+        box.setDefaultButton(buttons[0])
+        box.setEscapeButton(buttons[-1])
+        box.exec()
+        clicked = box.clickedButton()
+        return next((c for c, b in zip(choices, buttons, strict=True) if b is clicked), choices[-1])
+
+    def choose_directory(self, title: str) -> Path | None:
+        path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
+        return Path(path) if path else None
+
+    def choose_save_path(self, title: str) -> Path | None:
+        start = self._dialog_start() / (self.document.model.name + ".rforge")
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, str(start), "RigidForge project (*.rforge)"
+        )
+        return Path(path) if path else None
+
+    def _dialog_start(self) -> Path:
+        return self.project_dir.parent if self.project_dir is not None else Path.home()
 
     def _tree_menu(self, position: QPoint) -> None:
         menu = self.edit_actions.context_menu(self.tree)
@@ -438,16 +499,63 @@ class MainWindow(QMainWindow):
         return job_id
 
     def cancel_imports(self) -> None:
-        for job_id in list(self._imports):
+        """Cancel imports and geometry loads in progress."""
+        for job_id in [*self._imports, *self._geometry_jobs]:
             self.worker.cancel(job_id)
+        self._geometry_jobs.clear()
+        if not self._imports:
+            self._show_busy(False)
+
+    def load_project_geometry(self) -> int:
+        """Load every source file the opened model uses from ``assets/``, in worker
+        processes. Returns the number of files submitted."""
+        directory = self.project_dir
+        if directory is None:
+            return 0
+        count = 0
+        for digest, (asset, scale) in sorted(self.document.geometry_sources().items()):
+            try:
+                file = asset_path(directory, asset)
+            except ProjectError:
+                continue
+            if not file.is_file():
+                continue  # reported when the project was opened
+            job_id = self.worker.submit(load_step, str(file), scale)
+            self._geometry_jobs[job_id] = (digest, asset)
+            count += 1
+        if count:
+            self.log(f"Loading geometry for {count} file{'s' * (count != 1)}...")
+            self.progress_bar.setFormat("Loading geometry: %p%")
+            self._show_busy(True)
+        return count
 
     def _finish_import(self, job_id: int) -> tuple[Path, float] | None:
         entry = self._imports.pop(job_id, None)
-        if not self._imports:
+        if not self._imports and not self._geometry_jobs:
             self._show_busy(False)
         return entry
 
+    def _finish_geometry(self, job_id: int, result: Any) -> None:
+        digest, asset = self._geometry_jobs.pop(job_id)
+        if isinstance(result, LoadedStep):
+            if result.sha256 != digest:
+                self.log(f"Asset {asset} has changed since it was saved; parts may be misplaced")
+            first = not self.viewport.parts
+            self.document.add_geometry(result, digest)
+            if first and self.workspace.camera is None:
+                self.viewport.reset_camera()
+        elif isinstance(result, str):
+            self.log(f"Could not load {asset}: {result}")
+        if not self._geometry_jobs:
+            if not self._imports:
+                self._show_busy(False)
+            if isinstance(result, LoadedStep):
+                self.log("Geometry loaded")
+
     def _on_job_progress(self, job_id: int, phase: str, fraction: float) -> None:
+        if job_id in self._geometry_jobs and not self._imports:
+            self.progress_bar.setValue(round(100 * fraction))
+            return
         if job_id not in self._imports:
             return
         # Reading is one uninterruptible OCCT call: show it as the first 30 %.
@@ -455,6 +563,9 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(round(100 * value))
 
     def _on_job_finished(self, job_id: int, result: Any) -> None:
+        if job_id in self._geometry_jobs:
+            self._finish_geometry(job_id, result)
+            return
         entry = self._finish_import(job_id)
         if entry is None or not isinstance(result, LoadedStep):
             return
@@ -469,11 +580,17 @@ class MainWindow(QMainWindow):
         )
 
     def _on_job_failed(self, job_id: int, message: str) -> None:
+        if job_id in self._geometry_jobs:
+            self._finish_geometry(job_id, message)
+            return
         entry = self._finish_import(job_id)
         if entry is not None:
             self.log(f"Import of {entry[0].name} failed: {message}")
 
     def _on_job_cancelled(self, job_id: int) -> None:
+        if job_id in self._geometry_jobs:
+            self._finish_geometry(job_id, None)
+            return
         entry = self._finish_import(job_id)
         if entry is not None:
             self.log(f"Import of {entry[0].name} cancelled")
@@ -1194,6 +1311,10 @@ class MainWindow(QMainWindow):
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 
+    def reset_workspace(self) -> None:
+        """Back to the default view settings (a new project): keeps the window layout."""
+        self.apply_workspace(Workspace())
+
     def load_workspace(self) -> None:
         if self.project_dir is None:
             return
@@ -1204,7 +1325,7 @@ class MainWindow(QMainWindow):
 
     def save_workspace(self) -> bool:
         """Write ``workspace.json`` if a project directory is open. Returns whether it wrote."""
-        if self.project_dir is None or not self.project_dir.is_dir():
+        if self.project_dir is None or not self.project_dir.is_dir() or self.document.read_only:
             return False
         self.workspace = self.capture_workspace()
         try:
@@ -1215,7 +1336,9 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        self.save_workspace()
+        if not self.files.close():  # asks to save; saves workspace.json, releases the lock
+            event.ignore()
+            return
         self.worker.shutdown()
         self.viewport.close_viewport()
         super().closeEvent(event)
