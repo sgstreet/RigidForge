@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
 
 from rigidforge.core import edits
 from rigidforge.core.joint_origins import joint_origin_frame
-from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
@@ -45,6 +44,7 @@ from rigidforge.ui.action_log import action
 from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
+from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.physics_panel import PhysicsPanel
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
@@ -69,7 +69,7 @@ from rigidforge.viewport.widget import (
     Viewport,
 )
 
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
 """Passed to ``saveState``/``restoreState``. Bump it when the dock set changes, so an old
 saved layout is ignored instead of being half applied."""
 
@@ -137,6 +137,12 @@ DOCKS: tuple[DockSpec, ...] = (
         "Mass, centre of mass and inertia of the selection appear here.",
     ),
     DockSpec(
+        "joints",
+        "Joints",
+        Qt.DockWidgetArea.RightDockWidgetArea,
+        "Moving joints (revolute, continuous, prismatic) get a slider here to preview poses.",
+    ),
+    DockSpec(
         "validation",
         "Validation",
         Qt.DockWidgetArea.BottomDockWidgetArea,
@@ -200,6 +206,7 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self.document.undo_stack.cleanChanged.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
+        self.document.pose_changed.connect(self._on_pose_changed)
         self.selection.changed.connect(self._on_selection_changed)
         self.viewport.clicked.connect(self._on_viewport_clicked)
         self.viewport.hovered.connect(self._on_viewport_hovered)
@@ -214,6 +221,7 @@ class MainWindow(QMainWindow):
         for spec in DOCKS:
             self._add_dock(spec)
         self.tabifyDockWidget(self.docks["properties"], self.docks["physics"])
+        self.tabifyDockWidget(self.docks["physics"], self.docks["joints"])
         self.tabifyDockWidget(self.docks["validation"], self.docks["log"])
         self.docks["properties"].raise_()
         self.docks["validation"].raise_()
@@ -240,6 +248,9 @@ class MainWindow(QMainWindow):
         elif spec.key == "properties":
             self.properties = PropertyPanel(self.document, self.selection, spec.empty_text)
             dock.setWidget(self.properties)
+        elif spec.key == "joints":
+            self.joint_sliders = JointSliders(self.document, spec.empty_text)
+            dock.setWidget(self.joint_sliders)
         elif spec.key == "physics":
             self.physics = PhysicsPanel(self.document, self.selection, spec.empty_text)
             dock.setWidget(self.physics)
@@ -480,6 +491,13 @@ class MainWindow(QMainWindow):
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
         self._refresh_physics()
 
+    def _on_pose_changed(self) -> None:
+        """The joint preview moved (task 12): redraw everything that sits in the world."""
+        self.viewport.sync(self.document.part_displays())
+        self._on_view_state_changed()  # joints, joint origins, link origins
+        self._update_mass_marks()
+        self._set_picked_face(None)  # its world description is from the old pose
+
     # -- physics and validation (task 11) -------------------------------------------------
 
     def _refresh_physics(self) -> None:
@@ -523,7 +541,7 @@ class MainWindow(QMainWindow):
         if not self.mass_action.isChecked() or not hasattr(self, "mass"):
             self.viewport.show_mass_marks([])
             return
-        world = link_world_transforms(self.document.model)
+        world = self.document.world()
         marks: list[MassMark] = []
         for link_id in self.mass_links():
             result = self.mass.links.get(link_id)
@@ -668,7 +686,7 @@ class MainWindow(QMainWindow):
         hidden = self.view_state.hidden
         frames = {
             link_id: frame
-            for link_id, frame in link_world_transforms(self.document.model).items()
+            for link_id, frame in self.document.world().items()
             if link_id not in hidden
         }
         self.viewport.set_link_origins(frames, self.selection.ids)
@@ -776,7 +794,7 @@ class MainWindow(QMainWindow):
             link = doc.link(pick.origin_id)
             if link is None:
                 return None
-            world = link_world_transforms(doc.model)[link.id]
+            world = doc.world()[link.id]
             z = (float(world[0, 2]), float(world[1, 2]), float(world[2, 2]))
             point = (float(world[0, 3]), float(world[1, 3]), float(world[2, 3]))
             target = SnapTarget(-1, point, z, f"link origin of {link.name}", z)
@@ -859,7 +877,7 @@ class MainWindow(QMainWindow):
         in its link, so it needs no link.
         """
         doc = self.document
-        world = link_world_transforms(doc.model)
+        world = doc.world()
         parent_world, child_world = world[parent.link], world[child.link]
         parent_frame, child_frame = parent.frame, child.frame
         if parent_frame is not None and child_frame is not None:
@@ -928,7 +946,7 @@ class MainWindow(QMainWindow):
             return "nothing"
         if isinstance(pick, OriginPick):
             if pick.link:
-                world = link_world_transforms(doc.model).get(pick.origin_id)
+                world = doc.world().get(pick.origin_id)
                 what = f"link origin of {doc.display_name(pick.origin_id)}"
             else:
                 world = doc.joint_origin_world(pick.origin_id)
@@ -1035,7 +1053,7 @@ class MainWindow(QMainWindow):
         self, link_id: UUID, frame_world: NDArray[np.float64], hint: SnapHint
     ) -> None:
         doc = self.document
-        link_world = link_world_transforms(doc.model)[link_id]
+        link_world = doc.world()[link_id]
         snapped = np.linalg.inv(link_world) @ frame_world
         try:
             origin = doc.execute(
@@ -1155,6 +1173,7 @@ class MainWindow(QMainWindow):
                 "show_link_origins": self.link_origins_action.isChecked(),
                 "show_joint_origins": self.joint_origins_action.isChecked(),
                 "show_mass_properties": self.mass_action.isChecked(),
+                "joint_sliders": dict(self.document.joint_positions),
             }
         )
 
@@ -1171,6 +1190,7 @@ class MainWindow(QMainWindow):
         self.link_origins_action.setChecked(workspace.show_link_origins)
         self.joint_origins_action.setChecked(workspace.show_joint_origins)
         self.mass_action.setChecked(workspace.show_mass_properties)
+        self.document.set_joint_positions(dict(workspace.joint_sliders))
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

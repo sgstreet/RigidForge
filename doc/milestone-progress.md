@@ -81,7 +81,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 9 | Mating design, plus link and part position fields | DONE (needs GUI check) (commit "M2 task 9: mating and placement") |
 | 10 | Joint origins (linked to joints; schema v4) | DONE (needs GUI check; commit "M2 task 10: joint origins") |
 | 11 | Live physics/validation panel | DONE (needs GUI check; commit "M2 task 11: live physics and validation panels") |
-| 12 | Joint slider preview | TODO |
+| 12 | Joint slider preview | DONE (needs GUI check; commit "M2 task 12: joint slider preview") |
 | 13 | Save/open/recover | TODO |
 | 14 | Export dialog | TODO |
 | 15 | Polish | TODO (includes: selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport; unified orient UI; viewport axes upper right with +x to the upper right; view cube; project material density library; view and use part material) |
@@ -257,6 +257,15 @@ Task 11 (live physics/validation panel), 2026-11-24:
 - [ ] (added 2026-11-24) With Density selected, the Mass section shows "Mass (g)" (coxa frame at 1270 kg/m³: about 5.68 g) and it follows the density as you type; with Measured mass, it shows "Density (kg/m³)" instead (measured 0.4 g on a screw gives its implied density).
 - [ ] (added 2026-11-24) Select the XL330 link (or all 16 servo parts). In Mass, choose "Measured mass, all together", set "Together they weigh" to 9 g: the sentence below says every part gets about 615.6 kg/m³ (9 g ÷ 14.62 cm³), Physics shows 9.000 g for the link, and the part errors are gone. Switch "Share it by" to scaling: with no own densities it says each part needs one. Select one case half: it shows "Weighed together with 15 other parts", its share, and Leave the group. Choosing Density for the whole selection ends the group. Ctrl+Z undoes each step.
 
+Task 12 (joint slider preview), 2026-11-24:
+
+- [ ] Join the coxa frame to the servo with a revolute joint (limits -90 to 90). The Joints tab (next to Properties and Physics) shows the joint with a slider and a value in degrees, and a note that this is a preview only.
+- [ ] Drag the slider: the coxa turns smoothly about the joint, its joint triad and any joint origins move with it, and the title gets no `*` (nothing to undo). Type 45 in the value field: the slider follows.
+- [ ] With the coxa turned, click a face on it: the picked face overlay sits on the turned part. Add a joint origin on it, then Zero All: the origin returns with the part (it is stored in the link).
+- [ ] View > Show Mass Properties: the coxa's ellipsoid and CoM turn with it.
+- [ ] Fixed joints have no row; with no moving joints the tab shows guidance text.
+- [ ] For a project directory, close and reopen: the slider values come back (and the panel layout resets once, because the dock set changed).
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -355,3 +364,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user request: task 15 gains viewing and using a part's material (from the model and the STEP file). Doc-only change.
 - 2026-11-24: user request: show the mass a density gives, and the density a measured mass implies, in the property panel's mass section (read-only, from the cached volume; `ProjectDocument.part_volume`). Test: 1 new.
 - 2026-11-24: user question: a 9 g measured mass on the servo's 16 parts gave each part 9 g (144 g total; the action log confirmed it). User decision: measured mass for several parts is their total, shared either by one density for all (default) or by scaling their own densities. Schema version 5 (`MeasuredGroup`, `RobotModel.mass_groups`; migration; golden v5); `physics.mass.group_densities` used by the live panel and the export pipeline; `bad_mass_group` validation; `edits.set_mass_group`/`leave_mass_groups`; property panel "Measured mass, all together" / "each part", share choice and an explanation with the numbers; member view with its share and Leave the group. Tests: 4 new, project goldens updated. Wayland grab: XL330 at 9 g, 615.6 kg/m³ for every part. All checks pass (522 passed, 1 skipped).
+- 2026-11-24: task 12 (joint slider preview) done, needs GUI check: `ProjectDocument.joint_positions` and `world()` (all GUI forward kinematics now at the preview pose, so view, picking, snapping, origins and mass marks agree), `pose_changed`; Joints dock (`ui.joint_sliders`: slider and degrees/mm field per moving joint over its limits, Zero All), `LAYOUT_VERSION` 2; positions saved in `workspace.json` `joint_sliders`. Not an edit: no undo step, no dirty mark. Tests: 4 new. Wayland grab: coxa turned 45 degrees on its joint. All checks pass (526 passed, 1 skipped). Next: task 13 (save/open/recover).

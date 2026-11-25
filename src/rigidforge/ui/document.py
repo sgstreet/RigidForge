@@ -49,6 +49,8 @@ class ProjectDocument(QObject):
     """The model being edited, plus the geometry loaded for it."""
 
     changed = Signal()
+    pose_changed = Signal()
+    """The joint preview positions changed (not a model edit; task 12)."""
 
     def __init__(self, project_dir: Path | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -64,6 +66,25 @@ class ProjectDocument(QObject):
         once per product in the import worker. In memory; the on-disk cache comes with
         saving (task 13)."""
         self.unit_errors: dict[str, str] = {}
+        self.joint_positions: dict[UUID, float] = {}
+        """Joint preview values (rad or m) by joint id (task 12). View state, not the model:
+        every world transform the GUI uses comes from ``world()`` with these, so the view,
+        picking and snapping all agree with the pose shown."""
+
+    # -- the pose shown ------------------------------------------------------------------
+
+    def world(self, model: RobotModel | None = None) -> dict[UUID, NDArray[np.float64]]:
+        """Every link's world transform at the preview joint positions."""
+        return link_world_transforms(model or self.model, self.joint_positions)
+
+    def set_joint_positions(self, positions: dict[UUID, float]) -> None:
+        """Replace the preview positions (rad or m by joint id) and say so."""
+        if positions != self.joint_positions:
+            self.joint_positions = dict(positions)
+            self.pose_changed.emit()
+
+    def set_joint_position(self, joint_id: UUID, value: float) -> None:
+        self.set_joint_positions({**self.joint_positions, joint_id: value})
 
     # -- changing the model --------------------------------------------------------------
 
@@ -113,11 +134,11 @@ class ProjectDocument(QObject):
         found = find_joint_origin(self.model, origin_id)
         if found is None:
             return None
-        return link_world_transforms(self.model)[found[0].id] @ joint_origin_frame(found[1])
+        return self.world()[found[0].id] @ joint_origin_frame(found[1])
 
     def joint_origin_frames(self) -> dict[UUID, NDArray[np.float64]]:
         """Every joint origin's world frame (joints at zero), for the viewport."""
-        world = link_world_transforms(self.model)
+        world = self.world()
         return {
             o.id: world[link.id] @ joint_origin_frame(o)
             for link in self.model.links
@@ -161,7 +182,7 @@ class ProjectDocument(QObject):
         ``model`` shows another version of the model (a preview) with this geometry.
         """
         model = model or self.model
-        world = link_world_transforms(model)
+        world = self.world(model)
         displays: list[PartDisplay] = []
         for part in model.parts:
             loaded = self.geometry.get(part.source.sha256)
@@ -256,7 +277,7 @@ class ProjectDocument(QObject):
         leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
         if loaded is None or leaf is None:
             return None
-        world = part_world_transform(part, link_world_transforms(self.model))
+        world = part_world_transform(part, self.world())
         return f"{loaded.sha256}:{leaf.product}", loaded.product_of(leaf).mesh, world
 
     def _cache_unit(self, part: Part) -> None:
@@ -300,12 +321,12 @@ class ProjectDocument(QObject):
         leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
         if loaded is None or leaf is None:
             return []
-        world = part_world_transform(part, link_world_transforms(self.model))
+        world = part_world_transform(part, self.world())
         return [face.transformed(world) for face in loaded.product_of(leaf).faces]
 
     def joint_displays(self) -> list[JointDisplay]:
         """World frame and axis of every joint whose parent is a link (joints at zero)."""
-        world = link_world_transforms(self.model)
+        world = self.world()
         displays: list[JointDisplay] = []
         for joint in self.model.joints:
             parent = world.get(joint.parent)
