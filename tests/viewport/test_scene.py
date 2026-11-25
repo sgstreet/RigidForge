@@ -5,8 +5,9 @@ import pytest
 
 pytest.importorskip("pyvista")
 
+from rigidforge.core.colour import linear_to_srgb
 from rigidforge.importers.tessellation import FaceMesh, tessellate
-from rigidforge.viewport.scene import FACE_ID, face_mesh_polydata, linear_to_srgb
+from rigidforge.viewport.scene import FACE_ID, face_mesh_polydata
 
 pytestmark = pytest.mark.gui
 

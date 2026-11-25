@@ -49,6 +49,7 @@ from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
 from rigidforge.ui.action_log import action
 from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ItemKind, ProjectDocument
+from rigidforge.ui.export_dialog import ExportDialog, Exporter, ExportSettings
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.physics_panel import PhysicsPanel
@@ -212,6 +213,7 @@ class MainWindow(QMainWindow):
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
         self.files = ProjectFiles(self)
+        self.exporter = Exporter(self)
         self._dirty = False
         self.document.undo_stack.cleanChanged.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
@@ -308,6 +310,12 @@ class MainWindow(QMainWindow):
         import_action.setShortcut(QKeySequence("Ctrl+I"))
         import_action.triggered.connect(self._choose_step_file)
         file_menu.addAction(import_action)
+        self.export_action = QAction("&Export...", self)
+        self.export_action.setObjectName("action_export")
+        self.export_action.setShortcut(QKeySequence("Ctrl+E"))
+        self.export_action.setToolTip("Write URDF and MJCF files, with meshes")
+        self.export_action.triggered.connect(lambda _=False: self.exporter.open_dialog())
+        file_menu.addAction(self.export_action)
         file_menu.addSeparator()
         quit_action = QAction("&Quit", self)
         quit_action.setObjectName("action_quit")
@@ -406,10 +414,14 @@ class MainWindow(QMainWindow):
         self.cancel_button = QToolButton()
         self.cancel_button.setObjectName("job_cancel")
         self.cancel_button.setText("Cancel")
-        self.cancel_button.clicked.connect(self.cancel_imports)
+        self.cancel_button.clicked.connect(self.cancel_jobs)
         self.statusBar().addPermanentWidget(self.progress_bar)
         self.statusBar().addPermanentWidget(self.cancel_button)
         self._show_busy(False)
+
+    def show_busy(self, busy: bool) -> None:
+        """Show the progress bar and its Cancel button (imports, geometry loads, exports)."""
+        self._show_busy(busy)
 
     def _show_busy(self, busy: bool) -> None:
         self.progress_bar.setVisible(busy)
@@ -457,6 +469,12 @@ class MainWindow(QMainWindow):
         path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
         return Path(path) if path else None
 
+    def choose_export_settings(
+        self, settings: ExportSettings, issues: list[str], blocked: bool
+    ) -> ExportSettings | None:
+        dialog = ExportDialog(settings, issues, blocked, self)
+        return dialog.settings() if dialog.exec() == ExportDialog.DialogCode.Accepted else None
+
     def choose_save_path(self, title: str) -> Path | None:
         start = self._dialog_start() / (self.document.model.name + ".rforge")
         path, _ = QFileDialog.getSaveFileName(
@@ -501,6 +519,11 @@ class MainWindow(QMainWindow):
         self.progress_bar.setFormat(f"{path.name}: %p%")
         self._show_busy(True)
         return job_id
+
+    def cancel_jobs(self) -> None:
+        """The progress bar's Cancel: stop imports, geometry loads and an export."""
+        self.cancel_imports()
+        self.exporter.cancel()
 
     def cancel_imports(self) -> None:
         """Cancel imports and geometry loads in progress."""

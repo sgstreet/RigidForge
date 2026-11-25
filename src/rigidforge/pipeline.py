@@ -18,7 +18,7 @@ import frame; every other link's frame is its joint frame at zero position.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +28,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
+from rigidforge.core.colour import linear_to_srgb
 from rigidforge.core.extensions import Extensions, MjcfExtension, MjcfPositionActuator
 from rigidforge.core.geometry import Pose, Quat, Vec3
 from rigidforge.core.model import (
@@ -51,10 +52,17 @@ from rigidforge.core.project import (
 )
 from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 from rigidforge.core.validation import Severity, validate
+from rigidforge.exporters.common import MeshRef
+from rigidforge.exporters.mesh_files import MESH_SUFFIX, MeshFormat, dae_bytes, stl_bytes
 from rigidforge.exporters.mjcf import export_mjcf
 from rigidforge.exporters.urdf import export_urdf
 from rigidforge.importers import mesh as mesh_importer
 from rigidforge.importers import step as step_importer
+from rigidforge.importers.tessellation import (
+    DEFAULT_ANGULAR_DEFLECTION,
+    DEFAULT_LINEAR_DEFLECTION,
+    tessellate,
+)
 from rigidforge.physics.brep import brep_unit_mass_properties
 from rigidforge.physics.inertia import MassProperties
 from rigidforge.physics.live import model_mass_properties, unit_key
@@ -70,10 +78,13 @@ __all__ = [
     "BuildError",
     "BuildSpec",
     "ExportResult",
+    "LinkMeshes",
     "build_model",
     "build_project",
+    "check_mjcf",
     "compute_link_masses",
     "export_project",
+    "link_meshes",
     "load_spec",
 ]
 
@@ -317,18 +328,107 @@ def _safe_name(stem: str) -> str:
     return cleaned or "robot"
 
 
+# --- Reading the project's assets ---------------------------------------------------------
+
+
+class _Assets:
+    """Reads parts' geometry from the project's assets, each file once.
+
+    ``files`` maps asset names to files outside ``assets/`` (the GUI's imports that are not
+    saved yet); everything else is looked up in ``project``'s ``assets/``.
+    """
+
+    def __init__(self, project: Path | None, files: Mapping[str, Path] | None = None) -> None:
+        self.project = project
+        self.files = dict(files or {})
+        self._steps: dict[tuple[str, float], Any] = {}
+        self._meshes: dict[tuple[str, float], Any] = {}
+
+    def file(self, part: Part) -> Path:
+        src = part.source
+        given = self.files.get(src.asset)
+        if given is not None:
+            path = given
+        elif self.project is None:
+            raise BuildError(f"part {part.name!r}: asset {src.asset!r} is not in a project")
+        else:
+            try:
+                path = asset_path(self.project, src.asset)
+            except ProjectError as exc:
+                raise BuildError(f"part {part.name!r}: {exc}") from exc
+        if not path.is_file():
+            raise BuildError(f"part {part.name!r}: asset {src.asset!r} is missing ({path})")
+        return path
+
+    def _read[T](self, part: Part, read: Callable[[Path], T]) -> T:
+        try:
+            return read(self.file(part))
+        except (step_importer.StepImportError, mesh_importer.MeshImportError, MirrorError) as exc:
+            raise BuildError(f"part {part.name!r}: {exc}") from exc
+        except (KeyError, IndexError) as exc:
+            raise BuildError(
+                f"part {part.name!r}: {part.source.assembly_path} not found in "
+                f"{part.source.asset!r}"
+            ) from exc
+
+    def step_product(self, part: Part) -> Any:
+        """The part's STEP product (shape in metres, mirror baked in) and its colour."""
+        src = part.source
+        key = (src.asset, src.scale_to_si)
+
+        def read(file: Path) -> tuple[Any, tuple[float, float, float] | None]:
+            if key not in self._steps:
+                self._steps[key] = step_importer.read_step(file, scale_to_si=src.scale_to_si)
+            imported = self._steps[key]
+            product = imported.product_of(imported.leaf_at(src.assembly_path))
+            shape = product.shape
+            if part.mirror is not None:
+                shape = mirror_shape(shape, part.mirror)
+            return shape, product.colour
+
+        return self._read(part, read)
+
+    def mesh_triangles(self, part: Part) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+        """The part's mesh object (metres, mirror baked in) as vertices and faces."""
+        src = part.source
+        key = (src.asset, src.scale_to_si)
+
+        def read(file: Path) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+            if key not in self._meshes:
+                self._meshes[key] = mesh_importer.read_mesh(file, scale_to_si=src.scale_to_si)
+            obj = self._meshes[key].object_named(src.assembly_path[0])
+            vertices, faces = obj.vertices, obj.faces
+            if part.mirror is not None:
+                vertices, faces = mirror_mesh(vertices, faces, part.mirror)
+            return np.asarray(vertices, np.float64), np.asarray(faces, np.int64)
+
+        return self._read(part, read)
+
+    def unit_properties(self, part: Part) -> UnitMassProperties:
+        if part.source.kind is SourceKind.STEP:
+            shape, _ = self.step_product(part)
+            return brep_unit_mass_properties(shape, part.name)
+        vertices, faces = self.mesh_triangles(part)
+        return mesh_unit_mass_properties(vertices, faces, part.name)
+
+
 # --- Masses ------------------------------------------------------------------------------
 
 
-def compute_link_masses(model: RobotModel, project: Path) -> dict[UUID, MassProperties]:
+def compute_link_masses(
+    model: RobotModel, project: Path | None, asset_files: Mapping[str, Path] | None = None
+) -> dict[UUID, MassProperties]:
     """Mass properties of every link in its own frame, from the project's assets.
 
     Uses ``physics.live.model_mass_properties``, so measured groups are shared exactly as
-    the GUI shows them. Raises :class:`BuildError` for a missing asset, a part that cannot
-    be found in its file, invalid mass properties, or a link with nothing to give it mass.
+    the GUI shows them. ``asset_files`` gives files for assets not (yet) in ``assets/``.
+    Raises :class:`BuildError` for a missing asset, a part that cannot be found in its
+    file, invalid mass properties, or a link with nothing to give it mass.
     """
-    steps: dict[tuple[str, float], Any] = {}
-    meshes: dict[tuple[str, float], Any] = {}
+    return _link_masses(model, _Assets(project, asset_files))
+
+
+def _link_masses(model: RobotModel, assets: _Assets) -> dict[UUID, MassProperties]:
     units: dict[str, UnitMassProperties] = {}
     grouped = {pid for group in model.mass_groups for pid in group.parts}
     try:
@@ -340,7 +440,7 @@ def compute_link_masses(model: RobotModel, project: Path) -> dict[UUID, MassProp
                 continue
             key = unit_key(part)
             if key not in units:
-                units[key] = _unit_properties(part, project, steps, meshes)
+                units[key] = assets.unit_properties(part)
         result = model_mass_properties(model, units)
     except MassPropertiesError as exc:
         raise BuildError(str(exc)) from exc
@@ -353,47 +453,124 @@ def compute_link_masses(model: RobotModel, project: Path) -> dict[UUID, MassProp
     return {link_id: link.props for link_id, link in result.links.items()}
 
 
-def _unit_properties(
-    part: Part,
-    project: Path,
-    steps: dict[tuple[str, float], Any],
-    meshes: dict[tuple[str, float], Any],
-) -> UnitMassProperties:
-    src = part.source
-    try:
-        file = asset_path(project, src.asset)
-    except ProjectError as exc:
-        raise BuildError(f"part {part.name!r}: {exc}") from exc
-    if not file.is_file():
-        raise BuildError(f"part {part.name!r}: asset {src.asset!r} is missing from {project}")
-    key = (src.asset, src.scale_to_si)
-    try:
-        if src.kind is SourceKind.STEP:
-            if key not in steps:
-                steps[key] = step_importer.read_step(file, scale_to_si=src.scale_to_si)
-            leaf = steps[key].leaf_at(src.assembly_path)
-            shape = steps[key].product_of(leaf).shape
-            if part.mirror is not None:
-                shape = mirror_shape(shape, part.mirror)
-            return brep_unit_mass_properties(shape, part.name)
-        if key not in meshes:
-            meshes[key] = mesh_importer.read_mesh(file, scale_to_si=src.scale_to_si)
-        obj = meshes[key].object_named(src.assembly_path[0])
-        vertices, faces = obj.vertices, obj.faces
-        if part.mirror is not None:
-            vertices, faces = mirror_mesh(vertices, faces, part.mirror)
-        return mesh_unit_mass_properties(vertices, faces, part.name)
-    except (step_importer.StepImportError, mesh_importer.MeshImportError, MirrorError) as exc:
-        raise BuildError(f"part {part.name!r}: {exc}") from exc
-    except (KeyError, IndexError) as exc:
-        raise BuildError(
-            f"part {part.name!r}: {src.assembly_path} not found in {src.asset!r}"
-        ) from exc
+# --- Mesh files --------------------------------------------------------------------------
+
+MESH_DIR = "meshes"
+type Rgba = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class LinkMeshes:
+    """Mesh files for an export, and the references the exporters write."""
+
+    files: dict[str, bytes]
+    """Relative path (``meshes/<name>.stl`` or ``.dae``) to file content."""
+    visuals: dict[UUID, list[MeshRef]]
+    """STL visuals (MJCF, and URDF when it uses STL)."""
+    collisions: dict[UUID, list[MeshRef]]
+    """STL collision meshes (both formats)."""
+    urdf_visuals: dict[UUID, list[MeshRef]]
+    """URDF visuals: the same as ``visuals``, or COLLADA files with the part colour."""
+
+
+def link_meshes(
+    model: RobotModel,
+    project: Path | None,
+    asset_files: Mapping[str, Path] | None = None,
+    formats: Sequence[Format] = ("urdf", "mjcf"),
+    urdf_visual_format: MeshFormat = "stl",
+    linear_deflection: float = DEFAULT_LINEAR_DEFLECTION,
+    angular_deflection: float = DEFAULT_ANGULAR_DEFLECTION,
+) -> LinkMeshes:
+    """Mesh files for each distinct part geometry, and each link's mesh references.
+
+    A STEP part is tessellated from its B-Rep, a mesh part is written from its own triangles
+    (both in metres, in the part's own frame, mirror baked in). Parts that share geometry
+    share one file, named after the first such part in model order plus a short geometry
+    hash. A part's ``visual`` and ``collision`` flags choose where its reference goes; the
+    collision mesh is the visual mesh (convex decomposition comes in M3). STL is written for
+    collision meshes and MJCF visuals (MuJoCo reads no COLLADA); URDF visuals are STL or,
+    with ``urdf_visual_format="dae"``, COLLADA files carrying the part's STEP colour. Only
+    files some reference uses are written. Parts without a link are not exported.
+    """
+    return _link_meshes(
+        model,
+        _Assets(project, asset_files),
+        formats,
+        urdf_visual_format,
+        linear_deflection,
+        angular_deflection,
+    )
+
+
+def _link_meshes(
+    model: RobotModel,
+    assets: _Assets,
+    formats: Sequence[Format],
+    urdf_visual_format: MeshFormat,
+    linear: float,
+    angular: float,
+) -> LinkMeshes:
+    files: dict[str, bytes] = {}
+    triangles: dict[str, tuple[Any, Any, tuple[float, float, float] | None]] = {}
+    visuals: dict[UUID, list[MeshRef]] = {}
+    collisions: dict[UUID, list[MeshRef]] = {}
+    urdf_visuals: dict[UUID, list[MeshRef]] = {}
+    mjcf = "mjcf" in formats
+    urdf = "urdf" in formats
+    dae = urdf and urdf_visual_format == "dae"
+
+    def geometry(part: Part, key: str) -> tuple[Any, Any, tuple[float, float, float] | None]:
+        if key not in triangles:
+            if part.source.kind is SourceKind.STEP:
+                shape, colour = assets.step_product(part)
+                mesh = tessellate(shape, linear, angular)
+                if mesh.triangles.size == 0:
+                    raise BuildError(f"part {part.name!r}: tessellation gave no triangles")
+                triangles[key] = (mesh.points, mesh.triangles, colour)
+            else:
+                vertices, faces = assets.mesh_triangles(part)
+                triangles[key] = (vertices, faces, None)
+        return triangles[key]
+
+    def file(part: Part, key: str, kind: MeshFormat) -> tuple[str, Rgba | None]:
+        vertices, faces, colour = geometry(part, key)
+        rgba: Rgba | None = None if colour is None else (*linear_to_srgb(colour), 1.0)
+        stem = f"{MESH_DIR}/{_safe_name(part.name)}-{key[:8]}"
+        uri = stem + MESH_SUFFIX[kind]
+        if uri not in files:
+            files[uri] = (
+                stl_bytes(vertices, faces)
+                if kind == "stl"
+                else dae_bytes(vertices, faces, _safe_name(part.name), rgba)
+            )
+        return uri, rgba
+
+    names: dict[str, Part] = {}
+    for part in model.parts:
+        if part.link is None or not (part.visual or part.collision):
+            continue
+        key = unit_key(part)
+        first = names.setdefault(key, part)  # files are named after the first user
+        if part.collision or (part.visual and (mjcf or (urdf and not dae))):
+            uri, rgba = file(first, key, "stl")
+            ref = MeshRef(uri, part.placement, rgba)
+            if part.visual:
+                visuals.setdefault(part.link, []).append(ref)
+                if urdf and not dae:
+                    urdf_visuals.setdefault(part.link, []).append(ref)
+            if part.collision:
+                collisions.setdefault(part.link, []).append(ref)
+        if part.visual and dae:
+            uri, rgba = file(first, key, "dae")
+            urdf_visuals.setdefault(part.link, []).append(MeshRef(uri, part.placement, rgba))
+    return LinkMeshes(files, visuals, collisions, urdf_visuals)
 
 
 # --- Export ------------------------------------------------------------------------------
 
 FORMATS = ("urdf", "mjcf")
+type Format = Literal["urdf", "mjcf"]
 
 
 @dataclass(frozen=True)
@@ -403,26 +580,54 @@ class ExportResult:
 
 
 def export_project(
-    model: RobotModel, project: Path, out: Path, formats: Sequence[Literal["urdf", "mjcf"]]
+    model: RobotModel,
+    project: Path | None,
+    out: Path,
+    formats: Sequence[Format],
+    meshes: bool = False,
+    asset_files: Mapping[str, Path] | None = None,
+    urdf_visual_format: MeshFormat = "stl",
+    progress: Callable[[str, float], None] | None = None,
 ) -> ExportResult:
     """Write the chosen formats into ``out`` and return the files and warnings.
 
-    Only the model and the project's assets are read. Raises :class:`BuildError` when the
-    masses cannot be computed or an exporter rejects the model.
+    Only the model and the project's assets (plus ``asset_files``) are read. With
+    ``meshes``, visual and collision STL files are written to ``out/meshes/`` and referenced
+    from both formats. Raises :class:`BuildError` when the masses or meshes cannot be
+    computed or an exporter rejects the model.
     """
     from rigidforge.exporters.mjcf import MjcfExportError
     from rigidforge.exporters.urdf import UrdfExportError
 
-    masses = compute_link_masses(model, project)
+    report = progress or (lambda phase, fraction: None)
+    assets = _Assets(project, asset_files)
+    report("mass properties", 0.0)
+    masses = _link_masses(model, assets)
     files: dict[str, bytes] = {}
+    visuals: dict[UUID, list[MeshRef]] = {}
+    collisions: dict[UUID, list[MeshRef]] = {}
+    urdf_visuals: dict[UUID, list[MeshRef]] = {}
+    if meshes:
+        report("meshes", 0.3)
+        built = _link_meshes(
+            model,
+            assets,
+            formats,
+            urdf_visual_format,
+            DEFAULT_LINEAR_DEFLECTION,
+            DEFAULT_ANGULAR_DEFLECTION,
+        )
+        files.update(built.files)
+        visuals, collisions, urdf_visuals = built.visuals, built.collisions, built.urdf_visuals
+    report("writing", 0.8)
     warnings: list[str] = []
     try:
         if "urdf" in formats:
-            urdf = export_urdf(model, masses)
+            urdf = export_urdf(model, masses, urdf_visuals, collisions)
             files.update(urdf.files)
             warnings.extend(urdf.warnings)
         if "mjcf" in formats:
-            mjcf = export_mjcf(model, masses)
+            mjcf = export_mjcf(model, masses, visuals, collisions)
             files.update(mjcf.files)
             warnings.extend(mjcf.warnings)
     except (UrdfExportError, MjcfExportError) as exc:
@@ -431,6 +636,18 @@ def export_project(
     written: list[Path] = []
     for name in sorted(files):
         target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(target, files[name])
         written.append(target)
     return ExportResult(tuple(written), tuple(warnings))
+
+
+def check_mjcf(path: Path) -> str | None:
+    """Compile an exported MJCF file in MuJoCo. Returns the error, or ``None`` if it loads."""
+    import mujoco
+
+    try:
+        mujoco.MjModel.from_xml_path(str(path))  # pyright: ignore[reportAttributeAccessIssue]
+    except Exception as exc:  # MuJoCo raises ValueError for compile errors
+        return str(exc).strip() or type(exc).__name__
+    return None

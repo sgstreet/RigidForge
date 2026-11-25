@@ -1,0 +1,302 @@
+"""File > Export (M2 task 14): choose the formats and folder, export in a worker process.
+
+``ExportDialog`` collects ``ExportSettings`` and lists what validation and the live mass
+properties report (errors block the export, warnings are listed). ``Exporter`` runs
+``jobs.export_model`` in the worker service, so the window stays live while meshes are
+tessellated, then reports the files written, the exporters' warnings and whether MuJoCo
+compiles the MJCF. The last settings are kept per project in ``workspace.json``.
+
+The window's ``choose_export_settings`` shows the dialog; tests replace it.
+"""
+
+import contextlib
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from rigidforge.core.validation import Severity, validate
+from rigidforge.jobs import ExportOutcome, export_model
+from rigidforge.ui.action_log import action
+
+if TYPE_CHECKING:
+    from rigidforge.ui.main_window import MainWindow
+
+URDF = "urdf"
+MJCF = "mjcf"
+MESH_FORMATS = {"stl": "STL", "dae": "COLLADA (.dae, with colours)"}
+
+
+@dataclass(frozen=True)
+class ExportSettings:
+    out: Path
+    formats: tuple[str, ...] = (URDF, MJCF)
+    meshes: bool = True
+    """Write visual and collision mesh files (``meshes/``) and reference them."""
+    urdf_visual_format: str = "stl"
+    """``"stl"`` or ``"dae"`` for URDF visuals. MJCF and collision meshes are always STL,
+    because MuJoCo does not read COLLADA."""
+
+
+class ExportDialog(QDialog):
+    def __init__(
+        self,
+        settings: ExportSettings,
+        issues: list[str],
+        blocked: bool,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Export")
+        self.setObjectName("export_dialog")
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        self.urdf = QCheckBox("URDF")
+        self.urdf.setObjectName("export_urdf")
+        self.urdf.setChecked(URDF in settings.formats)
+        self.mjcf = QCheckBox("MJCF (MuJoCo)")
+        self.mjcf.setObjectName("export_mjcf")
+        self.mjcf.setChecked(MJCF in settings.formats)
+        targets = QHBoxLayout()
+        targets.addWidget(self.urdf)
+        targets.addWidget(self.mjcf)
+        targets.addStretch()
+        form.addRow("Formats", targets)
+
+        self.meshes = QCheckBox("Write visual and collision meshes")
+        self.meshes.setObjectName("export_meshes")
+        self.meshes.setChecked(settings.meshes)
+        form.addRow("Meshes", self.meshes)
+        self.urdf_mesh = QComboBox()
+        self.urdf_mesh.setObjectName("export_urdf_mesh_format")
+        for key, label in MESH_FORMATS.items():
+            self.urdf_mesh.addItem(label, key)
+        index = self.urdf_mesh.findData(settings.urdf_visual_format)
+        self.urdf_mesh.setCurrentIndex(max(0, index))
+        self.urdf_mesh.setToolTip(
+            "MJCF and collision meshes are always STL (MuJoCo reads no COLLADA)"
+        )
+        form.addRow("URDF visual meshes", self.urdf_mesh)
+
+        self.folder = QLineEdit(str(settings.out))
+        self.folder.setObjectName("export_folder")
+        browse = QPushButton("Browse...")
+        browse.clicked.connect(self._browse)
+        row = QHBoxLayout()
+        row.addWidget(self.folder, 1)
+        row.addWidget(browse)
+        form.addRow("Folder", row)
+
+        if issues:
+            text = QLabel("\n".join(issues))
+            text.setObjectName("export_issues")
+            text.setWordWrap(True)
+            text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            layout.addWidget(text)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.export_button = self.buttons.addButton(
+            "Export", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.export_button.setObjectName("export_button")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self._blocked = blocked
+        for widget in (self.urdf, self.mjcf, self.meshes):
+            widget.toggled.connect(self._update)
+        self.folder.textChanged.connect(self._update)
+        self._update()
+
+    def _browse(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Export Folder", self.folder.text())
+        if path:
+            self.folder.setText(path)
+
+    def _update(self) -> None:
+        self.urdf_mesh.setEnabled(self.urdf.isChecked() and self.meshes.isChecked())
+        ok = (
+            not self._blocked
+            and (self.urdf.isChecked() or self.mjcf.isChecked())
+            and bool(self.folder.text().strip())
+        )
+        self.export_button.setEnabled(ok)
+
+    def settings(self) -> ExportSettings:
+        formats = tuple(f for f, box in ((URDF, self.urdf), (MJCF, self.mjcf)) if box.isChecked())
+        return ExportSettings(
+            Path(self.folder.text().strip()).expanduser(),
+            formats,
+            self.meshes.isChecked(),
+            str(self.urdf_mesh.currentData()),
+        )
+
+
+class Exporter(QObject):
+    """Runs exports in the worker service and reports the outcome."""
+
+    def __init__(self, window: "MainWindow") -> None:
+        super().__init__(window)
+        self.window = window
+        self.job: int | None = None
+        self.settings: ExportSettings | None = None
+        window.worker.progress.connect(self._on_progress)
+        window.worker.finished.connect(self._on_finished)
+        window.worker.failed.connect(self._on_failed)
+        window.worker.cancelled.connect(self._on_cancelled)
+
+    # -- settings ------------------------------------------------------------------------
+
+    def default_settings(self) -> ExportSettings:
+        """The last settings used for this project, or an ``<name>-export`` folder beside it."""
+        ws = self.window.workspace
+        doc = self.window.document
+        stored = ws.export
+        name = doc.model.name or "robot"
+        base = doc.project_dir.parent if doc.project_dir is not None else Path.home()
+        settings = ExportSettings(base / f"{name}-export")
+        if isinstance(stored, dict):
+            with contextlib.suppress(TypeError, ValueError):
+                settings = ExportSettings(
+                    Path(str(stored.get("out", settings.out))),
+                    tuple(f for f in stored.get("formats", settings.formats) if f in (URDF, MJCF)),
+                    bool(stored.get("meshes", settings.meshes)),
+                    "dae" if stored.get("urdf_visual_format") == "dae" else "stl",
+                )
+        return settings
+
+    def _remember(self, settings: ExportSettings) -> None:
+        stored = {
+            "out": str(settings.out),
+            "formats": list(settings.formats),
+            "meshes": settings.meshes,
+            "urdf_visual_format": settings.urdf_visual_format,
+        }
+        self.window.workspace = self.window.workspace.model_copy(update={"export": stored})
+
+    def issues(self) -> tuple[list[str], bool]:
+        """Validation messages for the dialog, and whether errors block the export."""
+        doc = self.window.document
+        issues = [*validate(doc.model).issues, *doc.mass_properties().issues]
+        lines = list(
+            dict.fromkeys(
+                f"{'Error' if i.severity is Severity.ERROR else 'Warning'}: {i.message}"
+                for i in issues
+            )
+        )
+        return lines, any(i.severity is Severity.ERROR for i in issues)
+
+    # -- running -------------------------------------------------------------------------
+
+    def open_dialog(self) -> int | None:
+        if self.job is not None:
+            self.window.ask("Export", "An export is already running.", ["OK"])
+            return None
+        issues, blocked = self.issues()
+        settings = self.window.choose_export_settings(self.default_settings(), issues, blocked)
+        if settings is None:
+            return None
+        return self.run(settings)
+
+    def run(self, settings: ExportSettings) -> int | None:
+        """Start an export. Returns the job id, or ``None`` if it was refused."""
+        if not settings.formats:
+            return None
+        issues, blocked = self.issues()
+        if blocked:
+            errors = "\n".join(i for i in issues if i.startswith("Error"))
+            self.window.ask("Export", f"Fix these problems first:\n\n{errors}", ["OK"])
+            return None
+        out = settings.out.resolve()
+        settings = replace(settings, out=out)
+        if out.exists() and not out.is_dir():
+            self.window.ask("Export", f"{out} is a file, not a folder.", ["OK"])
+            return None
+        doc = self.window.document
+        project = doc.project_dir
+        if project is not None and out == project.resolve():
+            self.window.ask(
+                "Export", "Choose a folder other than the project directory itself.", ["OK"]
+            )
+            return None
+        self._remember(settings)
+        action(f"export: {', '.join(settings.formats)} to {out}")
+        self.settings = settings
+        self.job = self.window.worker.submit(
+            export_model,
+            doc.model.model_dump_json(),
+            str(project) if project is not None else None,
+            {name: str(path) for name, path in doc.pending_assets.items()},
+            str(out),
+            list(settings.formats),
+            settings.meshes,
+            settings.urdf_visual_format,
+        )
+        self.window.log(
+            f"Exporting {' and '.join(f.upper() for f in settings.formats)} to {out}..."
+        )
+        self.window.progress_bar.setFormat("Export: %p%")
+        self.window.progress_bar.setValue(0)
+        self.window.show_busy(True)
+        return self.job
+
+    def _done(self, job_id: int) -> bool:
+        if job_id != self.job:
+            return False
+        self.job = None
+        self.window.show_busy(False)
+        return True
+
+    def _on_progress(self, job_id: int, phase: str, fraction: float) -> None:
+        if job_id == self.job:
+            self.window.progress_bar.setValue(round(100 * fraction))
+
+    def _on_finished(self, job_id: int, result: Any) -> None:
+        if not self._done(job_id) or not isinstance(result, ExportOutcome):
+            return
+        out = self.settings.out if self.settings is not None else Path()
+        meshes = sum(1 for p in result.written if Path(p).parent.name == "meshes")
+        top = [Path(p).name for p in result.written if Path(p).parent == out]
+        lines = [f"Wrote {', '.join(top)}" + (f" and {meshes} mesh files" if meshes else "")]
+        lines.append(f"to {out}.")
+        lines += [f"Warning: {w}" for w in result.warnings]
+        if result.mjcf_checked:
+            lines.append(
+                "MuJoCo compiles the MJCF."
+                if result.mujoco_error is None
+                else f"MuJoCo could not compile the MJCF:\n{result.mujoco_error}"
+            )
+        text = "\n".join(lines)
+        self.window.log(text)
+        title = "Export Finished" if result.mujoco_error is None else "Export Has Problems"
+        self.window.ask(title, text, ["OK"])
+
+    def _on_failed(self, job_id: int, message: str) -> None:
+        if self._done(job_id):
+            self.window.log(f"Export failed: {message}")
+            self.window.ask("Export Failed", f"The export failed:\n\n{message}", ["OK"])
+
+    def _on_cancelled(self, job_id: int) -> None:
+        if self._done(job_id):
+            self.window.log("Export cancelled")
+
+    def cancel(self) -> None:
+        if self.job is not None:
+            self.window.worker.cancel(self.job)

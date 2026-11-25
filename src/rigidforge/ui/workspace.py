@@ -43,6 +43,9 @@ class Workspace(BaseModel):
     """View option: draw joint origin spheres (task 10)."""
     show_mass_properties: bool = False
     """View option: draw links' CoM markers and inertia ellipsoids (task 11)."""
+    export: dict[str, Any] | None = None
+    """Last export settings (task 14): ``out``, ``formats``, ``meshes``,
+    ``urdf_visual_format``."""
     """Links and parts hidden in the viewport (a view setting, not a model edit)."""
     """Joint preview values by joint UUID (filled in by the joint slider task)."""
 

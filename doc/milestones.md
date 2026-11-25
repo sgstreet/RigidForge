@@ -102,7 +102,7 @@ Open the app, import a STEP file, see the part tree and a 3D view, click a part 
 11. Live physics/validation panel: recompute via cache (keyed by hash), show inertia ellipsoid/CoM marker, list validation errors, click error -> select item. -> 4, 8
 12. Joint slider preview (FK with scipy), values saved in `workspace.json`. -> 7
 13. Save/open/recover: file dialogs, autosave recovery file, lock file, stale-source hint (no re-import yet). -> 6
-14. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. Writes visual and collision mesh files from the B-Rep tessellation (the M1 gap), honouring each part's `visual` and `collision` flags (schema version 2). -> 11
+14. Export dialog: pick targets, output dir, run exporters in worker, show MuJoCo compile / validation result. Writes visual and collision mesh files from the B-Rep tessellation (the M1 gap), honouring each part's `visual` and `collision` flags (schema version 2). COLLADA visual meshes for URDF added at the user's request (2026-11-25). -> 11
 15. Polish: error dialogs for unsupported STEP, empty states, shortcuts. Added at the user's request (2026-11-24):
    - Unify the orient UI: one look and behaviour for every place that rotates or shifts a frame (a link's Orient geometry, a joint origin's Orient section, and the numeric pose fields for root links, parts and joints).
    - Move the viewport's orientation axes to the upper right corner, and orient the default view so +x points to the upper right.

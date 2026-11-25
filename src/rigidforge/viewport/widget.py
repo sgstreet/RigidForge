@@ -37,13 +37,13 @@ from vtkmodules.vtkRenderingCore import (
     vtkRenderer,
 )
 
+from rigidforge.core.colour import linear_to_srgb
 from rigidforge.importers.faces import AXIAL, FaceInfo, SurfaceKind
 from rigidforge.viewport.scene import (
     FACE_ID,
     JointDisplay,
     PartDisplay,
     face_mesh_polydata,
-    linear_to_srgb,
 )
 from rigidforge.viewport.theme import (
     AXIS_COLOUR,

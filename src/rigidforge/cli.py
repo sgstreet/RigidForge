@@ -27,6 +27,18 @@ Format = Literal["urdf", "mjcf"]
 _FORMATS: tuple[Format, ...] = ("urdf", "mjcf")
 
 
+def _mesh_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--meshes", action="store_true", help="write visual and collision meshes to <out>/meshes"
+    )
+    parser.add_argument(
+        "--urdf-meshes",
+        choices=("stl", "dae"),
+        default="stl",
+        help="URDF visual mesh format (MJCF and collisions are always STL; default stl)",
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rforge", description="RigidForge headless tools.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -43,11 +55,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     build.add_argument("--scale-to-si", type=float, help="metres per file unit, overrides the file")
     build.add_argument("--format", action="append", choices=_FORMATS, help="default: all")
+    _mesh_arguments(build)
 
     export = sub.add_parser("export", help="export URDF and MJCF from a saved project")
     export.add_argument("project", type=Path)
     export.add_argument("--out", type=Path, required=True)
     export.add_argument("--format", action="append", choices=_FORMATS, help="default: all")
+    _mesh_arguments(export)
 
     check = sub.add_parser("validate", help="validate a saved project")
     check.add_argument("project", type=Path)
@@ -68,7 +82,14 @@ def _cmd_build(args: argparse.Namespace) -> int:
         spec.scale_to_si = args.scale_to_si
     project: Path = args.project or out / f"{source.stem}.rforge"
     model = build_project(source, project, spec)
-    result = export_project(model, project, out, _formats(args.format))
+    result = export_project(
+        model,
+        project,
+        out,
+        _formats(args.format),
+        meshes=args.meshes,
+        urdf_visual_format=args.urdf_meshes,
+    )
     print(f"project: {project}")
     for path in result.written:
         print(f"wrote {path}")
@@ -79,7 +100,14 @@ def _cmd_build(args: argparse.Namespace) -> int:
 
 def _cmd_export(args: argparse.Namespace) -> int:
     loaded = load_project(args.project)
-    result = export_project(loaded.model, args.project, args.out, _formats(args.format))
+    result = export_project(
+        loaded.model,
+        args.project,
+        args.out,
+        _formats(args.format),
+        meshes=args.meshes,
+        urdf_visual_format=args.urdf_meshes,
+    )
     for path in result.written:
         print(f"wrote {path}")
     for warning in result.warnings:

@@ -232,3 +232,15 @@ def test_nested_leaf_names_use_slash(tmp_path: Path):
     names = [p.name for p in model.parts]
     assert "wrist_1/finger_2" in names
     assert "wrist_1_finger_2" in [link.name for link in model.links]
+
+
+def test_export_with_meshes(step_file: Path, spec_file: Path, tmp_path: Path):
+    first = tmp_path / "first"
+    assert _build(step_file, spec_file, first) == 0
+    out = tmp_path / "out"
+    args = ["export", str(first / "arm.rforge"), "--out", str(out), "--meshes"]
+    assert main([*args, "--urdf-meshes", "dae"]) == 0
+    assert any((out / "meshes").glob("*.stl")) and any((out / "meshes").glob("*.dae"))
+    assert ".dae" in (out / "arm.urdf").read_text()
+    assert ".dae" not in (out / "arm.xml").read_text()
+    assert "meshes/" in (out / "arm.xml").read_text()

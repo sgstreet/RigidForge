@@ -160,3 +160,46 @@ def tessellate_brep(
     mesh = tessellate(shape_from_brep(brep), linear_deflection, angular_deflection)
     report_progress("tessellate", 1.0)
     return mesh
+
+
+@dataclass(frozen=True)
+class ExportOutcome:
+    """What an export job wrote, and what checking it found (M2 task 14)."""
+
+    written: tuple[str, ...]
+    warnings: tuple[str, ...]
+    mujoco_error: str | None
+    """MuJoCo's compile error for the MJCF file, or ``None`` if it compiled (or no MJCF)."""
+    mjcf_checked: bool
+
+
+def export_model(
+    model_json: str,
+    project: str | None,
+    asset_files: dict[str, str],
+    out: str,
+    formats: list[str],
+    meshes: bool,
+    urdf_visual_format: str = "stl",
+) -> ExportOutcome:
+    """Export a model (as JSON) with ``pipeline.export_project``, then compile the MJCF in
+    MuJoCo. Raises ``pipeline.BuildError`` when the export cannot be made."""
+    from rigidforge.core.model import RobotModel
+    from rigidforge.pipeline import check_mjcf, export_project
+
+    model = RobotModel.model_validate_json(model_json)
+    result = export_project(
+        model,
+        Path(project) if project is not None else None,
+        Path(out),
+        [f for f in ("urdf", "mjcf") if f in formats],
+        meshes=meshes,
+        asset_files={name: Path(path) for name, path in asset_files.items()},
+        urdf_visual_format="dae" if urdf_visual_format == "dae" else "stl",
+        progress=report_progress,
+    )
+    report_progress("checking", 0.9)
+    xml = [p for p in result.written if p.suffix == ".xml" and p.parent == Path(out)]
+    error = check_mjcf(xml[0]) if xml else None
+    report_progress("done", 1.0)
+    return ExportOutcome(tuple(str(p) for p in result.written), result.warnings, error, bool(xml))
