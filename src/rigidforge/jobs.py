@@ -27,6 +27,8 @@ from rigidforge.importers.tessellation import (
     shape_to_brep,
     tessellate,
 )
+from rigidforge.physics.brep import brep_unit_mass_properties
+from rigidforge.physics.mass import MassPropertiesError, UnitMassProperties
 
 type ProgressMessage = tuple[int, str, float]
 """(job id, phase, fraction 0..1) as put on the progress queue."""
@@ -78,6 +80,10 @@ class LoadedProduct:
     mesh: FaceMesh
     faces: tuple[FaceInfo, ...] = ()
     """One description per B-Rep face, indexed by ``face_id`` (for picking and snapping)."""
+    unit: UnitMassProperties | None = None
+    """Volume, CoM and inertia at 1 kg/m³ in the product frame (M2 task 11), or ``None``
+    with ``unit_error`` saying why (for example a surface model with no solids)."""
+    unit_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,7 +129,15 @@ def load_step(
         brep = shape_to_brep(product.shape)  # before meshing, so no triangles are written
         mesh = tessellate(product.shape, linear_deflection, angular_deflection)
         faces = describe_faces(product.shape)
-        products[key] = LoadedProduct(key, product.name, product.colour, brep, mesh, faces)
+        unit: UnitMassProperties | None = None
+        unit_error: str | None = None
+        try:
+            unit = brep_unit_mass_properties(product.shape, product.name)
+        except MassPropertiesError as exc:
+            unit_error = str(exc)
+        products[key] = LoadedProduct(
+            key, product.name, product.colour, brep, mesh, faces, unit, unit_error
+        )
         report_progress("tessellate", (i + 1) / count)
     return LoadedStep(
         path=imported.path,

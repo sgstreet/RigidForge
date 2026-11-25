@@ -80,7 +80,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 8 | Property panel | DONE (needs GUI check) (commit "M2 task 8: property panel") |
 | 9 | Mating design, plus link and part position fields | DONE (needs GUI check) (commit "M2 task 9: mating and placement") |
 | 10 | Joint origins (linked to joints; schema v4) | DONE (needs GUI check; commit "M2 task 10: joint origins") |
-| 11 | Live physics/validation panel | TODO |
+| 11 | Live physics/validation panel | DONE (needs GUI check; commit "M2 task 11: live physics and validation panels") |
 | 12 | Joint slider preview | TODO |
 | 13 | Save/open/recover | TODO |
 | 14 | Export dialog | TODO |
@@ -244,6 +244,16 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Projects saved before this change open unchanged (schema version 3 or older migrates to 4).
 - [ ] (added 2026-11-24) With View > Show Link Origins (O) on, each link's origin has a light grey sphere (selection colour when the link is selected); clicking it selects the link. In Ctrl+J, a link origin works as either side: servo shaft joint origin then the horn's link-origin sphere puts the horn's file origin on the shaft with its axes aligned to the shaft origin (dialog: "origins meet (axes aligned; Flip opposes z)"); a joint origin turned with the Orient buttons keeps its turn when joined to a link origin; each origin picked as a side is highlighted (larger, cyan) until the dialog closes or Esc; (added 2026-11-24) in Add Joint Origin and Ctrl+J, moving the mouse outlines the face under it in blue; in Add Joint Origin, white dots mark the snap points (a bore's centre and ends; a flat face's centre and its arc centres), the one near the cursor turns yellow and larger, and clicking puts the origin there; away from the dots a click snaps as before; a link origin with a face mates the face to the link origin's z.
 
+Task 11 (live physics/validation panel), 2026-11-24:
+
+- [ ] Import `xl330-Body.step` and `coxa-frame.step` and make a link of each. The Validation dock's tab reads "Validation (n errors ...)" and lists one "has no mass source" error per part, plus "several roots".
+- [ ] Click an issue: its part (or link) is selected in the tree and the viewport.
+- [ ] Select all parts and set a density (for example PETG 1270 kg/m³) in Properties: the part errors go at once, and the Physics tab shows the total mass (about 24 g for these two at 1270).
+- [ ] Select the coxa frame link: Physics shows its mass, CoM x, y, z (mm, link frame), Ixx to Iyz (g·mm², about the CoM), principal moments and "From 1 part". Select one part: a Part section adds its mass in its file frame, density, volume and method.
+- [ ] Change a density, or Ctrl+Z: the numbers update straight away (no freeze).
+- [ ] View > Show Mass Properties (M): each link gets a translucent pink ellipsoid (the uniform ellipsoid with its mass and inertia) and a pink CoM dot drawn on top; with links selected, only theirs. Hidden links get none. The setting is remembered for a project directory.
+- [ ] A fresh window with nothing imported shows "No problems found." and the Physics guidance text.
+
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
 ## Run log
@@ -336,3 +346,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user request: highlight a link origin clicked as a joint side. Joint and link origins picked in Ctrl+J are drawn 1.5× larger in the picked-face colour until the dialog closes or Esc. Test: 1 new. All checks pass (499 passed, 1 skipped).
 - 2026-11-24: user request: task 15 gains a unified orient UI, the viewport axes in the upper right with +x pointing to the upper right, and a view cube for turning the camera. Doc-only change.
 - 2026-11-24: user request: show snap locations while adding a joint origin (bore or shaft centre), and edges as the mouse moves. New headless `importers.snap_points` (face outlines from the display mesh, snap points per face); the viewport emits `hovered` on mouse moves in joint and joint origin modes and draws the outline and snap dots; a click uses the highlighted snap point. Tests: 6 new. Wayland grab: coxa frame top face outlined with its arc centres. All checks pass (505 passed, 1 skipped).
+- 2026-11-24: task 11 (live physics/validation panel) done, needs GUI check: unit-density B-Rep mass properties per product in the import worker (`LoadedProduct.unit`/`unit_error`), cached in the document by `geometry_cache_key` (in memory; on disk with task 13); headless `physics.live` (`model_mass_properties` turning failures into issues with subjects, `equivalent_ellipsoid`); new codes `mass_properties_failed` and `geometry_not_loaded`; Physics dock (model total, selected link in its frame, selected part with provenance; g, mm, g·mm²); Validation dock (errors first, title counts, click selects the subject; quiet on an empty model); View > Show Mass Properties (M) with translucent inertia ellipsoids and CoM markers for the selected links or all, saved in `workspace.json`. Tests: 8 new. Wayland grab: coxa frame at PETG density, 5.684 g, with its ellipsoid. All checks pass (513 passed, 1 skipped). Next: task 12 (joint slider preview).

@@ -54,6 +54,8 @@ from rigidforge.viewport.theme import (
     JOINT_AXIS_COLOUR,
     JOINT_ORIGIN_COLOUR,
     LINK_ORIGIN_COLOUR,
+    MASS_COM_COLOUR,
+    MASS_ELLIPSOID_COLOUR,
     SELECTED_COLOUR,
     SNAP_ACTIVE_COLOUR,
     SNAP_POINT_COLOUR,
@@ -74,6 +76,17 @@ SNAP_PICK_PX = 12
 """The cursor this near a snap point (on screen) chooses it."""
 HOVER_DELAY_MS = 15
 """Mouse moves are picked at most this often while hovering is on."""
+
+
+@dataclass(frozen=True)
+class MassMark:
+    """A link's centre of mass and equivalent inertia ellipsoid, in world coordinates."""
+
+    com: tuple[float, float, float]
+    radii: tuple[float, float, float]
+    """Semi-axes (m) along the columns of ``axes``."""
+    axes: NDArray[np.float64]
+    """3x3 rotation, world from the ellipsoid's principal frame."""
 
 
 @dataclass(frozen=True)
@@ -224,6 +237,8 @@ class Viewport(QWidget):
         self._hover_timer.timeout.connect(self._emit_hover)
         self.hover_edges: vtkActor | None = None
         """The outline of the face under the cursor (main layer, drawn over its face)."""
+        self.mass_actors: list[vtkActor] = []
+        """Inertia ellipsoids (main layer, translucent) and CoM markers (overlay)."""
         self.snap_actors: list[vtkActor] = []
         """Snap point dots (overlay layer); the active one larger, in its own colour."""
         self._show_hint(True)
@@ -641,6 +656,41 @@ class Viewport(QWidget):
         self.shown_face = None
         if render:
             self.plotter.render()
+
+    # -- mass properties (task 11) ---------------------------------------------------------
+
+    def show_mass_marks(self, marks: Sequence[MassMark]) -> None:
+        """Draw each link's inertia ellipsoid (the uniform solid ellipsoid with its mass and
+        inertia, translucent) and a CoM marker on top of everything. Empty clears them."""
+        for actor in self.mass_actors:
+            self.plotter.renderer.RemoveActor(actor)
+            self._overlay.RemoveActor(actor)
+        self.mass_actors = []
+        radius = 0.7 * self._sphere_radius()
+        for mark in marks:
+            centre = np.asarray(mark.com, dtype=np.float64)
+            if min(mark.radii) > 0.0:
+                surface = pv.ParametricEllipsoid(*mark.radii, u_res=36, v_res=24, w_res=0)
+                matrix = np.eye(4)
+                matrix[:3, :3] = mark.axes
+                matrix[:3, 3] = centre
+                surface = surface.transform(matrix, inplace=False)
+                mapper = vtkPolyDataMapper()
+                mapper.SetInputData(surface)
+                mapper.ScalarVisibilityOff()
+                ellipsoid = vtkActor()
+                ellipsoid.SetMapper(mapper)
+                ellipsoid.PickableOff()
+                prop = ellipsoid.GetProperty()
+                prop.SetColor(*MASS_ELLIPSOID_COLOUR)
+                prop.SetOpacity(0.35)
+                self.plotter.renderer.AddActor(ellipsoid)
+                self.mass_actors.append(ellipsoid)
+            marker = _sphere(centre, radius, MASS_COM_COLOUR)
+            marker.PickableOff()
+            self._overlay.AddActor(marker)
+            self.mass_actors.append(marker)
+        self.plotter.render()
 
     # -- hovering ------------------------------------------------------------------------
 

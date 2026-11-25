@@ -25,3 +25,7 @@ SNAP_POINT_COLOUR = (1.0, 1.0, 1.0)
 """sRGB 0..1, snap point dots on the face under the cursor."""
 SNAP_ACTIVE_COLOUR = AXIS_COLOUR
 """sRGB 0..1, the snap point a click would use."""
+MASS_COM_COLOUR = (0.95, 0.3, 0.85)
+"""sRGB 0..1, a link's centre of mass marker (View > Show Mass Properties)."""
+MASS_ELLIPSOID_COLOUR = (0.95, 0.45, 0.88)
+"""sRGB 0..1, a link's inertia ellipsoid (translucent)."""

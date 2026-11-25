@@ -1,7 +1,7 @@
 """Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
-The docks hold empty-state text until their tasks fill them in:
-physics and validation (task 11). The project tree, property panel and log dock are live.
+Every dock is live: the project tree, properties, physics and validation (task 11: mass
+properties and the validation report recomputed after every edit), and the log.
 """
 
 import math
@@ -35,18 +35,22 @@ from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_m
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
 from rigidforge.core.transforms import frame_from_axis, pose_from_matrix
+from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
 from rigidforge.importers.snap_points import MeshFaces, transform_points
 from rigidforge.importers.snap_points import snap_points as face_snap_points
 from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
 from rigidforge.ui.action_log import action
 from rigidforge.ui.actions import EditActions
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
+from rigidforge.ui.physics_panel import PhysicsPanel
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.text import describe_face
+from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
 from rigidforge.ui.worker import WorkerService
 from rigidforge.ui.workspace import (
@@ -56,7 +60,14 @@ from rigidforge.ui.workspace import (
     load_workspace,
     save_workspace,
 )
-from rigidforge.viewport.widget import SNAP_PICK_PX, Hover, OriginPick, Pick, Viewport
+from rigidforge.viewport.widget import (
+    SNAP_PICK_PX,
+    Hover,
+    MassMark,
+    OriginPick,
+    Pick,
+    Viewport,
+)
 
 LAYOUT_VERSION = 1
 """Passed to ``saveState``/``restoreState``. Bump it when the dock set changes, so an old
@@ -211,6 +222,7 @@ class MainWindow(QMainWindow):
 
         self._build_menus()
         self._build_status_bar()
+        self._refresh_physics()
         self.statusBar().showMessage("Ready")
         self._update_title()
         if project_dir is not None:
@@ -228,6 +240,15 @@ class MainWindow(QMainWindow):
         elif spec.key == "properties":
             self.properties = PropertyPanel(self.document, self.selection, spec.empty_text)
             dock.setWidget(self.properties)
+        elif spec.key == "physics":
+            self.physics = PhysicsPanel(self.document, self.selection, spec.empty_text)
+            dock.setWidget(self.physics)
+        elif spec.key == "validation":
+            self.validation = ValidationPanel(
+                self.selection, lambda i: i in self.document.all_ids()
+            )
+            self.validation.count_changed.connect(self._on_issue_count)
+            dock.setWidget(self.validation)
         else:
             empty = QLabel(spec.empty_text)
             empty.setObjectName("empty_state")
@@ -315,6 +336,15 @@ class MainWindow(QMainWindow):
         self.link_origins_action.setToolTip("A small x/y/z triad at each link's frame")
         self.link_origins_action.toggled.connect(self.viewport.set_show_link_origins)
         view_menu.addAction(self.link_origins_action)
+        self.mass_action = QAction("Show &Mass Properties", self)
+        self.mass_action.setObjectName("action_mass_properties")
+        self.mass_action.setCheckable(True)
+        self.mass_action.setShortcut(QKeySequence("M"))
+        self.mass_action.setToolTip(
+            "Each link's centre of mass and inertia ellipsoid (the selected links, or all)"
+        )
+        self.mass_action.toggled.connect(lambda _on: self._update_mass_marks())
+        view_menu.addAction(self.mass_action)
         view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
@@ -448,6 +478,68 @@ class MainWindow(QMainWindow):
         self._update_link_origins()
         self._sync_joint_origins()
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
+        self._refresh_physics()
+
+    # -- physics and validation (task 11) -------------------------------------------------
+
+    def _refresh_physics(self) -> None:
+        """Recompute mass properties and the validation report (cheap: unit-density
+        geometry results are cached), and show them."""
+        self.mass: ModelMass = self.document.mass_properties()
+        model = self.document.model
+        empty = not model.links and not model.parts  # nothing imported yet: no complaints
+        report = () if empty else validate(model).issues
+        self.validation.set_issues((*report, *self.mass.issues))
+        self.physics.set_mass(self.mass)
+        self._update_mass_marks()
+
+    def _on_issue_count(self, errors: int, warnings: int) -> None:
+        parts = [f"{errors} error{'s' * (errors != 1)}"] if errors else []
+        parts += [f"{warnings} warning{'s' * (warnings != 1)}"] if warnings else []
+        title = f"Validation ({', '.join(parts)})" if parts else "Validation"
+        self.docks["validation"].setWindowTitle(title)
+
+    def mass_links(self) -> list[UUID]:
+        """Links whose mass marks show: those the selection is about, else every link."""
+        doc = self.document
+        chosen: set[UUID] = set()
+        for item_id in self.selection.ids:
+            kind = doc.kind_of(item_id)
+            if kind == ItemKind.LINK:
+                chosen.add(item_id)
+            elif kind == ItemKind.PART:
+                part = doc.part(item_id)
+                if part is not None and part.link is not None:
+                    chosen.add(part.link)
+            elif kind == ItemKind.JOINT:
+                joint = doc.joint(item_id)
+                if joint is not None:
+                    chosen.add(joint.child)
+        hidden = self.view_state.hidden
+        links = [lk.id for lk in doc.model.links if not chosen or lk.id in chosen]
+        return [i for i in links if i not in hidden]
+
+    def _update_mass_marks(self) -> None:
+        if not self.mass_action.isChecked() or not hasattr(self, "mass"):
+            self.viewport.show_mass_marks([])
+            return
+        world = link_world_transforms(self.document.model)
+        marks: list[MassMark] = []
+        for link_id in self.mass_links():
+            result = self.mass.links.get(link_id)
+            if result is None or link_id not in world:
+                continue
+            frame = world[link_id]
+            com = frame[:3, :3] @ result.props.com + frame[:3, 3]
+            radii, axes = equivalent_ellipsoid(result.props.mass, result.props.inertia)
+            marks.append(
+                MassMark(
+                    (float(com[0]), float(com[1]), float(com[2])),
+                    (float(radii[0]), float(radii[1]), float(radii[2])),
+                    frame[:3, :3] @ axes,
+                )
+            )
+        self.viewport.show_mass_marks(marks)
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
         """Highlight selected parts, and every part of a selected link."""
@@ -468,6 +560,9 @@ class MainWindow(QMainWindow):
         self.viewport.highlight_joints(i for i in ids if self.document.kind_of(i) == ItemKind.JOINT)
         if self.picked_face is not None and self.picked_face[0] not in parts:
             self._set_picked_face(None)
+        if hasattr(self, "physics"):
+            self.physics.refresh()
+            self._update_mass_marks()
         if self.picked_face is not None:
             return  # the status bar describes the picked face
         if len(ids) == 1:
@@ -1059,6 +1154,7 @@ class MainWindow(QMainWindow):
                 "hidden": sorted(self.view_state.hidden, key=str),
                 "show_link_origins": self.link_origins_action.isChecked(),
                 "show_joint_origins": self.joint_origins_action.isChecked(),
+                "show_mass_properties": self.mass_action.isChecked(),
             }
         )
 
@@ -1074,6 +1170,7 @@ class MainWindow(QMainWindow):
         self.view_state.set_hidden(workspace.hidden)
         self.link_origins_action.setChecked(workspace.show_link_origins)
         self.joint_origins_action.setChecked(workspace.show_joint_origins)
+        self.mass_action.setChecked(workspace.show_mass_properties)
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")
 

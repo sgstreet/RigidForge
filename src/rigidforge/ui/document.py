@@ -31,6 +31,8 @@ from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import candidate_parts
 from rigidforge.importers.tessellation import FaceMesh
 from rigidforge.jobs import LoadedStep
+from rigidforge.physics.live import ModelMass, model_mass_properties, unit_key
+from rigidforge.physics.mass import UnitMassProperties
 from rigidforge.ui.action_log import action
 from rigidforge.ui.commands import ModelCommand
 from rigidforge.viewport.scene import JointDisplay, PartDisplay
@@ -57,6 +59,11 @@ class ProjectDocument(QObject):
         self.pending_assets: dict[str, Path] = {}
         """Asset name to source file, for files imported before the project had a directory."""
         self.undo_stack = QUndoStack(self)
+        self.units: dict[str, UnitMassProperties] = {}
+        """Unit-density geometry results by ``physics.live.unit_key`` (task 11), computed
+        once per product in the import worker. In memory; the on-disk cache comes with
+        saving (task 13)."""
+        self.unit_errors: dict[str, str] = {}
 
     # -- changing the model --------------------------------------------------------------
 
@@ -251,6 +258,25 @@ class ProjectDocument(QObject):
             return None
         world = part_world_transform(part, link_world_transforms(self.model))
         return f"{loaded.sha256}:{leaf.product}", loaded.product_of(leaf).mesh, world
+
+    def mass_properties(self) -> ModelMass:
+        """Mass properties of every part in a link and every link (task 11), from the cached
+        unit results; parts whose key is not cached yet are looked up in the loaded geometry
+        (unmirrored parts only: a mirrored part's unit result differs)."""
+        for part in self.model.parts:
+            key = unit_key(part)
+            if key in self.units or key in self.unit_errors or part.mirror is not None:
+                continue
+            loaded = self.geometry.get(part.source.sha256)
+            leaf = loaded.leaf_at(part.source.assembly_path) if loaded is not None else None
+            if loaded is None or leaf is None:
+                continue
+            product = loaded.product_of(leaf)
+            if product.unit is not None:
+                self.units[key] = product.unit
+            elif product.unit_error is not None:
+                self.unit_errors[key] = product.unit_error
+        return model_mass_properties(self.model, self.units, self.unit_errors)
 
     def faces_world(self, part_id: UUID) -> list[FaceInfo]:
         """Every face of a part, in world coordinates (joints at zero); empty if unknown."""

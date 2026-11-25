@@ -88,6 +88,10 @@ class IssueCode(StrEnum):
     INERTIA_EXTREME_RATIO = "inertia_extreme_ratio"
     LINK_WITHOUT_MASS = "link_without_mass"
     BAD_JOINT_ORIGIN_REFERENCE = "bad_joint_origin_reference"
+    MASS_PROPERTIES_FAILED = "mass_properties_failed"
+    """Mass properties could not be computed (physics, not ``validate``; M2 task 11)."""
+    GEOMETRY_NOT_LOADED = "geometry_not_loaded"
+    """A part's mass needs geometry that is not loaded (physics; M2 task 11)."""
 
 
 @dataclass(frozen=True, slots=True)

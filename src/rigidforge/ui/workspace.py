@@ -41,6 +41,8 @@ class Workspace(BaseModel):
     """View option: draw each link's origin triad."""
     show_joint_origins: bool = True
     """View option: draw joint origin spheres (task 10)."""
+    show_mass_properties: bool = False
+    """View option: draw links' CoM markers and inertia ellipsoids (task 11)."""
     """Links and parts hidden in the viewport (a view setting, not a model edit)."""
     """Joint preview values by joint UUID (filled in by the joint slider task)."""
 
