@@ -252,3 +252,15 @@ def test_reorient_link_geometry_keeps_the_link_frame_and_its_joints() -> None:
     for part in model.parts[:2]:  # turned inside the link (at the identity)
         assert np.allclose(after[part.id], turn @ before[part.id])
     assert np.allclose(after[model.parts[2].id], before[model.parts[2].id])  # child untouched
+
+
+def test_same_name_parts_finds_namesakes_in_model_order() -> None:
+    from rigidforge.core.model import Part, PartSource, RobotModel, SourceKind
+
+    source = PartSource(kind=SourceKind.STEP, asset="a.step", sha256="0" * 64)
+    names = ["screw", "frame", "screw", "nut", "screw"]
+    model = RobotModel(name="m", parts=[Part(name=n, source=source) for n in names])
+    ids = [p.id for p in model.parts]
+    assert edits.same_name_parts(model, [ids[2]]) == [ids[0], ids[2], ids[4]]
+    assert edits.same_name_parts(model, [ids[1], ids[3]]) == [ids[1], ids[3]]
+    assert edits.same_name_parts(model, []) == []

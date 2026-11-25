@@ -340,7 +340,8 @@ class PropertyPanel(QScrollArea):
     def _mass_group(
         self, layout: QVBoxLayout, parts: list[Part], title: str, note: str | None = None
     ) -> None:
-        """One mass editor for these parts; a change applies to every one of them."""
+        """One mass editor for these parts; a change applies to every one of them and to
+        every other part with the same name (``edits.same_name_parts``)."""
         first = parts[0]
         many = len(parts) > 1
         mass = self._group(layout, title)
@@ -355,8 +356,15 @@ class PropertyPanel(QScrollArea):
         combo.setCurrentText(mass_source_label(first.mass))
         self.fields["mass_source"] = combo
         mass.addRow("Source:", combo)
-        ids = [p.id for p in parts]
-        what = f"{len(parts)} parts" if many else first.name
+        ids = edits.same_name_parts(self.document.model, (p.id for p in parts))
+        others = len(ids) - len(parts)
+        if others:
+            mass.addRow(
+                _wrapped(
+                    f"Also applies to {others} other part{'s' * (others != 1)} with the same name."
+                )
+            )
+        what = f"{len(ids)} parts" if len(ids) > 1 else first.name
 
         def set_mass(source: MassSource | None, field: str) -> None:
             def edit(model: RobotModel) -> None:

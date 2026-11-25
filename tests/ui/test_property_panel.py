@@ -373,3 +373,26 @@ def test_orient_geometry_fields_buttons_centre_and_reset_to_cad(qtbot: QtBot) ->
     assert "orient.rpy.x" not in panel.fields and "moved separately" in _texts(panel)
     click("orient.reset")  # still puts every part back
     assert doc.link_geometry_offset(link.id) is not None
+
+
+def test_mass_source_reaches_parts_with_the_same_name(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    screws = [
+        Part(name="screw", source=doc.model.parts[0].source, link=doc.model.parts[0].link)
+        for _ in range(3)
+    ]
+    doc.set_model(doc.model.model_copy(update={"parts": [*doc.model.parts, *screws]}))
+    selection.set({screws[0].id})
+    assert "Also applies to 2 other parts with the same name" in _texts(panel)
+    count = doc.undo_stack.count()
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Measured mass")
+    _spin(panel, "measured_mass").setValue(0.4)
+    screw_masses = [doc.part(s.id).mass for s in screws]  # type: ignore[union-attr]
+    assert screw_masses == [MeasuredMass(mass=0.0004)] * 3
+    assert all(p.mass is None for p in doc.model.parts if p.name != "screw")  # others alone
+    doc.undo_stack.undo()
+    doc.undo_stack.undo()
+    assert doc.undo_stack.count() == count + 2  # one step for the source, one for the value
+    assert all(doc.part(s.id).mass is None for s in screws)  # type: ignore[union-attr]

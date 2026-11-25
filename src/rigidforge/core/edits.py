@@ -405,6 +405,17 @@ def remove_joint_origin(model: RobotModel, origin_id: UUID) -> None:
 _LOCKED = frozenset({"id"})
 
 
+def same_name_parts(model: RobotModel, part_ids: Iterable[UUID]) -> list[UUID]:
+    """These parts plus every other part sharing a name with one of them, in model order.
+
+    A part's mass source applies to all its namesakes (user request, 2026-11-24): in a STEP
+    assembly the instances of one product (four identical screws) share its name.
+    """
+    wanted = set(part_ids)
+    names = {p.name for p in model.parts if p.id in wanted}
+    return [p.id for p in model.parts if p.id in wanted or p.name in names]
+
+
 def set_fields(model: RobotModel, item_id: UUID, **changes: Any) -> None:
     """Set fields on a link, joint or part, validated by the model (``validate_assignment``).
 
