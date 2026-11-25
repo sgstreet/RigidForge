@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -274,6 +274,34 @@ class LoopConstraint(_Model):
     extensions: Extensions = Field(default_factory=Extensions)
 
 
+# --- Measured groups ---------------------------------------------------------------------
+
+
+class MassShare(StrEnum):
+    """How a measured group's mass is shared among its parts."""
+
+    SAME_DENSITY = "same_density"
+    """One density for every part: the mass divided by their total volume (the default)."""
+    SCALE_DENSITIES = "scale_densities"
+    """Each part's own density (its density, or a measured mass's effective density), all
+    scaled by one factor so the parts add up to the measured mass."""
+
+
+class MeasuredGroup(_Model):
+    """Parts weighed together on a scale, for example a servo's 16 sub-parts (schema 5).
+
+    The group's ``mass`` (kg) replaces its members' own mass sources when mass properties
+    are computed; ``share`` says how it is divided. A part belongs to at most one group.
+    """
+
+    id: UUID = Field(default_factory=_new_id)
+    name: str
+    parts: list[UUID] = Field(default_factory=list[UUID])
+    mass: float
+    share: MassShare = MassShare.SAME_DENSITY
+    extensions: Extensions = Field(default_factory=Extensions)
+
+
 # --- Robot -------------------------------------------------------------------------------
 
 
@@ -286,7 +314,12 @@ class RobotModel(_Model):
     joints: list[Joint] = Field(default_factory=list[Joint])
     parts: list[Part] = Field(default_factory=list[Part])
     loop_constraints: list[LoopConstraint] = Field(default_factory=list[LoopConstraint])
+    mass_groups: list[MeasuredGroup] = Field(default_factory=list[MeasuredGroup])
     extensions: Extensions = Field(default_factory=Extensions)
+
+    def mass_group_of(self, part_id: UUID) -> "MeasuredGroup | None":
+        """The measured group this part belongs to, if any."""
+        return next((g for g in self.mass_groups if part_id in g.parts), None)
 
     def link(self, link_id: UUID) -> Link:
         """Return the link with this ID. Raises ``KeyError`` if there is none."""

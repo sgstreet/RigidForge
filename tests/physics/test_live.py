@@ -109,3 +109,61 @@ def test_equivalent_ellipsoid_of_a_sphere_and_a_turned_box() -> None:
     found = sorted(zip(radii, axes.T, strict=True), key=lambda r: -r[0])
     assert [r for r, _ in found] == pytest.approx([a, b, c])
     assert abs(float(found[0][1] @ turn[:, 0])) == pytest.approx(1.0)
+
+
+def _grouped_model() -> tuple[RobotModel, Part, Part, dict[str, UnitMassProperties]]:
+    """Two parts of different size (volume V and 2V) in one link."""
+    model = RobotModel(name="m")
+    link = edits.add_link(model, "servo")
+    small = Part(
+        name="small",
+        source=PartSource(kind=SourceKind.STEP, asset="s.step", sha256="0" * 64),
+        link=link.id,
+    )
+    big = Part(
+        name="big",
+        source=PartSource(
+            kind=SourceKind.STEP, asset="s.step", sha256="0" * 64, assembly_path=["big"]
+        ),
+        link=link.id,
+    )
+    model.parts.extend([small, big])
+    unit = _unit_box()
+    double = UnitMassProperties(2 * unit.volume, unit.com, 2 * unit.inertia, unit.method)
+    return model, small, big, {unit_key(small): unit, unit_key(big): double}
+
+
+def test_a_group_shares_its_mass_by_volume_or_by_scaled_densities() -> None:
+    from rigidforge.core.model import Massless, MassShare, MeasuredMass
+    from rigidforge.physics.mass import MassSourceKind
+
+    model, small, big, units = _grouped_model()
+    small.mass = Massless()  # its own source does not matter with one density for all
+    group = edits.set_mass_group(model, [small.id, big.id], 0.009)
+    result = model_mass_properties(model, units)
+    assert result.issues == ()
+    assert result.parts[small.id].props.mass == pytest.approx(0.003)  # V of 3V
+    assert result.parts[big.id].props.mass == pytest.approx(0.006)
+    assert result.parts[big.id].provenance.source is MassSourceKind.MEASURED_GROUP
+    assert result.total_mass == pytest.approx(0.009)
+    # scaling: own densities 1000 and 3000 give 1000V and 6000V, so 1/7 and 6/7
+    small.mass = Density(density=1000.0)
+    big.mass = MeasuredMass(mass=3000.0 * 2 * units[unit_key(small)].volume)
+    edits.set_mass_group(model, [small.id, big.id], 0.007, MassShare.SCALE_DENSITIES)
+    assert model.mass_groups == [group] and group.share is MassShare.SCALE_DENSITIES
+    result = model_mass_properties(model, units)
+    assert result.parts[small.id].props.mass == pytest.approx(0.001)
+    assert result.parts[big.id].props.mass == pytest.approx(0.006)
+
+
+def test_a_group_that_cannot_be_shared_is_reported_once_on_the_group() -> None:
+    from rigidforge.core.model import MassShare
+
+    model, small, big, units = _grouped_model()
+    group = edits.set_mass_group(model, [small.id, big.id], 0.009, MassShare.SCALE_DENSITIES)
+    (issue,) = model_mass_properties(model, units).issues
+    assert issue.subject == group.id and "density of its own" in issue.message
+    del units[unit_key(big)]
+    edits.set_mass_group(model, [small.id, big.id], 0.009)
+    (issue,) = model_mass_properties(model, units).issues
+    assert issue.subject == group.id and "not loaded" in issue.message

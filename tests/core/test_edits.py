@@ -264,3 +264,31 @@ def test_same_name_parts_finds_namesakes_in_model_order() -> None:
     assert edits.same_name_parts(model, [ids[2]]) == [ids[0], ids[2], ids[4]]
     assert edits.same_name_parts(model, [ids[1], ids[3]]) == [ids[1], ids[3]]
     assert edits.same_name_parts(model, []) == []
+
+
+def test_mass_groups_form_update_regroup_and_shrink() -> None:
+    from rigidforge.core.model import MassShare, Part, PartSource, RobotModel, SourceKind
+    from rigidforge.core.validation import IssueCode, validate
+
+    source = PartSource(kind=SourceKind.STEP, asset="a.step", sha256="0" * 64)
+    model = RobotModel(name="m", parts=[Part(name=f"p{i}", source=source) for i in range(4)])
+    a, b, c, d = (p.id for p in model.parts)
+    first = edits.set_mass_group(model, [a, b, c], 0.009)
+    assert first.share is MassShare.SAME_DENSITY and model.mass_group_of(b) is first
+    again = edits.set_mass_group(model, [c, b, a], 0.010, MassShare.SCALE_DENSITIES)
+    assert again is first and first.mass == 0.010  # same parts: updated in place
+    second = edits.set_mass_group(model, [c, d], 0.002)  # c moves to a new group
+    assert first.parts == [a, b] and second.parts == [c, d]
+    assert first.name != second.name
+    edits.remove_parts(model, [a])
+    assert first.parts == [b]
+    edits.leave_mass_groups(model, [b])
+    assert model.mass_groups == [second]
+    with pytest.raises(edits.EditError, match="at least two"):
+        edits.set_mass_group(model, [d], 0.002)
+    with pytest.raises(edits.EditError, match="positive"):
+        edits.set_mass_group(model, [c, d], 0.0)
+    assert IssueCode.BAD_MASS_GROUP not in validate(model).codes()
+    second.mass = -1.0  # a hand-edited file
+    second.parts.append(a)  # a removed part
+    assert IssueCode.BAD_MASS_GROUP in validate(model).codes()

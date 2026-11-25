@@ -37,6 +37,8 @@ from rigidforge.core.model import (
     Density,
     InertialOverride,
     Massless,
+    MassShare,
+    MeasuredGroup,
     MeasuredMass,
     MirrorPlane,
     Part,
@@ -63,9 +65,12 @@ __all__ = [
     "PartMassProperties",
     "UnitMassProperties",
     "geometry_cache_key",
+    "group_densities",
+    "group_part_mass_properties",
     "link_mass_properties",
     "method_for",
     "override_mass_properties",
+    "own_density",
     "part_mass_properties",
 ]
 
@@ -94,6 +99,8 @@ class MassSourceKind(StrEnum):
     DENSITY = "density"
     MEASURED_MASS = "measured_mass"
     OVERRIDE = "override"
+    MEASURED_GROUP = "measured_group"
+    """A share of a group weighed together (``MeasuredGroup``); ``note`` names the group."""
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -232,6 +239,68 @@ def part_mass_properties(part: Part, unit: UnitMassProperties | None) -> PartMas
             raise MassPropertiesError(f"{what}: massless parts have no mass properties")
 
 
+def own_density(part: Part, volume: float) -> float | None:
+    """A part's own density (kg/m³): its density, or its measured mass over its volume."""
+    match part.mass:
+        case Density(density=density):
+            return density
+        case MeasuredMass(mass=mass):
+            return mass / volume
+        case _:
+            return None
+
+
+def group_densities(
+    group: MeasuredGroup, parts: Mapping[UUID, Part], volumes: Mapping[UUID, float]
+) -> dict[UUID, float]:
+    """The density (kg/m³) each member gets so the members add up to ``group.mass``.
+
+    ``parts`` and ``volumes`` (m³) cover the members that share the mass (members with an
+    inertial override keep it and are left out). Same density: ``mass / sum(volumes)``.
+    Scale densities: each member's own density times ``mass / sum(own x volume)``. Raises
+    :class:`MassPropertiesError` with a message for the user when it cannot be shared.
+    """
+    what = f"measured group {group.name!r}"
+    if not (np.isfinite(group.mass) and group.mass > 0.0):
+        raise MassPropertiesError(f"{what}: mass {group.mass} is not positive")
+    members = [pid for pid in group.parts if pid in parts]
+    if not members:
+        raise MassPropertiesError(f"{what}: no parts to share its mass")
+    total_volume = sum(volumes[pid] for pid in members)
+    if not total_volume > 0.0:
+        raise MassPropertiesError(f"{what}: its parts have no volume")
+    if group.share == MassShare.SAME_DENSITY:
+        return dict.fromkeys(members, group.mass / total_volume)
+    own: dict[UUID, float] = {}
+    missing: list[str] = []
+    for pid in members:
+        value = own_density(parts[pid], volumes[pid])
+        if value is None or not value > 0.0:
+            missing.append(parts[pid].name)
+        else:
+            own[pid] = value
+    if missing:
+        names = sorted(set(missing))
+        shown = ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
+        raise MassPropertiesError(
+            f"{what}: to scale their densities, every part needs a density of its own "
+            f"({len(missing)} have none: {shown}); or share it with one density for all"
+        )
+    factor = group.mass / sum(own[pid] * volumes[pid] for pid in members)
+    return {pid: own[pid] * factor for pid in members}
+
+
+def group_part_mass_properties(
+    part: Part, unit: UnitMassProperties, density: float, group: MeasuredGroup
+) -> PartMassProperties:
+    """A group member's mass properties at its share's density."""
+    props = _checked(unit.at_density(density), f"part {part.name!r} ({part.id})")
+    prov = MassProvenance(
+        MassSourceKind.MEASURED_GROUP, unit.method, density, unit.volume, note=group.name
+    )
+    return PartMassProperties(part.id, props, prov)
+
+
 def link_mass_properties(
     model: RobotModel, link_id: UUID, parts: Mapping[UUID, PartMassProperties]
 ) -> LinkMassProperties:
@@ -254,7 +323,11 @@ def link_mass_properties(
     members = [
         p
         for p in model.parts_of(link_id)
-        if not (isinstance(p.mass, Massless) and p.inertial_override is None)
+        if not (
+            isinstance(p.mass, Massless)
+            and p.inertial_override is None
+            and model.mass_group_of(p.id) is None
+        )
     ]
     if not members:
         raise MassPropertiesError(f"{what}: no parts and no inertial override")

@@ -41,6 +41,11 @@ def _source_text(prov: MassProvenance) -> str:
             return f"measured mass (effective density {_num(prov.density or 0.0, 1)} kg/m³)"
         case MassSourceKind.DENSITY:
             return f"density {_num(prov.density or 0.0, 1)} kg/m³"
+        case MassSourceKind.MEASURED_GROUP:
+            return (
+                f"its share of measured group {prov.note!r} "
+                f"(density {_num(prov.density or 0.0, 1)} kg/m³)"
+            )
 
 
 class PhysicsPanel(QScrollArea):

@@ -15,6 +15,7 @@ Errors are ``EditError`` (unknown ids, a joint that would make a cycle or give a
 second parent, names already taken), so the GUI can refuse an edit with a message.
 """
 
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import PurePath
@@ -38,6 +39,8 @@ from rigidforge.core.model import (
     JointOrigin,
     JointType,
     Link,
+    MassShare,
+    MeasuredGroup,
     Part,
     RobotModel,
     SnapHint,
@@ -216,6 +219,55 @@ def remove_parts(model: RobotModel, part_ids: Iterable[UUID]) -> None:
     for part_id in ids:
         _part(model, part_id)
     model.parts = [p for p in model.parts if p.id not in ids]
+    leave_mass_groups(model, ids)
+
+
+# --- measured groups (parts weighed together) -----------------------------------------------
+
+
+def leave_mass_groups(model: RobotModel, part_ids: Iterable[UUID]) -> None:
+    """Take these parts out of their measured groups; a group left empty is removed."""
+    ids = set(part_ids)
+    for group in model.mass_groups:
+        group.parts = [pid for pid in group.parts if pid not in ids]
+    model.mass_groups = [g for g in model.mass_groups if g.parts]
+
+
+def set_mass_group(
+    model: RobotModel,
+    part_ids: Iterable[UUID],
+    mass: float,
+    share: MassShare = MassShare.SAME_DENSITY,
+    name: str = "",
+) -> MeasuredGroup:
+    """Record that these parts weigh ``mass`` (kg) together, shared as ``share``.
+
+    If the parts are exactly one existing group, that group is updated (so typing a new
+    mass or changing the share keeps its id and name); otherwise they leave their groups
+    and form a new one, named ``name`` or after the parts.
+    """
+    ids = list(dict.fromkeys(part_ids))
+    if len(ids) < 2:
+        raise EditError("a measured group needs at least two parts")
+    parts = [_part(model, pid) for pid in ids]
+    if not (math.isfinite(mass) and mass > 0.0):
+        raise EditError(f"measured mass must be positive, not {mass}")
+    group = model.mass_group_of(ids[0])
+    if group is not None and set(group.parts) == set(ids):
+        group.mass, group.share = mass, share
+        if name:
+            group.name = name
+        return group
+    leave_mass_groups(model, ids)
+    taken = [g.name for g in model.mass_groups]
+    group = MeasuredGroup(
+        name=unique_name(taken, name or suggest_link_name(parts)),
+        parts=ids,
+        mass=mass,
+        share=share,
+    )
+    model.mass_groups.append(group)
+    return group
 
 
 # --- joints --------------------------------------------------------------------------------

@@ -50,19 +50,17 @@ from rigidforge.core.project import (
     save_project,
 )
 from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
-from rigidforge.core.validation import validate
+from rigidforge.core.validation import Severity, validate
 from rigidforge.exporters.mjcf import export_mjcf
 from rigidforge.exporters.urdf import export_urdf
 from rigidforge.importers import mesh as mesh_importer
 from rigidforge.importers import step as step_importer
 from rigidforge.physics.brep import brep_unit_mass_properties
 from rigidforge.physics.inertia import MassProperties
+from rigidforge.physics.live import model_mass_properties, unit_key
 from rigidforge.physics.mass import (
     MassPropertiesError,
-    PartMassProperties,
     UnitMassProperties,
-    link_mass_properties,
-    part_mass_properties,
 )
 from rigidforge.physics.mesh import mesh_unit_mass_properties
 from rigidforge.physics.mirror import MirrorError, mirror_mesh, mirror_shape
@@ -325,27 +323,34 @@ def _safe_name(stem: str) -> str:
 def compute_link_masses(model: RobotModel, project: Path) -> dict[UUID, MassProperties]:
     """Mass properties of every link in its own frame, from the project's assets.
 
-    Raises :class:`BuildError` for a missing asset, a part that cannot be found in its file,
-    or invalid mass properties.
+    Uses ``physics.live.model_mass_properties``, so measured groups are shared exactly as
+    the GUI shows them. Raises :class:`BuildError` for a missing asset, a part that cannot
+    be found in its file, invalid mass properties, or a link with nothing to give it mass.
     """
     steps: dict[tuple[str, float], Any] = {}
     meshes: dict[tuple[str, float], Any] = {}
-    part_props: dict[UUID, PartMassProperties] = {}
+    units: dict[str, UnitMassProperties] = {}
+    grouped = {pid for group in model.mass_groups for pid in group.parts}
     try:
         for part in model.parts:
-            if part.link is None:
+            if part.inertial_override is not None:
                 continue
-            if isinstance(part.mass, Massless) and part.inertial_override is None:
+            in_link = part.link is not None and not isinstance(part.mass, Massless)
+            if not (in_link or part.id in grouped):
                 continue
-            unit: UnitMassProperties | None = None
-            if part.inertial_override is None:
-                unit = _unit_properties(part, project, steps, meshes)
-            part_props[part.id] = part_mass_properties(part, unit)
-        return {
-            link.id: link_mass_properties(model, link.id, part_props).props for link in model.links
-        }
+            key = unit_key(part)
+            if key not in units:
+                units[key] = _unit_properties(part, project, steps, meshes)
+        result = model_mass_properties(model, units)
     except MassPropertiesError as exc:
         raise BuildError(str(exc)) from exc
+    errors = [i for i in result.issues if i.severity is Severity.ERROR]
+    if errors:
+        raise BuildError(errors[0].message)
+    for link in model.links:
+        if link.id not in result.links:
+            raise BuildError(f"link {link.name!r} ({link.id}): no parts and no inertial override")
+    return {link_id: link.props for link_id, link in result.links.items()}
 
 
 def _unit_properties(

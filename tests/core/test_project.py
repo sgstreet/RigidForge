@@ -46,6 +46,7 @@ GOLDEN = Path(__file__).parent.parent / "data" / "golden" / "project-v1"
 GOLDEN_V2 = Path(__file__).parent.parent / "data" / "golden" / "project-v2"
 GOLDEN_V3 = Path(__file__).parent.parent / "data" / "golden" / "project-v3"
 GOLDEN_V4 = Path(__file__).parent.parent / "data" / "golden" / "project-v4"
+GOLDEN_V5 = Path(__file__).parent.parent / "data" / "golden" / "project-v5"
 
 
 def _uuid(n: int) -> UUID:
@@ -196,7 +197,9 @@ def test_failed_save_keeps_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 # --- Golden fixture and schema versions -------------------------------------------------
 
 
-@pytest.mark.parametrize(("golden", "version"), [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3)])
+@pytest.mark.parametrize(
+    ("golden", "version"), [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4)]
+)
 def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int) -> None:
     loaded = load_project(golden)
     assert loaded.model == golden_model()
@@ -206,22 +209,23 @@ def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int)
     assert all(j.child_anchor == Pose() for j in loaded.model.joints)  # v3, identity
     assert all(lk.joint_origins == [] for lk in loaded.model.links)  # v4, none
     assert all(j.parent_origin is None and j.child_origin is None for j in loaded.model.joints)
+    assert loaded.model.mass_groups == []  # v5, none
 
 
-@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3])
-def test_older_goldens_resave_as_golden_v4(golden: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4])
+def test_older_goldens_resave_as_golden_v5(golden: Path, tmp_path: Path) -> None:
     save_project(load_project(golden).model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V4 / "project.json"
+        GOLDEN_V5 / "project.json"
     ).read_bytes()
 
 
-def test_golden_v4_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
-    loaded = load_project(GOLDEN_V4)
+def test_golden_v5_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
+    loaded = load_project(GOLDEN_V5)
     assert loaded.model == golden_model() and loaded.migrated_from is None
     save_project(loaded.model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V4 / "project.json"
+        GOLDEN_V5 / "project.json"
     ).read_bytes()
 
 

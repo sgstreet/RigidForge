@@ -88,6 +88,8 @@ class IssueCode(StrEnum):
     INERTIA_EXTREME_RATIO = "inertia_extreme_ratio"
     LINK_WITHOUT_MASS = "link_without_mass"
     BAD_JOINT_ORIGIN_REFERENCE = "bad_joint_origin_reference"
+    BAD_MASS_GROUP = "bad_mass_group"
+    """A measured group with a bad mass, an unknown or shared part, or under two parts."""
     MASS_PROPERTIES_FAILED = "mass_properties_failed"
     """Mass properties could not be computed (physics, not ``validate``; M2 task 11)."""
     GEOMETRY_NOT_LOADED = "geometry_not_loaded"
@@ -138,6 +140,7 @@ def validate(model: RobotModel) -> ValidationReport:
     issues.extend(_check_empty_links(model))
     issues.extend(_check_joint_origin_references(model))
     issues.extend(_check_loop_constraints(model))
+    issues.extend(_check_mass_groups(model))
     return ValidationReport(tuple(issues))
 
 
@@ -231,7 +234,14 @@ def _check_empty_links(model: RobotModel) -> Iterator[Issue]:
 def _check_ids(model: RobotModel) -> Iterator[Issue]:
     seen: set[UUID] = set()
     origins = [o for link in model.links for o in link.joint_origins]
-    items = [*model.links, *model.joints, *model.parts, *model.loop_constraints, *origins]
+    items = [
+        *model.links,
+        *model.joints,
+        *model.parts,
+        *model.loop_constraints,
+        *origins,
+        *model.mass_groups,
+    ]
     for item in items:
         if item.id in seen:
             yield _err(IssueCode.DUPLICATE_ID, f"ID {item.id} is used more than once", item.id)
@@ -504,3 +514,38 @@ def _check_loop_constraints(model: RobotModel) -> Iterator[Issue]:
             )
         yield from _check_pose(c.frame_a, f"loop constraint {c.name!r} frame_a", c.id)
         yield from _check_pose(c.frame_b, f"loop constraint {c.name!r} frame_b", c.id)
+
+
+def _check_mass_groups(model: RobotModel) -> Iterator[Issue]:
+    """Measured groups (schema 5): a positive mass, at least two known parts, and no part
+    in two groups (the GUI never makes these; a hand-edited file might)."""
+    known = {p.id for p in model.parts}
+    seen: dict[UUID, str] = {}
+    for group in model.mass_groups:
+        if not (math.isfinite(group.mass) and group.mass > 0.0):
+            yield _err(
+                IssueCode.BAD_MASS_GROUP,
+                f"measured group {group.name!r} has mass {group.mass} kg, not a positive number",
+                group.id,
+            )
+        unknown = [pid for pid in group.parts if pid not in known]
+        if unknown:
+            yield _err(
+                IssueCode.BAD_MASS_GROUP,
+                f"measured group {group.name!r} lists {len(unknown)} parts that do not exist",
+                group.id,
+            )
+        if len([pid for pid in group.parts if pid in known]) < 2:
+            yield _warn(
+                IssueCode.BAD_MASS_GROUP,
+                f"measured group {group.name!r} has fewer than two parts",
+                group.id,
+            )
+        for pid in group.parts:
+            if pid in seen and seen[pid] != group.name:
+                yield _err(
+                    IssueCode.BAD_MASS_GROUP,
+                    f"a part is in measured groups {seen[pid]!r} and {group.name!r}",
+                    pid,
+                )
+            seen[pid] = group.name

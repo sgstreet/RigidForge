@@ -54,7 +54,9 @@ from rigidforge.core.model import (
     JointType,
     Link,
     Massless,
+    MassShare,
     MassSource,
+    MeasuredGroup,
     MeasuredMass,
     Part,
     RobotModel,
@@ -65,6 +67,7 @@ from rigidforge.core.transforms import (
     rotation_from_rpy,
     rpy_from_rotation,
 )
+from rigidforge.physics.mass import MassPropertiesError, group_densities, own_density
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import AXIS_LABELS
 from rigidforge.ui.selection import SelectionModel
@@ -81,6 +84,16 @@ DEFAULT_LIMITS = {
 }
 
 MASS_SOURCES = ("Not set", "Density", "Measured mass", "Massless")
+TOGETHER = "Measured mass, all together"
+"""Several parts weighed together: one ``MeasuredGroup``."""
+EACH = "Measured mass, each part"
+"""Several parts, each weighing the same on its own."""
+SHARE_LABELS = {
+    MassShare.SAME_DENSITY: "One density for all parts",
+    MassShare.SCALE_DENSITIES: "Scaling their own densities",
+}
+DEFAULT_GROUP_MASS = 0.01
+"""kg, when the parts' own sources give no total to start from."""
 
 
 def mass_source_label(source: MassSource | None) -> str:
@@ -340,25 +353,46 @@ class PropertyPanel(QScrollArea):
     def _mass_group(
         self, layout: QVBoxLayout, parts: list[Part], title: str, note: str | None = None
     ) -> None:
-        """One mass editor for these parts; a change applies to every one of them and to
-        every other part with the same name (``edits.same_name_parts``)."""
+        """One mass editor for these parts.
+
+        Own mass sources apply to every one of them and to every other part with the same
+        name (``edits.same_name_parts``). With several parts, "Measured mass, all
+        together" records one measured mass for the selection (a ``MeasuredGroup``) and
+        explains how it is shared; a single part in a group shows its group and its share.
+        """
         first = parts[0]
         many = len(parts) > 1
+        model = self.document.model
         mass = self._group(layout, title)
         if note:
             mass.addRow(_wrapped(note))
-        if many and len({repr(p.mass) for p in parts}) > 1:
+        selected = [p.id for p in parts]
+        group = model.mass_group_of(first.id)
+        together = many and group is not None and set(group.parts) == set(selected)
+        member = not many and group is not None
+        if member and group is not None:
+            self._group_member_rows(mass, first, group)
+        combo = QComboBox()
+        if many:
+            combo.addItems(["Not set", "Density", TOGETHER, EACH, "Massless"])
+            if together:
+                combo.setCurrentText(TOGETHER)
+            elif isinstance(first.mass, MeasuredMass):
+                combo.setCurrentText(EACH)
+            else:
+                combo.setCurrentText(mass_source_label(first.mass))
+        else:
+            combo.addItems(MASS_SOURCES)
+            combo.setCurrentText(mass_source_label(first.mass))
+        self.fields["mass_source"] = combo
+        if many and not together and len({repr(p.mass) for p in parts}) > 1:
             mass.addRow(
                 _wrapped(f"The parts differ; showing {first.name}. A change applies to all.")
             )
-        combo = QComboBox()
-        combo.addItems(MASS_SOURCES)
-        combo.setCurrentText(mass_source_label(first.mass))
-        self.fields["mass_source"] = combo
-        mass.addRow("Source:", combo)
-        ids = edits.same_name_parts(self.document.model, (p.id for p in parts))
+        mass.addRow("Own source:" if member else "Source:", combo)
+        ids = edits.same_name_parts(model, selected)
         others = len(ids) - len(parts)
-        if others:
+        if others and not together:
             mass.addRow(
                 _wrapped(
                     f"Also applies to {others} other part{'s' * (others != 1)} with the same name."
@@ -368,20 +402,34 @@ class PropertyPanel(QScrollArea):
 
         def set_mass(source: MassSource | None, field: str) -> None:
             def edit(model: RobotModel) -> None:
+                if many:  # a new source for the selection ends a group it formed
+                    edits.leave_mass_groups(model, selected)
                 for part_id in ids:
                     edits.set_fields(model, part_id, mass=source)
 
             self._apply(f"Set mass of {what}", f"{','.join(map(str, ids))}:{field}", edit)
 
         def source_changed(label: str) -> None:
+            if label == TOGETHER:
+                total = self._own_total(parts) or DEFAULT_GROUP_MASS
+                self._apply(
+                    f"Weigh {len(parts)} parts together",
+                    None,
+                    lambda m: edits.set_mass_group(m, selected, total),
+                )
+                return
             source: MassSource | None = {
                 "Density": Density(density=DEFAULT_DENSITY),
                 "Measured mass": MeasuredMass(mass=0.001),
+                EACH: MeasuredMass(mass=0.001),
                 "Massless": Massless(),
             }.get(label)
             set_mass(source, "mass_source")
 
         combo.currentTextChanged.connect(source_changed)
+        if together and group is not None:
+            self._together_rows(mass, parts, group)
+            return
         if isinstance(first.mass, Density):
             spin = _spin(first.mass.density, 0.0, 1e6, 2, 10.0)
             self.fields["density"] = spin
@@ -392,6 +440,194 @@ class PropertyPanel(QScrollArea):
             self.fields["measured_mass"] = spin
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
             mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
+        self._derived_mass_row(mass, parts)
+
+    # -- measured groups -----------------------------------------------------------------
+
+    def _volumes(self, parts: list[Part]) -> dict[UUID, float] | None:
+        """Each part's volume (m³), or ``None`` if any is unknown."""
+        volumes: dict[UUID, float] = {}
+        for part in parts:
+            volume = self.document.part_volume(part.id)
+            if volume is None:
+                return None
+            volumes[part.id] = volume
+        return volumes
+
+    def _own_total(self, parts: list[Part]) -> float | None:
+        """What these parts weigh by their own sources (kg), if all are known."""
+        volumes = self._volumes(parts)
+        if volumes is None:
+            return None
+        total = 0.0
+        for part in parts:
+            density = own_density(part, volumes[part.id])
+            if density is None:
+                return None
+            total += density * volumes[part.id]
+        return total if total > 0.0 else None
+
+    def _shares(self, group: MeasuredGroup) -> tuple[dict[UUID, float], dict[UUID, float]] | str:
+        """(density, volume) per sharing member, or a sentence saying why not."""
+        members = [p for pid in group.parts if (p := self.document.part(pid)) is not None]
+        sharing = [p for p in members if p.inertial_override is None]
+        volumes = self._volumes(sharing)
+        if volumes is None:
+            return "The parts' geometry is not loaded yet, so their shares are not known."
+        try:
+            densities = group_densities(group, {p.id: p for p in sharing}, volumes)
+        except MassPropertiesError as exc:
+            text = str(exc).split(": ", 1)[-1]
+            return text[:1].upper() + text[1:] + "."
+        return densities, volumes
+
+    def _together_rows(self, form: QFormLayout, parts: list[Part], group: MeasuredGroup) -> None:
+        selected = [p.id for p in parts]
+        spin = _spin(group.mass * G, 0.0, 1e9, 3, 0.1)
+        self.fields["group_mass"] = spin
+
+        def set_total(grams: float) -> None:
+            if grams <= 0.0:
+                return
+            self._apply(
+                f"Set measured mass of {group.name}",
+                f"{group.id}:mass",
+                lambda m: edits.set_mass_group(m, selected, grams / G, group.share),
+            )
+
+        spin.valueChanged.connect(set_total)
+        form.addRow("Together they weigh (g):", spin)
+        share = QComboBox()
+        for value, label in SHARE_LABELS.items():
+            share.addItem(label, value)
+        share.setCurrentText(SHARE_LABELS[group.share])
+        self.fields["mass_share"] = share
+
+        def set_share(index: int) -> None:
+            value = MassShare(share.itemData(index))
+            self._apply(
+                f"Share the mass of {group.name}",
+                None,
+                lambda m: edits.set_mass_group(m, selected, group.mass, value),
+            )
+
+        share.currentIndexChanged.connect(set_share)
+        form.addRow("Share it by:", share)
+        explain = _wrapped(self._share_text(group))
+        explain.setObjectName("group_explain")
+        self.fields["group_explain"] = explain
+        form.addRow(explain)
+
+    def _share_text(self, group: MeasuredGroup) -> str:
+        """A sentence or two saying how the group's mass is shared, with the numbers."""
+        result = self._shares(group)
+        if isinstance(result, str):
+            return result
+        densities, volumes = result
+        grams = f"{group.mass * G:.3f} g"
+        count = len(densities)
+        overridden = len(group.parts) - count
+        tail = (
+            f" {overridden} part{'s' * (overridden != 1)} with an inertial override keep "
+            "it and are not counted."
+            if overridden
+            else ""
+        )
+        if group.share == MassShare.SAME_DENSITY:
+            density = next(iter(densities.values()))
+            cm3 = sum(volumes.values()) * 1e6
+            return (
+                f"Every part gets {density:.1f} kg/m³ ({grams} ÷ {cm3:.3f} cm³, their total "
+                f"volume), so each part's share follows its size.{tail}"
+            )
+        factor = next(
+            densities[pid] / d
+            for pid in densities
+            if (p := self.document.part(pid)) is not None
+            and (d := own_density(p, volumes[pid])) is not None
+        )
+        return (
+            f"Each part keeps its own density, multiplied by {factor:.3f}, so the {count} "
+            f"parts add up to {grams}. Select one part to see or change its own density."
+            f"{tail}"
+        )
+
+    def _group_member_rows(self, form: QFormLayout, part: Part, group: MeasuredGroup) -> None:
+        how = SHARE_LABELS[group.share].lower()
+        form.addRow(
+            _wrapped(
+                f"Weighed together with {len(group.parts) - 1} other parts as "
+                f"{group.name!r}: {group.mass * G:.3f} g in total, shared by {how}."
+            )
+        )
+        result = self._shares(group)
+        if isinstance(result, str):
+            share_text = result
+        elif part.id in result[0]:
+            density = result[0][part.id]
+            share_text = f"{density * result[1][part.id] * G:.3f} g at {density:.1f} kg/m³"
+        else:
+            share_text = "its inertial override (not shared)"
+        label = QLabel(share_text)
+        label.setWordWrap(True)
+        self.fields["group_share"] = label
+        form.addRow("Its share:", label)
+        if group.share == MassShare.SAME_DENSITY:
+            hint = "Its own source below is not used while it is in the group."
+        else:
+            hint = "Its own source below sets its share: its density, before scaling."
+        form.addRow(_wrapped(hint))
+        leave = QPushButton("Leave the group")
+        leave.setObjectName("leave_group")
+        self.fields["leave_group"] = leave
+        leave.clicked.connect(
+            lambda: self._apply(
+                f"Take {part.name} out of {group.name}",
+                None,
+                lambda m: edits.leave_mass_groups(m, [part.id]),
+            )
+        )
+        form.addRow(leave)
+
+    def _derived_mass_row(self, form: QFormLayout, parts: list[Part]) -> None:
+        """The other half of the mass source, read-only: the mass a density gives, or the
+        density a measured mass implies, from the parts' geometric volume."""
+        first = parts[0]
+        if not isinstance(first.mass, Density | MeasuredMass):
+            return
+        if any(p.inertial_override is not None for p in parts):
+            form.addRow(_wrapped("An inertial override sets the mass instead."))
+            return
+        volumes = [self.document.part_volume(p.id) for p in parts]
+        if any(v is None for v in volumes):
+            text = "unknown (geometry not loaded)"
+        elif isinstance(first.mass, Density):
+            total = sum(
+                p.mass.density * v  # type: ignore[union-attr,operator]
+                for p, v in zip(parts, volumes, strict=True)
+                if isinstance(p.mass, Density)
+            )
+            text = f"{total * G:.3f}"
+        else:
+            densities = sorted(
+                p.mass.mass / v  # type: ignore[union-attr,operator]
+                for p, v in zip(parts, volumes, strict=True)
+                if isinstance(p.mass, MeasuredMass)
+            )
+            low, high = densities[0], densities[-1]
+            text = f"{low:.1f}" if high - low < 0.05 else f"{low:.1f} to {high:.1f}"
+        many = len(parts) > 1
+        if isinstance(first.mass, Density):
+            label = f"Mass of the {len(parts)} parts (g):" if many else "Mass (g):"
+            key = "computed_mass"
+        else:
+            label = "Density (kg/m³):"
+            key = "computed_density"
+        value = QLabel(text)
+        value.setObjectName(key)
+        value.setToolTip("Computed from the geometry's volume; not stored")
+        form.addRow(label, value)
+        self.fields[key] = value
 
     def _export_group(self, layout: QVBoxLayout, parts: list[Part], title: str) -> None:
         """Whether these parts' meshes go into the exported visual and collision geometry.

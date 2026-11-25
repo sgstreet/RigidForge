@@ -8,7 +8,15 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+)
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core import edits
@@ -396,3 +404,84 @@ def test_mass_source_reaches_parts_with_the_same_name(qtbot: QtBot) -> None:
     doc.undo_stack.undo()
     assert doc.undo_stack.count() == count + 2  # one step for the source, one for the value
     assert all(doc.part(s.id).mass is None for s in screws)  # type: ignore[union-attr]
+
+
+def test_density_shows_the_mass_and_measured_mass_the_density(qtbot: QtBot) -> None:
+    import numpy as np
+
+    from rigidforge.physics.live import unit_key
+    from rigidforge.physics.mass import InertiaMethod, UnitMassProperties
+
+    doc, selection, panel = _setup(qtbot)
+    part = doc.model.parts[2]
+    selection.set({part.id})
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Density")
+    label = panel.fields["computed_mass"]
+    assert isinstance(label, QLabel) and label.text() == "unknown (geometry not loaded)"
+    volume = 2e-6  # 2 cm³
+    doc.units[unit_key(part)] = UnitMassProperties(
+        volume, np.zeros(3), np.eye(3) * 1e-12, InertiaMethod.BREP_EXACT
+    )
+    _spin(panel, "density").setValue(1250.0)
+    label = panel.fields["computed_mass"]
+    assert isinstance(label, QLabel) and label.text() == "2.500"  # 1250 kg/m³ x 2 cm³
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Measured mass")
+    _spin(panel, "measured_mass").setValue(3.0)
+    label = panel.fields["computed_density"]
+    assert isinstance(label, QLabel) and label.text() == "1500.0"  # 3 g / 2 cm³
+    assert "computed_mass" not in panel.fields
+
+
+def test_parts_weighed_together_and_how_the_mass_is_shared(qtbot: QtBot) -> None:
+    import numpy as np
+
+    from rigidforge.physics.live import unit_key
+    from rigidforge.physics.mass import InertiaMethod, UnitMassProperties
+
+    doc, selection, panel = _setup(qtbot)
+    parts = doc.model.parts
+    # the three parts: 1, 1 and 2 cm³ (different assembly paths, so different geometry)
+    for i, part in enumerate(parts):
+        part.source = part.source.model_copy(update={"assembly_path": [f"p{i}"]})
+        volume = 2e-6 if i == 2 else 1e-6
+        doc.units[unit_key(part)] = UnitMassProperties(
+            volume, np.zeros(3), np.eye(3) * 1e-12, InertiaMethod.BREP_EXACT
+        )
+    ids = {p.id for p in parts}
+    selection.set(ids)
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Measured mass, all together")
+    (group,) = doc.model.mass_groups
+    assert set(group.parts) == ids
+    total = panel.fields["group_mass"]
+    assert isinstance(total, QDoubleSpinBox)
+    total.setValue(8.0)
+    assert doc.model.mass_groups[0].mass == pytest.approx(0.008)
+    text = panel.fields["group_explain"].text().replace("​", "")  # type: ignore[union-attr]
+    assert "Every part gets 2000.0 kg/m³" in text and "4.000 cm³" in text
+    # scaling needs each part's own density: say so plainly
+    share = panel.fields["mass_share"]
+    assert isinstance(share, QComboBox)
+    share.setCurrentText("Scaling their own densities")
+    text = panel.fields["group_explain"].text().replace("​", "")  # type: ignore[union-attr]
+    assert "needs a density of its own" in text
+    # one member on its own: its group, its share and a way out
+    selection.set({parts[2].id})
+    assert "Weighed together with 2 other parts" in _texts(panel)
+    leave = panel.fields["leave_group"]
+    assert isinstance(leave, QPushButton)
+    share_text = panel.fields["group_share"].text()  # type: ignore[union-attr]
+    assert "needs a density of its own" in share_text
+    leave.click()
+    assert parts[2].id not in doc.model.mass_groups[0].parts
+    # a new source for the whole selection ends the group
+    selection.set(ids)
+    combo = panel.fields["mass_source"]
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentText("Density")
+    assert doc.model.mass_groups == []
