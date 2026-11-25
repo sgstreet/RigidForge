@@ -430,7 +430,8 @@ class MainWindow(QMainWindow):
         """``name - RigidForge``, with ``*`` after the name while there are unsaved edits and
         "(read-only)" when saving must go elsewhere."""
         name = self.project_dir.name if self.project_dir is not None else None
-        dirty = "*" if self._dirty else ""
+        files = getattr(self, "files", None)  # not yet while the window is built
+        dirty = "*" if self._dirty or (files is not None and files.pose_dirty) else ""
         if name is None:
             self.setWindowTitle(f"{APP_NAME}{dirty and ' *'}")
         else:
@@ -464,7 +465,10 @@ class MainWindow(QMainWindow):
         return Path(path) if path else None
 
     def _dialog_start(self) -> Path:
-        return self.project_dir.parent if self.project_dir is not None else Path.home()
+        """Beside the open project; inside a directory that holds no project yet."""
+        if self.project_dir is None:
+            return Path.home()
+        return self.project_dir.parent if self.files.has_project_file() else self.project_dir
 
     def _tree_menu(self, position: QPoint) -> None:
         menu = self.edit_actions.context_menu(self.tree)

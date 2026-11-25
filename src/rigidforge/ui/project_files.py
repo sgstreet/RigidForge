@@ -13,7 +13,8 @@ Rules (design doc section 7, "Save mechanics"):
   or altered assets, and say which source files changed in CAD since import (a hint; no
   re-import yet).
 - **Save** writes into the open directory, after asking if ``project.json`` changed on disk
-  since it was read. Untitled or read-only projects go to **Save As**, which takes a new
+  since it was read. Untitled, never-saved (a directory from the command line with no
+  ``project.json`` yet) or read-only projects go to **Save As**, which takes a new
   (or empty) directory, adds ``.rforge`` to its name if missing, copies the assets and
   moves the lock.
 - **Autosave** writes the recovery file every ``AUTOSAVE_MS`` while there are unsaved
@@ -21,11 +22,16 @@ Rules (design doc section 7, "Save mechanics"):
   edits, or undoing back to the saved state removes it.
 - Leaving a project (New, Open, close) asks to save unsaved edits first, then saves
   ``workspace.json``, removes the recovery file and releases the lock.
+- **The joint slider pose** is view state kept in ``workspace.json``, not an undo step,
+  but it is what the project reopens in, so moving it counts as an unsaved change: Save
+  keeps it, Don't Save puts back the pose last saved (or opened). The camera and panel
+  layout are saved on close without asking.
 """
 
 import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -73,6 +79,9 @@ class ProjectFiles(QObject):
         self.document = window.document
         self._autosaved: str | None = None
         """Hash of the model last written to the recovery file (``None``: none written)."""
+        self.saved_pose: dict[UUID, float] = dict(self.document.joint_positions)
+        """The joint slider pose as last opened or saved."""
+        self.document.pose_changed.connect(window.update_title)
         self.timer = QTimer(self)
         self.timer.setInterval(AUTOSAVE_MS)
         self.timer.timeout.connect(self.autosave)
@@ -81,8 +90,22 @@ class ProjectFiles(QObject):
     # -- state ---------------------------------------------------------------------------
 
     @property
-    def dirty(self) -> bool:
+    def model_dirty(self) -> bool:
+        """Unsaved model edits (what the recovery file holds)."""
         return not self.document.undo_stack.isClean()
+
+    @property
+    def pose_dirty(self) -> bool:
+        return self.document.joint_positions != self.saved_pose
+
+    @property
+    def dirty(self) -> bool:
+        """Anything Save would keep that is not saved: model edits or a moved pose."""
+        return self.model_dirty or self.pose_dirty
+
+    def mark_pose_saved(self) -> None:
+        self.saved_pose = dict(self.document.joint_positions)
+        self.window.update_title()
 
     def _name(self) -> str:
         directory = self.document.project_dir
@@ -102,7 +125,10 @@ class ProjectFiles(QObject):
         action(f"unsaved changes: {choice}")
         if choice == SAVE:
             return self.save()
-        return choice == DONT_SAVE
+        if choice == DONT_SAVE:
+            self.document.set_joint_positions(self.saved_pose)  # workspace.json keeps the old one
+            return True
+        return False
 
     def _leave(self) -> None:
         """Let go of the open project (after ``maybe_save``)."""
@@ -129,6 +155,7 @@ class ProjectFiles(QObject):
         self._leave()
         self.document.reset(None)
         self.window.reset_workspace()
+        self.mark_pose_saved()
         self.window.log("New project")
         self.window.update_title()
         return True
@@ -224,7 +251,7 @@ class ProjectFiles(QObject):
         if recovered is not None:
             self.document.replace_model("Recover unsaved changes", recovered)
         self.window.load_workspace()
-        self.window.update_title()
+        self.mark_pose_saved()
         self._report_opened(path, loaded, read_only)
         self.window.load_project_geometry()
         return True
@@ -261,9 +288,16 @@ class ProjectFiles(QObject):
 
     # -- save ----------------------------------------------------------------------------
 
+    def has_project_file(self) -> bool:
+        """Whether the open directory holds a saved project (False for an untitled project,
+        or a directory given on the command line that was never saved)."""
+        directory = self.document.project_dir
+        return directory is not None and (directory / PROJECT_FILE).is_file()
+
     def save(self) -> bool:
+        """Save in place, or ask where (Save As) for a project never saved, or read-only."""
         doc = self.document
-        if doc.project_dir is None or doc.read_only:
+        if doc.project_dir is None or doc.read_only or not self.has_project_file():
             return self.save_as()
         return self._save_into(doc.project_dir)
 
@@ -307,7 +341,6 @@ class ProjectFiles(QObject):
             holder = acquire_lock(path, force=True)
             if holder is not None:
                 self.window.log(f"Could not take the lock of {path.name}")
-            self.window.save_workspace()
         self.window.update_title()
         return True
 
@@ -331,6 +364,8 @@ class ProjectFiles(QObject):
             return False
         remove_recovery(path)
         self._autosaved = None
+        self.window.save_workspace()  # the pose (and layout) go with the save
+        self.mark_pose_saved()
         for problem in problems:
             self.window.log(f"Asset not copied: {problem}")
         self.window.log(f"Saved {path}")
@@ -345,7 +380,7 @@ class ProjectFiles(QObject):
         directory = doc.project_dir
         if directory is None or doc.read_only or not directory.is_dir():
             return False
-        if not self.dirty:
+        if not self.model_dirty:  # a moved pose alone is not worth recovering
             if self._autosaved is not None:
                 remove_recovery(directory)
                 self._autosaved = None

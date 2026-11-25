@@ -276,6 +276,9 @@ Task 13 (save/open/recover), 2026-11-25:
 - [ ] Edit `leg.rforge/project.json` in a text editor while it is open, then save in RigidForge: it asks before overwriting.
 - [ ] Import a STEP from a folder outside the project, save, change that original file (re-save it in CAD), reopen: a "Source Files Changed" note lists it; the project still shows its imported copy.
 - [ ] Save As into a non-empty folder that is not a project is refused with a message.
+- [ ] (added 2026-11-25) Start `uv run rforge-gui .` (a directory with no `project.json`), make an edit, Ctrl+S: the Save As dialog opens in that directory instead of saving there silently. After saving as `x.rforge`, Ctrl+S saves in place.
+- [ ] (added 2026-11-25) Open and Save As show GNOME's own file chooser (the portal one, as in Files), not the old GTK3 one; its path bar works, and you can go up to a parent folder and save there.
+- [ ] (added 2026-11-25) Open `leg.rforge`, move a joint slider: the title gets `*`, and quitting asks Save / Don't Save / Cancel. Don't Save, reopen: the old pose is back. Move it again, Save, reopen: the new pose is back with no `*`. On an untitled project, a moved slider also makes quit ask.
 - [ ] Note: `rforge-gui .` in the repo root now also writes `rforge.lock` there while open (gitignored, removed on close), and Save writes `project.json` there.
 
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.

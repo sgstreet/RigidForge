@@ -6,6 +6,7 @@ import shutil
 import socket
 from collections.abc import Sequence
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -24,6 +25,7 @@ from rigidforge.ui.project_files import (
     OVERWRITE,
     READ_ONLY,
     RECOVER,
+    SAVE,
 )
 
 pytestmark = pytest.mark.gui
@@ -234,3 +236,55 @@ def test_open_refuses_a_directory_without_a_project(qtbot: QtBot, tmp_path: Path
     window = _window(qtbot, answers)
     assert not window.files.open(tmp_path)
     assert answers.titles() == ["Open Project"]
+
+
+def test_save_in_a_never_saved_directory_asks_where(qtbot: QtBot, tmp_path: Path) -> None:
+    window = _window(qtbot)
+    window.files.open(tmp_path, create=True)  # rforge-gui <dir> on a directory without a project
+    asked: list[str] = []
+    window.choose_save_path = lambda title: (asked.append(title), None)[1]  # type: ignore[method-assign]
+    assert not window.files.save()
+    assert asked == ["Save Project As"] and not (tmp_path / PROJECT_FILE).exists()
+    window.choose_save_path = lambda title: tmp_path / "leg"  # type: ignore[method-assign]
+    assert window.files.save()
+    assert (tmp_path / "leg.rforge" / PROJECT_FILE).is_file()
+    assert window.project_dir == tmp_path / "leg.rforge"
+    assert window.files.save()  # now saves in place without asking
+
+
+def test_a_moved_pose_is_an_unsaved_change(qtbot: QtBot, tmp_path: Path) -> None:
+    project = _saved_project(qtbot, tmp_path)
+    joint = uuid4()
+    answers = Answers()
+    window = _window(qtbot, answers)
+    assert window.files.open(project)
+    assert not window.files.dirty
+    window.document.set_joint_position(joint, 0.5)
+    assert window.files.dirty and not window.files.model_dirty
+    assert window.windowTitle().startswith("robot.rforge*")
+    assert not window.files.autosave()  # the pose alone is not recovered
+    window.close()  # Don't Save: workspace.json keeps the pose last saved
+    assert answers.titles() == ["Unsaved Changes"]
+
+    window = _window(qtbot, Answers(Unsaved_Changes=SAVE))
+    assert window.files.open(project)
+    assert window.document.joint_positions == {}
+    window.document.set_joint_position(joint, 0.5)
+    window.close()  # Save keeps it
+
+    answers = Answers()
+    window = _window(qtbot, answers)
+    assert window.files.open(project)
+    assert window.document.joint_positions == {joint: 0.5}
+    assert not window.files.dirty
+    window.close()
+    assert answers.titles() == []
+
+
+def test_quitting_an_untitled_project_with_a_moved_pose_asks(qtbot: QtBot) -> None:
+    answers = Answers()
+    window = _window(qtbot, answers)
+    window.document.set_joint_position(uuid4(), 0.25)
+    assert window.windowTitle() == "RigidForge *"
+    window.close()
+    assert answers.titles() == ["Unsaved Changes"]

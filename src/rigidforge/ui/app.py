@@ -1,6 +1,7 @@
 """``rforge-gui`` entry point."""
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,11 +21,20 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+PLATFORM_THEME = "xdgdesktopportal"
+"""Qt platform theme for file dialogs and desktop settings: the XDG desktop portal, so
+dialogs are the desktop's own chooser in its own process. Without it Qt picks its GTK3
+theme on GNOME, whose in-process GTK3 file chooser misbehaves under Wayland (its path bar
+arrows and breadcrumbs did not work; user report 2026-11-25). ``QT_QPA_PLATFORMTHEME`` in
+the environment still wins."""
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     project: Path | None = args.project
     if project is not None and not project.is_dir():
         _parser().error(f"not a project directory: {project}")
+    os.environ.setdefault("QT_QPA_PLATFORMTHEME", PLATFORM_THEME)  # before QApplication
     install_logging_rules()
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication([sys.argv[0]])
