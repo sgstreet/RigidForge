@@ -87,7 +87,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 13 | Save/open/recover | DONE (needs GUI check; commit "M2 task 13: save, open and recover") |
 | 14 | Export dialog (with STL and COLLADA meshes) | DONE (needs GUI check; commit "M2 task 14: export dialog and mesh files") |
 | 15 | Error dialogs and empty states | DONE (needs GUI check; commit "M2 task 15: import error dialogs and empty states") |
-| 16 | Viewport colours (selection highlight, black parts) | TODO |
+| 16 | Viewport colours (selection highlight, black parts) | DONE (needs GUI check; commit "M2 task 16: viewport colours") |
 | 17 | Unified orient UI | TODO |
 | 18 | Viewport axes upper right, +x to the upper right | TODO |
 | 19 | View cube | TODO |
@@ -316,6 +316,16 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] While an import runs on an empty project, the viewport says "Loading..."; when it finishes, the tree lists Links, Joints and Unassigned parts as before.
 - [ ] Open a project after corrupting or emptying one file in its `assets/` folder (a copy of a project, not your real one): one "Some Geometry Is Missing" dialog lists that file after loading; the other parts draw; if no part draws, the viewport says the geometry could not be loaded.
 
+### M2 task 16: viewport colours
+
+- [ ] Open the hexapod leg project. Every part shows thin face edges: light grey on the black servo case, screws and the red coxa frame, a darker shade on the light grey and white parts. No edge runs up the side of a screw or shaft (seams are left out).
+- [ ] Black parts are readable: their outline and edges show against the dark background, and faces turned toward you get a highlight from the headlight. Light parts are not washed out.
+- [ ] Click the red coxa frame: it turns a cyan-tinted red, its edges turn cyan and thicker, and a thick cyan outline follows its silhouette as you rotate the view (curved sides included). It is easy to tell from an unselected red or orange part.
+- [ ] Select a link with several parts, then click empty space: every outline and tint goes away.
+- [ ] Hide a selected part (H): its edges and outline hide with it; Show All brings them back. Moving a part (link placement or joint) moves its edges and outline with it.
+- [ ] A picked face shows lime (not cyan) over the tinted part; the hover outline while placing a joint origin is lime too. Selected joint and link origins are still orange.
+- [ ] Load time and rotation speed on the full leg are no worse than before.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -423,3 +433,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-25: user request: task 15 (polish) split into numbered tasks 15 to 24, one per item, with dependencies; the viewport colour items from the GUI checks became task 16. Doc-only change.
 - 2026-11-25: task 14 follow-ups committed (e8fa24b) at the user's request. Task 15 done: Import Failed dialog with plain-words reasons and an extension hint (`ui.text.import_failure`), one Some Geometry Is Missing dialog after a project's loads (`geometry_failures`), the tree's empty state, and the viewport hint for start, loading and missing geometry (`Viewport.set_hint`). Tests: 7 new. All checks pass (576 passed, 1 skipped). Next: task 16 (viewport colours).
 - 2026-11-25: user request: the project tree's empty-state message removed; the tree shows its empty groups again, as before task 15.
+- 2026-11-26: tree revert committed (c717e28) at the user's request. Task 16 done with the user's choices: face edges on every part (`scene.face_edge_lines`, seams dropped, light on dark parts and dark on light ones), a headlight, and selection as a cyan tint plus cyan edges and a camera-following silhouette (`vtkPolyDataSilhouette`); the picked face and hover outline moved to lime, selected origins stay orange (`SELECTED_MARKER_COLOUR`). Edge extraction takes about 50 ms for the coxa link. Tests: 5 new. All checks pass (581 passed, 1 skipped). Next: task 17 (unified orient UI).

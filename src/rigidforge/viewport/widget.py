@@ -4,12 +4,17 @@
 with the part's world transform as ``user_matrix``. Parts with the same geometry share one
 ``pv.PolyData`` (keyed by ``PartDisplay.mesh_key``), so instancing costs no extra memory.
 
-Selection: ``highlight(ids)`` recolours the selected parts. A left click without dragging
-picks under the cursor (``vtkCellPicker``) and emits ``clicked(Pick or None, additive)``,
-where ``additive`` is true with Ctrl held. A ``Pick`` names the part, the B-Rep face (from
-the picked triangle's ``face_id`` cell data) and the world point. The main window maps that
-onto the shared ``SelectionModel`` and calls ``show_face`` to overlay the picked face, with
-its axis or normal drawn from the face description (task 5).
+Every part has its B-Rep face edges drawn (``face_edge_lines``), light on dark parts and
+dark on light ones, and a headlight sits at the camera (M2 task 16).
+
+Selection: ``highlight(ids)`` tints the selected parts toward cyan and outlines them (face
+edges in cyan plus a ``vtkPolyDataSilhouette`` that follows the camera). A left click
+without dragging picks under the cursor (``vtkCellPicker``) and emits
+``clicked(Pick or None, additive)``, where ``additive`` is true with Ctrl held. A ``Pick``
+names the part, the B-Rep face (from the picked triangle's ``face_id`` cell data) and the
+world point. The main window maps that onto the shared ``SelectionModel`` and calls
+``show_face`` to overlay the picked face, with its axis or normal drawn from the face
+description (task 5).
 
 Everything here runs on the main thread. Meshes arrive from worker processes as numpy
 arrays (``rigidforge.jobs.LoadedStep``).
@@ -29,6 +34,7 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from pyvistaqt import QtInteractor
 from vtkmodules.vtkCommonCore import vtkLogger
+from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
 from vtkmodules.vtkRenderingCore import (
     vtkActor,
     vtkCellPicker,
@@ -43,12 +49,16 @@ from rigidforge.viewport.scene import (
     FACE_ID,
     JointDisplay,
     PartDisplay,
+    edge_polydata,
+    face_edge_lines,
     face_mesh_polydata,
 )
 from rigidforge.viewport.theme import (
     AXIS_COLOUR,
     DEFAULT_PART_COLOUR,
+    EDGE_WIDTH,
     FACE_COLOUR,
+    HEADLIGHT_INTENSITY,
     HINT_TEXT_COLOUR,
     HOVER_EDGE_COLOUR,
     JOINT_AXIS_COLOUR,
@@ -57,10 +67,15 @@ from rigidforge.viewport.theme import (
     MASS_COM_COLOUR,
     MASS_ELLIPSOID_COLOUR,
     SELECTED_COLOUR,
+    SELECTED_EDGE_WIDTH,
+    SELECTED_MARKER_COLOUR,
+    SILHOUETTE_WIDTH,
     SNAP_ACTIVE_COLOUR,
     SNAP_POINT_COLOUR,
     VIEWPORT_BOTTOM,
     VIEWPORT_TOP,
+    edge_colour,
+    selected_tint,
 )
 
 EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
@@ -153,10 +168,48 @@ class PartView:
     colour: tuple[float, float, float]
     """Display (sRGB) colour when not selected."""
     actor: Any
+    edges: vtkActor
+    """The part's face edges (not pickable), placed like the part."""
+    silhouette: vtkActor | None = None
+    """The outline drawn while the part is selected."""
 
 
 def _address(actor: Any) -> str:
     return actor.GetAddressAsString("vtkActor")
+
+
+def _line_actor(
+    lines: pv.PolyData | None,
+    colour: tuple[float, float, float],
+    width: float,
+    offset: float,
+    mapper: vtkPolyDataMapper | None = None,
+) -> vtkActor:
+    """An unlit, unpickable line actor, pulled toward the camera by ``offset`` so it draws
+    over the surface it lies on."""
+    if mapper is None:
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputData(lines)
+    mapper.ScalarVisibilityOff()
+    mapper.SetResolveCoincidentTopologyToPolygonOffset()
+    mapper.SetRelativeCoincidentTopologyLineOffsetParameters(offset, offset)
+    actor = vtkActor()
+    actor.SetMapper(mapper)
+    actor.PickableOff()
+    prop = actor.GetProperty()
+    prop.SetColor(*colour)
+    prop.SetLineWidth(width)
+    prop.LightingOff()
+    return actor
+
+
+def _place(view: "PartView", transform: NDArray[np.float64]) -> None:
+    """Set a part's transform on its surface, edge and outline actors (one shared matrix)."""
+    view.actor.user_matrix = np.asarray(transform, dtype=np.float64)
+    matrix = view.actor.GetUserMatrix()
+    view.edges.SetUserMatrix(matrix)
+    if view.silhouette is not None:
+        view.silhouette.SetUserMatrix(matrix)
 
 
 class Viewport(QWidget):
@@ -176,9 +229,12 @@ class Viewport(QWidget):
         layout.addWidget(self.plotter)
         self.plotter.set_background(VIEWPORT_BOTTOM, top=VIEWPORT_TOP)
         self.plotter.add_axes(interactive=False)
+        self.headlight = pv.Light(light_type="headlight", intensity=HEADLIGHT_INTENSITY)
+        self.plotter.add_light(self.headlight)
         self.plotter.enable_trackball_style()
         self.parts: dict[UUID, PartView] = {}
         self._meshes: dict[str, pv.PolyData] = {}
+        self._edge_meshes: dict[str, pv.PolyData] = {}
         self._by_actor: dict[str, UUID] = {}
         self._highlighted: frozenset[UUID] = frozenset()
         self._visible: frozenset[UUID] | None = None
@@ -263,10 +319,11 @@ class Viewport(QWidget):
                 self._add(display)
             else:
                 view.name = display.name
-                view.actor.user_matrix = np.asarray(display.transform, dtype=np.float64)
+                _place(view, display.transform)
         used = {view.mesh_key for view in self.parts.values()}
         for key in [k for k in self._meshes if k not in used]:
             del self._meshes[key]
+            self._edge_meshes.pop(key, None)
         self._highlighted &= frozenset(self.parts)
         self._apply_visibility()
         if self.shown_face is not None and self.shown_face[0] not in wanted:
@@ -293,16 +350,25 @@ class Viewport(QWidget):
             render=False,
         )
         actor.prop.interpolation = "phong"
-        actor.user_matrix = np.asarray(display.transform, dtype=np.float64)
-        self.parts[display.part_id] = PartView(
-            display.part_id, display.name, display.mesh_key, colour, actor
-        )
+        edge_mesh = self._edge_meshes.get(display.mesh_key)
+        if edge_mesh is None:
+            edge_mesh = self._edge_meshes[display.mesh_key] = edge_polydata(
+                display.mesh.points, face_edge_lines(display.mesh)
+            )
+        edges = _line_actor(edge_mesh, edge_colour(colour), EDGE_WIDTH, offset=-2.0)
+        self.plotter.renderer.AddActor(edges)
+        view = PartView(display.part_id, display.name, display.mesh_key, colour, actor, edges)
+        _place(view, display.transform)
+        self.parts[display.part_id] = view
         self._by_actor[_address(actor)] = display.part_id
 
     def _remove(self, part_id: UUID) -> None:
         view = self.parts.pop(part_id)
         self._by_actor.pop(_address(view.actor), None)
         self.plotter.remove_actor(view.actor, render=False)
+        self.plotter.renderer.RemoveActor(view.edges)
+        if view.silhouette is not None:
+            self.plotter.renderer.RemoveActor(view.silhouette)
 
     def clear(self) -> None:
         self.sync(())
@@ -345,7 +411,9 @@ class Viewport(QWidget):
         scene = self._scene_size()
         size = max(0.05 * scene, 1e-3)
         for link_id, frame in self._link_frames.items():
-            colour = SELECTED_COLOUR if link_id in self._selected_links else LINK_ORIGIN_COLOUR
+            colour = (
+                SELECTED_MARKER_COLOUR if link_id in self._selected_links else LINK_ORIGIN_COLOUR
+            )
             actor = self._origin_sphere(link_id, frame, colour)
             self._overlay.AddActor(actor)
             self.link_spheres[link_id] = actor
@@ -375,6 +443,9 @@ class Viewport(QWidget):
             shown = self.is_visible(part_id)
             view.actor.SetVisibility(shown)
             view.actor.SetPickable(shown)
+            view.edges.SetVisibility(shown)
+            if view.silhouette is not None:
+                view.silhouette.SetVisibility(shown)
 
     def scene_bounds(self) -> NDArray[np.float64] | None:
         """(xmin, xmax, ymin, ymax, zmin, zmax) of the visible parts (all parts if none are
@@ -478,7 +549,31 @@ class Viewport(QWidget):
     def _apply_colours(self) -> None:
         for part_id, view in self.parts.items():
             selected = part_id in self._highlighted
-            view.actor.prop.color = SELECTED_COLOUR if selected else view.colour
+            view.actor.prop.color = selected_tint(view.colour) if selected else view.colour
+            edges = view.edges.GetProperty()
+            edges.SetColor(*(SELECTED_COLOUR if selected else edge_colour(view.colour)))
+            edges.SetLineWidth(SELECTED_EDGE_WIDTH if selected else EDGE_WIDTH)
+            if selected and view.silhouette is None:
+                view.silhouette = self._silhouette(view)
+                view.silhouette.SetVisibility(self.is_visible(part_id))
+                self.plotter.renderer.AddActor(view.silhouette)
+            elif not selected and view.silhouette is not None:
+                self.plotter.renderer.RemoveActor(view.silhouette)
+                view.silhouette = None
+
+    def _silhouette(self, view: PartView) -> vtkActor:
+        """The outline of a part as seen from the camera, recomputed as the camera moves."""
+        silhouette = vtkPolyDataSilhouette()
+        silhouette.SetInputData(view.actor.mapper.dataset)
+        silhouette.SetCamera(self.plotter.renderer.GetActiveCamera())
+        silhouette.SetProp3D(view.actor)
+        silhouette.BorderEdgesOff()  # the face edges already draw every face boundary
+        silhouette.SetEnableFeatureAngle(0)
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputConnection(silhouette.GetOutputPort())
+        actor = _line_actor(None, SELECTED_COLOUR, SILHOUETTE_WIDTH, offset=-4.0, mapper=mapper)
+        actor.SetUserMatrix(view.actor.GetUserMatrix())
+        return actor
 
     def pick_origin(self, x: int, y: int) -> OriginPick | None:
         """The joint or link origin whose sphere is nearest (x, y) on screen, if the click
@@ -573,7 +668,9 @@ class Viewport(QWidget):
             radius = self._sphere_radius()
             for origin_id, frame in self._origin_frames.items():
                 colour = (
-                    SELECTED_COLOUR if origin_id in self._selected_origins else JOINT_ORIGIN_COLOUR
+                    SELECTED_MARKER_COLOUR
+                    if origin_id in self._selected_origins
+                    else JOINT_ORIGIN_COLOUR
                 )
                 actor = self._origin_sphere(origin_id, frame, colour)
                 self._overlay.AddActor(actor)

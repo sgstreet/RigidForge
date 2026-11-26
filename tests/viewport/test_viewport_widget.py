@@ -13,7 +13,14 @@ from pytestqt.qtbot import QtBot
 
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.viewport.scene import PartDisplay
-from rigidforge.viewport.theme import SELECTED_COLOUR
+from rigidforge.viewport.theme import (
+    EDGE_WIDTH,
+    SELECTED_COLOUR,
+    SELECTED_EDGE_WIDTH,
+    SELECTED_MARKER_COLOUR,
+    edge_colour,
+    selected_tint,
+)
 from rigidforge.viewport.widget import Pick, Viewport
 
 pytestmark = pytest.mark.gui
@@ -116,11 +123,61 @@ def test_highlight_recolours_selected_parts(viewport: Viewport, servo: LoadedSte
     chosen = {items[0].part_id, items[3].part_id}
     viewport.highlight(chosen | {uuid.uuid4()})  # unknown ids are ignored
     assert viewport.highlighted == chosen
+    renderer = viewport.plotter.renderer
     for part_id, view in viewport.parts.items():
-        expected = SELECTED_COLOUR if part_id in chosen else view.colour
+        selected = part_id in chosen
+        expected = selected_tint(view.colour) if selected else view.colour
         assert view.actor.prop.color.float_rgb == pytest.approx(expected, abs=1e-2)
-    viewport.sync(items[1:])  # a removed part leaves the highlight
+        edges = view.edges.GetProperty()
+        assert edges.GetColor() == pytest.approx(
+            SELECTED_COLOUR if selected else edge_colour(view.colour)
+        )
+        assert edges.GetLineWidth() == (SELECTED_EDGE_WIDTH if selected else EDGE_WIDTH)
+        assert (view.silhouette is not None) == selected
+        if view.silhouette is not None:
+            assert view.silhouette.GetProperty().GetColor() == pytest.approx(SELECTED_COLOUR)
+            assert renderer.GetActors().IsItemPresent(view.silhouette)
+    outline = viewport.parts[items[0].part_id].silhouette
+    viewport.sync(items[1:])  # a removed part leaves the highlight, with its outline
     assert viewport.highlighted == {items[3].part_id}
+    assert not renderer.GetActors().IsItemPresent(outline)
+    viewport.highlight(())
+    assert all(view.silhouette is None for view in viewport.parts.values())
+
+
+def test_every_part_has_edges_placed_and_hidden_with_it(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    items = displays(servo)
+    viewport.sync(items)
+    for display in items:
+        view = viewport.parts[display.part_id]
+        assert not view.edges.GetPickable()
+        assert view.edges.GetMapper().GetInput().GetNumberOfLines() > 0
+        assert np.allclose(_matrix(view.edges), display.transform)
+    moved = items[0]
+    shifted = moved.transform.copy()
+    shifted[:3, 3] += (0.05, 0.0, 0.0)
+    viewport.highlight({moved.part_id})
+    viewport.sync([PartDisplay(**{**moved.__dict__, "transform": shifted}), *items[1:]])
+    view = viewport.parts[moved.part_id]
+    assert np.allclose(_matrix(view.edges), shifted)
+    assert view.silhouette is not None and np.allclose(_matrix(view.silhouette), shifted)
+    viewport.set_visible({items[1].part_id})
+    assert not view.edges.GetVisibility() and not view.silhouette.GetVisibility()
+    assert viewport.parts[items[1].part_id].edges.GetVisibility()
+    viewport.set_visible(None)
+    assert view.edges.GetVisibility()
+
+
+def test_a_headlight_is_added(viewport: Viewport) -> None:
+    assert viewport.headlight.is_headlight
+    assert viewport.headlight in viewport.plotter.renderer.lights
+
+
+def _matrix(actor: object) -> np.ndarray:
+    m = actor.GetUserMatrix()  # type: ignore[attr-defined]
+    return np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
 
 
 def test_pick_part_at_its_projected_centre(
@@ -347,7 +404,7 @@ def test_joint_origin_spheres_follow_frames_selection_and_option(
     colour = viewport.origin_spheres[a].GetProperty().GetColor()
     assert tuple(colour) == pytest.approx(JOINT_ORIGIN_COLOUR)
     selected = viewport.origin_spheres[b].GetProperty().GetColor()
-    assert tuple(selected) == pytest.approx(SELECTED_COLOUR)
+    assert tuple(selected) == pytest.approx(SELECTED_MARKER_COLOUR)
     assert viewport._overlay.GetActors().IsItemPresent(viewport.origin_spheres[a])
     centre = viewport.origin_spheres[b].GetCenter()
     assert centre == pytest.approx((0.01, 0.0, 0.0), abs=1e-9)
@@ -380,7 +437,7 @@ def test_link_origin_spheres_are_picked_before_the_parts(qtbot: QtBot, viewport:
     colour = viewport.link_spheres[link].GetProperty().GetColor()
     assert tuple(colour) == pytest.approx(LINK_ORIGIN_COLOUR)
     selected = viewport.link_spheres[other].GetProperty().GetColor()
-    assert tuple(selected) == pytest.approx(SELECTED_COLOUR)
+    assert tuple(selected) == pytest.approx(SELECTED_MARKER_COLOUR)
     coordinate = vtkCoordinate()
     coordinate.SetCoordinateSystemToWorld()
     coordinate.SetValue(0.02, 0.015, 0.01)
