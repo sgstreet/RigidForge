@@ -74,13 +74,14 @@ from rigidforge.viewport.theme import (
     edge_colour,
     selected_tint,
 )
+from rigidforge.viewport.view_cube import REGIONS, ViewCube, region_view
 
 EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
 """The default hint while nothing is drawn; the window may set another (``set_hint``)."""
 _HINT_NAME = "empty_hint"
 _CAMERA_KEYS = ("position", "focal_point", "view_up")
-AXES_VIEWPORT = (0.84, 0.78, 1.0, 1.0)
-"""The orientation axes, in the upper right corner (normalised viewport coordinates)."""
+AXES_VIEWPORT = (0.86, 0.76, 1.0, 1.0)
+"""The view cube with its axes, in the upper right corner (normalised viewport coordinates)."""
 DEFAULT_VIEW = (-1.0, -1.0, 1.0)
 """From the camera toward the scene's centre it looks along (1, 1, -1): isometric from the
 -x, -y side, so +x points to the upper right, +y to the upper left and +z up (M2 task 18)."""
@@ -246,7 +247,6 @@ class Viewport(QWidget):
         self.plotter = _Interactor(self)
         layout.addWidget(self.plotter)
         self.plotter.set_background(VIEWPORT_BOTTOM, top=VIEWPORT_TOP)
-        self.plotter.add_axes(interactive=False, viewport=AXES_VIEWPORT)
         self.plotter.view_vector(DEFAULT_VIEW, viewup=(0.0, 0.0, 1.0), render=False)
         self.options = ViewOptions()
         self.headlight = pv.Light(
@@ -290,9 +290,16 @@ class Viewport(QWidget):
         self._axis_layer.InteractiveOff()
         self._axis_layer.SetActiveCamera(self.plotter.renderer.GetActiveCamera())
         render_window = self.plotter.render_window
-        render_window.SetNumberOfLayers(max(3, render_window.GetNumberOfLayers()))
+        # The view cube (task 19), drawn last in its corner; it stands in for the axes.
+        self.view_cube = ViewCube(AXES_VIEWPORT, layer=3)
+        render_window.SetNumberOfLayers(max(4, render_window.GetNumberOfLayers()))
         render_window.AddRenderer(self._overlay)
         render_window.AddRenderer(self._axis_layer)
+        render_window.AddRenderer(self.view_cube.renderer)
+        self.plotter.renderer.AddObserver(
+            "StartEvent",
+            lambda *_: self.view_cube.follow(self.plotter.renderer.GetActiveCamera()),
+        )
         self._aid: vtkActor | None = None
         self.joints: dict[UUID, vtkActor] = {}
         """Each joint's frame triad (x red, y green, z blue), in the overlay layer."""
@@ -955,6 +962,13 @@ class Viewport(QWidget):
             self.clear_hover()
 
     def _on_mouse_move(self, *_: object) -> None:
+        if self._press is None:
+            x, y = self._event_position()
+            region = self._cube_region(x, y)
+            if self.view_cube.set_hovered(region):
+                self.plotter.render()
+            if region is not None:
+                return
         if not self._hover_enabled or self._press is not None:
             return
         self._hover_at = self._event_position()
@@ -1055,6 +1069,10 @@ class Viewport(QWidget):
         x, y = self._event_position()
         if abs(x - start[0]) > CLICK_SLOP_PX or abs(y - start[1]) > CLICK_SLOP_PX:
             return  # a drag: the camera moved
+        region = self._cube_region(x, y)
+        if region is not None:
+            self.look_from(REGIONS[region])
+            return
         additive = bool(self.plotter.iren.interactor.GetControlKey())
         self.clicked.emit(self.pick(x, y), additive)
 
@@ -1068,6 +1086,29 @@ class Viewport(QWidget):
         if bounds is not None:
             self.plotter.reset_camera(bounds=bounds.tolist(), render=False)
         self.plotter.reset_camera_clipping_range()
+        self.plotter.render()
+
+    def _cube_region(self, x: int, y: int) -> int | None:
+        """The view cube region at (x, y). The cube is turned to the camera first: renders
+        are queued, so it may not have been drawn since the camera last moved."""
+        if not self.view_cube.contains(x, y):
+            return None
+        self.view_cube.follow(self.plotter.renderer.GetActiveCamera())
+        return self.view_cube.region_at(x, y)
+
+    def look_from(self, direction: tuple[int, int, int]) -> None:
+        """Turn the camera to look at the scene from ``direction`` (a view cube region),
+        keeping its focal point and distance. With the turntable, straight down or up
+        stops at its margin."""
+        camera = self.plotter.renderer.GetActiveCamera()
+        focal = np.asarray(camera.GetFocalPoint(), dtype=np.float64)
+        distance = float(np.linalg.norm(np.subtract(camera.GetPosition(), focal))) or 1.0
+        towards, up = region_view(direction)
+        camera.SetPosition(*(focal + towards * distance))
+        camera.SetViewUp(*up)
+        if self._rotate_style == "turntable":
+            self._upright()
+        self.plotter.renderer.ResetCameraClippingRange()
         self.plotter.render()
 
     def camera_state(self) -> dict[str, Any]:

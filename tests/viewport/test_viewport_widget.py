@@ -576,7 +576,7 @@ def test_camera_options_set_projection_and_rotate_style(
     assert not camera.parallel_projection and viewport.rotate_style == "trackball"
 
 
-def test_default_view_points_x_to_the_upper_right_with_axes_up_there(
+def test_default_view_points_x_to_the_upper_right_with_the_cube_up_there(
     qtbot: QtBot, viewport: Viewport, servo: LoadedStep
 ) -> None:
     from vtkmodules.vtkRenderingCore import vtkCoordinate
@@ -604,7 +604,7 @@ def test_default_view_points_x_to_the_upper_right_with_axes_up_there(
     assert abs(z[0]) < 1e-6 and z[1] > 0  # straight up
     x0, y0, x1, y1 = AXES_VIEWPORT
     assert x1 == 1.0 and y1 == 1.0 and x0 > 0.5 and y0 > 0.5
-    assert viewport.plotter.renderer.axes_widget.GetViewport() == pytest.approx(AXES_VIEWPORT)
+    assert viewport.view_cube.renderer.GetViewport() == pytest.approx(AXES_VIEWPORT)
 
 
 def _drag(viewport: Viewport, dx: int, dy: int, steps: int = 40) -> None:
@@ -677,3 +677,73 @@ def test_switching_to_turntable_stands_the_camera_upright(
     direction = _view_direction(viewport)
     assert direction[2] == pytest.approx(-math.cos(math.radians(TURNTABLE_MARGIN_DEG)))
     assert viewport.plotter.camera.up == pytest.approx((0.0, 0.0, 1.0))
+
+
+def _cube_centre(viewport: Viewport) -> tuple[int, int]:
+    width, height = viewport.plotter.render_window.GetSize()
+    x0, y0, x1, y1 = viewport.view_cube.renderer.GetViewport()
+    return int((x0 + x1) / 2 * width), int((y0 + y1) / 2 * height)
+
+
+def test_view_cube_follows_the_camera_and_picks_the_region_in_front(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    from rigidforge.viewport.view_cube import REGIONS
+
+    _shown(viewport, qtbot)
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    viewport.plotter.render()
+    cube = viewport.view_cube.renderer.GetActiveCamera()
+    own = np.subtract(cube.GetPosition(), cube.GetFocalPoint())
+    main = _view_direction(viewport)
+    assert np.allclose(own / np.linalg.norm(own), -main, atol=1e-9)
+    region = viewport._cube_region(*_cube_centre(viewport))
+    assert region is not None and REGIONS[region] == (-1, -1, 1)  # the corner facing us
+    assert viewport._cube_region(5, 5) is None  # far from the corner
+
+
+def test_clicking_the_view_cube_turns_the_camera_not_the_selection(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    _shown(viewport, qtbot)
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    viewport.plotter.render()
+    focal = np.asarray(viewport.plotter.camera.focal_point)
+    clicks: list[object] = []
+    viewport.clicked.connect(lambda pick, _additive: clicks.append(pick))
+    iren = viewport.plotter.iren.interactor
+    viewport.look_from((0, 0, 1))  # top: the cube shows its TOP face in the middle
+    viewport.plotter.render()
+    viewport.look_from((1, 0, 0))
+    viewport.plotter.render()
+    x, y = _cube_centre(viewport)
+    iren.SetEventInformation(x, y)
+    viewport._on_mouse_move()
+    hovered = viewport.view_cube.hovered
+    assert hovered is not None
+    iren.InvokeEvent("LeftButtonPressEvent")
+    iren.InvokeEvent("LeftButtonReleaseEvent")
+    assert clicks == []  # the cube took the click
+    assert _view_direction(viewport) == pytest.approx((-1.0, 0.0, 0.0), abs=1e-6)
+    assert np.allclose(viewport.plotter.camera.focal_point, focal)
+
+
+def test_looking_from_each_kind_of_region(viewport: Viewport, servo: LoadedStep) -> None:
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    distance = viewport.plotter.camera.distance
+    viewport.look_from((0, 0, 1))  # top: straight down, +y up on screen
+    assert _view_direction(viewport) == pytest.approx((0.0, 0.0, -1.0))
+    assert viewport.plotter.camera.up == pytest.approx((0.0, 1.0, 0.0))
+    viewport.look_from((1, -1, 0))  # an edge: between front and right, level
+    assert _view_direction(viewport) == pytest.approx((-1 / math.sqrt(2), 1 / math.sqrt(2), 0.0))
+    assert viewport.plotter.camera.up == pytest.approx((0.0, 0.0, 1.0))
+    assert viewport.plotter.camera.distance == pytest.approx(distance)
+    viewport.set_options(ViewOptions(rotate_style="turntable"))
+    viewport.look_from((0, 0, -1))  # bottom, with the turntable: stops at its margin
+    from rigidforge.viewport.widget import TURNTABLE_MARGIN_DEG
+
+    z = _view_direction(viewport)[2]
+    assert z == pytest.approx(math.cos(math.radians(TURNTABLE_MARGIN_DEG)))
