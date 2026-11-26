@@ -43,17 +43,15 @@ def test_dialog_previews_names_and_blocks_clashes(qtbot: QtBot) -> None:
     coxa = model.links[1]
     dialog = DuplicateDialog(model, [coxa.id])
     qtbot.addWidget(dialog)
-    assert dialog.request().links == (coxa.id, model.links[2].id)  # the femur below
+    assert dialog.request().links == (coxa.id,)  # only the selection, not the femur below
     assert dialog.ok.isEnabled()
     dialog.replace_edit.setText("r1_")
     top = dialog.preview.topLevelItem(0)
-    assert top is not None and top.text(0) == "Links (2)"
+    assert top is not None and top.text(0) == "Links (1)"
     child = top.child(0)
     assert child is not None and (child.text(0), child.text(1)) == ("l1_coxa", "r1_coxa")
     dialog.replace_edit.setText("l1_")  # unchanged names: taken
     assert not dialog.ok.isEnabled() and "already used" in dialog.problems.text()
-    dialog.below.setChecked(False)
-    assert dialog.request().links == (coxa.id,)
 
 
 def test_duplicate_action_copies_and_selects_in_one_undo_step(qtbot: QtBot) -> None:
@@ -100,3 +98,26 @@ def test_parent_origin_choice_moves_the_copy(qtbot: QtBot) -> None:
     joint = doc.joint(hip.id)
     assert joint is not None and joint.parent_origin is None
     assert link_world_transforms(doc.model)[copy][0, 3] == pytest.approx(-0.05)
+
+
+def test_selecting_the_body_copies_only_the_body(qtbot: QtBot) -> None:
+    """User report: selecting one link duplicated every link below it."""
+    model = two_mount_leg()
+    body = model.links[0]
+    dialog = DuplicateDialog(model, [body.id])
+    qtbot.addWidget(dialog)
+    assert dialog.request().links == (body.id,)
+    assert not dialog.below.isChecked()
+
+
+def test_the_links_below_come_only_when_asked(qtbot: QtBot) -> None:
+    model = two_mount_leg()
+    _body, coxa, femur = model.links
+    dialog = DuplicateDialog(model, [coxa.id])
+    qtbot.addWidget(dialog)
+    dialog.below.setChecked(True)
+    assert dialog.request().links == (coxa.id, femur.id)
+    top = dialog.preview.topLevelItem(0)
+    assert top is not None and top.text(0) == "Links (2)"
+    dialog.below.setChecked(False)
+    assert dialog.request().links == (coxa.id,)

@@ -1,7 +1,8 @@
 """Edit > Duplicate: copy links with their joints, joint origins and parts (M2 task 22).
 
 The dialog collects a ``RenameRule`` (find and replace, prefix, suffix) and whether the
-links below the selection come too, and previews every new name with ``plan_duplicate``.
+links below the selection come too (off by default), and previews every new name with
+``plan_duplicate``.
 Name clashes are listed and keep Duplicate disabled. The copy is one undo step
 (``core.duplicate.duplicate_links``); a joint into the selection from outside is copied
 too, so the copy hangs off the same parent, ready to be moved with the joint's Parent
@@ -67,18 +68,21 @@ class DuplicateDialog(QDialog):
         self.selected = links
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "Copies the links with their joints, joint origins and parts. A joint from "
+            "Copies the selected links, with their joint origins and parts and the joints "
+            "between them (tick the option below to take the links below them too). A "
+            "joint from "
             "outside the selection comes too, so the copy hangs off the same parent; then "
             "choose another Parent origin on that joint to move it."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
-        self.below = QCheckBox("Include the links below the selection")
+        self.below = QCheckBox("Also copy the links below the selection")
         self.below.setObjectName("duplicate_below")
-        self.below.setChecked(True)
+        self.below.setToolTip("Every link jointed below the selected ones, for example a whole leg")
+        self.below.setChecked(False)  # off: only the selection (user report, 2026-11-26)
         form.addRow(self.below)
-        names = [lk.name for lk in model.links if lk.id in set(self._links())]
+        names = [lk.name for lk in model.links if lk.id in set(links)]
         guess = suggested_rule(names)
         self.find_edit = QLineEdit(guess.find)
         self.replace_edit = QLineEdit(guess.replace)
@@ -112,6 +116,9 @@ class DuplicateDialog(QDialog):
         self.update_preview()
 
     def _links(self) -> list[UUID]:
+        """The selected links, plus those below them when the option is on. It is off by
+        default: on by default it copied the whole robot when one root link was selected
+        (user report)."""
         below = getattr(self, "below", None)
         if below is not None and below.isChecked():
             return with_subtrees(self.model, self.selected)

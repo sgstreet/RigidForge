@@ -100,6 +100,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 24 | GNOME-like look | TODO (open before starting: how far to go) |
 | 25 | Ctrl+C stops the GUI | TODO |
 | 26 | Faster project and STEP loading | TODO |
+| 27 | Link groups in the project tree | TODO |
 
 ## M1 status (done, tag `m1`)
 
@@ -390,7 +391,7 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 
 ### M2 task 22: duplicate links and joints
 
-- [ ] On a project with a body and one leg jointed to it at a body joint origin (mount), select the leg's first link (coxa) and press Ctrl+D (or Edit > Duplicate, or right-click > Duplicate): the dialog previews the copies of the coxa and every link below it, their joints (including the joint from the body) and joint origins, with names from Find/Replace (pre-filled from the shared prefix). Type r1_ in Replace with: the preview follows. A name already in use shows a problem and greys out Duplicate.
+- [ ] On a project with a body and one leg jointed to it at a body joint origin (mount), select all of the leg's links in the tree (Ctrl+click) and press Ctrl+D (or Edit > Duplicate, or right-click > Duplicate): the dialog previews copies of exactly the selected links, the joints between them, the joint from the body, and their joint origins; selecting only one link copies only that link. Tick "Also copy the links below the selection" with only the coxa selected: the preview adds the links below it (the whole leg); untick: back to the coxa alone, with names from Find/Replace (pre-filled from the shared prefix). Type r1_ in Replace with: the preview follows. A name already in use shows a problem and greys out Duplicate.
 - [ ] Duplicate: the copies appear in the tree under the body, selected, sitting exactly on the original leg; parts keep their names and colours; Ctrl+Z removes them all in one step.
 - [ ] Select the copied joint from the body: Properties shows Parent origin = the original mount; choose another of the body's joint origins: the copied leg moves there. Choose "(none: ...)": it stays where it is, with its numeric origin editable again.
 - [ ] Changing a mass, a joint limit or a part placement on the copy leaves the original unchanged (plain copies).
@@ -518,3 +519,5 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user found mass and material confusing: Material is now a mass source beside Density (typed); the CAD material is a hint with one Use it button inside the Mass group; the separate Material group and the old Part.material row are gone. Then the user found the hint clipped: it now has its own row above the Use it button (a wrapped label beside a button in one row was cut short by the panel's height-for-width sizing). Then (user, brass insert): when the library material of the CAD name has a different density, the hint offers both "Use library Brass (8500)" and "Use 8490 kg/m³". Tests: 3 rewritten, 3 new. All checks pass (643 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user request: tasks 25 (Ctrl+C in the terminal stops the GUI) and 26 (faster project and STEP loading) added; numbered 25 and 26 at the user's choice. Also fixed task 20's status row, which still said TODO.
 - 2026-11-26: task 22 done with the user's answers (plain copies; the incoming joint copied to the same parent, then re-pointed with a new Parent origin choice; no mirroring; enhancement issues sgstreet/RigidForge#3 and #4 filed): `core.duplicate` (copy with remapped ids and a rename rule, checked names), `set_joint_parent_origin`, Edit > Duplicate (Ctrl+D) with a preview dialog, and Parent origin in the joint's properties. Shared test model `rigidforge.testing.models.two_mount_leg`. Tests: 10 new. All checks pass (653 passed, 1 skipped). Next: task 23 (context menus and shortcuts).
+- 2026-11-26: user report: selecting one link duplicated every link below it (the "Include the links below the selection" option was on by default). Then at the user's request the option came back, off by default ("Also copy the links below the selection"): by default only the selected links are copied. Tests: 2 new, 2 updated. All checks pass (655 passed, 1 skipped). Committed at the user's request.
+- 2026-11-26: user request: task 27 (link groups in the project tree, organisational only; export mapping with sgstreet/RigidForge#3) added to the plan.

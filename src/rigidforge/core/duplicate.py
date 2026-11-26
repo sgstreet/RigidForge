@@ -4,7 +4,8 @@ Decided by the user (2026-11-26): the copies are plain and independent (an edit 
 copy does not reach the original; one definition placed several times is enhancement
 sgstreet/RigidForge#3), and they are not mirrored (#4).
 
-What is copied, for the selected links:
+What is copied, for the selected links (by default only those; the dialog can add every
+link below them with ``with_subtrees``):
 
 - the links (placement, inertia override and extensions included) and their joint
   origins and parts; parts keep their names and reuse the same assets;
@@ -63,7 +64,8 @@ class DuplicatePlan:
 
 
 def with_subtrees(model: RobotModel, link_ids: Iterable[UUID]) -> list[UUID]:
-    """These links and every link jointed below them, in model order."""
+    """These links and every link jointed below them, in model order (the dialog's
+    optional "Also copy the links below the selection")."""
     wanted = set(link_ids)
     children: dict[UUID, list[UUID]] = {}
     for joint in model.joints:
