@@ -14,7 +14,7 @@ on every frame of a link at once. Other mixed selections show a count only.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -339,11 +339,13 @@ class PropertyPanel(QScrollArea):
             frame = "link" if link else "import frame"
             self._pose_group(
                 layout,
-                f"Placement (in its {frame})",
+                "Placement",
                 "placement",
                 first.placement,
-                lambda pose: self._set(first.id, "placement", pose, f"Move {first.name}"),
+                (first.id, "placement", first.name),
+                frame=f"the {frame}",
                 editable=editable,
+                reset="Reset" if editable else None,
                 note=None
                 if editable
                 else "Part of a multi-part STEP assembly: its position comes from CAD. "
@@ -676,10 +678,12 @@ class PropertyPanel(QScrollArea):
         if parent_joint is None:
             self._pose_group(
                 layout,
-                "Placement (in the world)",
+                "Placement",
                 "placement",
                 link.placement,
-                lambda pose: self._set(link.id, "placement", pose, f"Move {link.name}"),
+                (link.id, "placement", link.name),
+                frame="the world",
+                reset="Reset",
                 note="Moves the link, its parts and everything jointed below it.",
             )
         else:
@@ -708,16 +712,6 @@ class PropertyPanel(QScrollArea):
         The fields show and set that rotation and shift; the buttons turn it by 90 degrees,
         centre it, or reset it to CAD. The link frame (axes, placement, joints) never moves.
         """
-        box = QGroupBox("Orient geometry")
-        outer = QVBoxLayout(box)
-        layout.addWidget(box)
-        outer.addWidget(
-            _wrapped(
-                "Turns or shifts all of this link's parts inside the link, about the link "
-                "origin, relative to where they were imported. The link's axes, placement "
-                "and joints stay where they are."
-            )
-        )
         doc = self.document
         offset = doc.link_geometry_offset(link.id)
         cad = doc.cad_placements(link.id)
@@ -729,38 +723,6 @@ class PropertyPanel(QScrollArea):
                 f"{what} {link.name} geometry",
                 merge,
                 lambda m: edits.reorient_link_geometry(m, link.id, delta),
-            )
-
-        outer.addLayout(
-            self._turn_buttons(
-                "orient",
-                "Rotate the geometry {deg} degrees about the link's {axis} axis",
-                lambda turn: move_by(turn, "Rotate"),
-            )
-        )
-
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        outer.addLayout(form)
-        if offset is None:
-            form.addRow(
-                _wrapped(
-                    "Rotation and shift: the parts were moved separately, so there is no "
-                    "single value. The buttons still work; Reset to CAD puts every part back."
-                    if cad
-                    else "Rotation and shift: the geometry is not loaded."
-                )
-            )
-        else:
-            current = offset
-            self._rotation_shift_rows(
-                form,
-                "orient",
-                current,
-                "CAD",
-                lambda target, f: move_by(
-                    target @ np.linalg.inv(current), "Orient", f"{link.id}:orient:{f}"
-                ),
             )
 
         def centre() -> None:
@@ -781,81 +743,170 @@ class PropertyPanel(QScrollArea):
                 lambda m: edits.set_part_placements(m, cad),
             )
 
-        buttons = QHBoxLayout()
-        for text, key, slot, enabled in (
+        title = "Orient geometry"
+        note = (
+            "Turns or shifts all of this link's parts inside the link, relative to where they "
+            "were imported (CAD). Turns are about the link origin. The link's axes, placement "
+            "and joints stay where they are."
+        )
+        extra: list[tuple[str, str, Callable[[], object], bool]] = [
             ("Centre on link origin", "orient.centre", centre, True),
             ("Reset to CAD", "orient.reset", reset, bool(cad)),
-        ):
-            button = QPushButton(text)
-            button.setEnabled(enabled)
-            self.fields[key] = button
-            button.clicked.connect(lambda _c=False, f=slot: f())
-            buttons.addWidget(button)
-        outer.addLayout(buttons)
+        ]
+        if offset is None:
+            note += (
+                " The parts were moved separately, so there is no single value to show; "
+                "Reset to CAD puts every part back."
+                if cad
+                else " The geometry is not loaded."
+            )
+            current = np.eye(4)
+        else:
+            current = offset
+        self._frame_editor(
+            layout,
+            title,
+            "orient",
+            current,
+            lambda target, what, group: move_by(
+                target @ np.linalg.inv(current),
+                what,
+                f"{link.id}:orient:{group}" if group else None,
+            ),
+            frame="the link (from CAD)",
+            note=note,
+            show_fields=offset is not None,  # no single value: the buttons still work
+            turn_about_origin=True,
+            extra=extra,
+        )
 
-    def _turn_buttons(
-        self, key: str, tip: str, on_turn: Callable[[NDArray[np.float64]], object]
-    ) -> QGridLayout:
-        """X/Y/Z +90 and -90 degree buttons; ``on_turn`` gets the 4x4 rotation."""
+    def _frame_editor(
+        self,
+        layout: QVBoxLayout,
+        title: str,
+        key: str,
+        current: NDArray[np.float64],
+        on_set: Callable[[NDArray[np.float64], str, str | None], object],
+        *,
+        frame: str,
+        note: str | None = None,
+        editable: bool = True,
+        show_fields: bool = True,
+        turn_about_origin: bool = False,
+        reset: tuple[str, NDArray[np.float64] | None, str] | None = None,
+        extra: Sequence[tuple[str, str, Callable[[], object], bool]] = (),
+    ) -> None:
+        """The one editor for every frame or offset in the panel (M2 task 17).
+
+        A group titled ``title`` with an optional note, then Position (mm) and Rotation
+        (roll, pitch, yaw about x, y, z in deg) of ``current`` relative to ``frame``, then
+        X/Y/Z +90 and -90 degree turn buttons, then any reset and ``extra`` buttons. Read-only
+        frames show the same fields, disabled, and no buttons; ``show_fields`` false leaves
+        out the fields but keeps the buttons (when there is no single value to show).
+
+        ``on_set(target, what, merge_key_suffix)`` gets the new 4x4: typing gives the whole
+        transform from the fields ("Move" or "Rotate", with the field group as suffix, so
+        stepping a field is one undo step); a turn gives ``turn @ current`` with the
+        position kept ("Rotate", in place about the frame's own origin) or, with
+        ``turn_about_origin``, the position turned too (about the origin of ``frame``).
+        ``reset`` is (button text, target or ``None`` to disable, tooltip); it is disabled
+        when already there. Setting the value it already has is the caller's no-op.
+        """
+        box = QGroupBox(title)
+        outer = QVBoxLayout(box)
+        layout.addWidget(box)
+        if note:
+            outer.addWidget(_wrapped(note))
+        form = QFormLayout()
+        # Labels above the three fields, so x, y and z each get a third of the dock's width.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        outer.addLayout(form)
+        values = {
+            "xyz": [float(v) * MM for v in current[:3, 3]],
+            "rpy": [math.degrees(v) for v in rpy_from_rotation(current[:3, :3])],
+        }
+        spins: dict[str, list[QDoubleSpinBox]] = {"xyz": [], "rpy": []}
+        rows = (
+            ("xyz", f"Position in {frame} (mm)", "Along x, y, z"),
+            ("rpy", f"Rotation in {frame} (deg)", "Roll, pitch, yaw about x, y, z"),
+        )
+        for group, label, tip in rows if show_fields else ():
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            for axis, value in zip("xyz", values[group], strict=True):
+                spin = _spin(value, -1e6, 1e6, 3)
+                # Three across a narrow dock: no arrow buttons (typing and the wheel work).
+                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+                spin.setMinimumWidth(48)
+                spin.setToolTip(tip)
+                spin.setEnabled(editable)
+                if editable:
+                    self.fields[f"{key}.{group}.{axis}"] = spin
+                spins[group].append(spin)
+                line.addWidget(spin)
+            form.addRow(label, row)
+        if not editable:
+            return
+
+        def typed(group: str) -> None:
+            target = np.eye(4)
+            target[:3, :3] = rotation_from_rpy(*(math.radians(x.value()) for x in spins["rpy"]))
+            target[:3, 3] = [x.value() / MM for x in spins["xyz"]]
+            on_set(target, "Move" if group == "xyz" else "Rotate", group)
+
+        for group in ("xyz", "rpy"):
+            for spin in spins[group]:
+                spin.valueChanged.connect(lambda _v, g=group: typed(g))
+
+        def turned(rotation: NDArray[np.float64]) -> None:
+            target = rotation @ current
+            if not turn_about_origin:
+                target[:3, 3] = current[:3, 3]
+            on_set(target, "Rotate", None)
+
         grid = QGridLayout()
-        for row, axis in enumerate("xyz"):
-            for column, degrees in enumerate((90, -90)):
+        for row_index, degrees in enumerate((90, -90)):
+            for column, axis in enumerate("xyz"):
                 button = QPushButton(f"{axis.upper()} {degrees:+d}\u00b0")
-                button.setToolTip(tip.format(deg=f"{degrees:+d}", axis=axis))
+                about = f"the origin of {frame}" if turn_about_origin else "its own origin"
+                button.setToolTip(
+                    f"Turn {degrees:+d} degrees about the {axis} axis of {frame}, about {about}"
+                )
                 self.fields[f"{key}.{axis}{degrees:+d}"] = button
                 rpy = [0.0, 0.0, 0.0]
                 rpy["xyz".index(axis)] = math.radians(degrees)
                 turn = np.eye(4)
                 turn[:3, :3] = rotation_from_rpy(*rpy)
-                button.clicked.connect(lambda _c=False, m=turn: on_turn(m))
-                grid.addWidget(button, row, column)
-        return grid
+                button.clicked.connect(lambda _c=False, m=turn: turned(m))
+                grid.addWidget(button, row_index, column)
+        outer.addLayout(grid)
 
-    def _rotation_shift_rows(
-        self,
-        form: QFormLayout,
-        key: str,
-        current: NDArray[np.float64],
-        reference: str,
-        on_set: Callable[[NDArray[np.float64], str], object],
-    ) -> None:
-        """Rotation (roll, pitch, yaw in deg) and shift (mm) of ``current``, relative to
-        ``reference``. Typing sets the whole transform; ``on_set`` gets it and the field
-        group ("rpy" or "xyz", for the merge key)."""
-        values = {
-            "rpy": [math.degrees(v) for v in rpy_from_rotation(current[:3, :3])],
-            "xyz": [float(v) * MM for v in current[:3, 3]],
-        }
-        spins: dict[str, list[QDoubleSpinBox]] = {}
-        for group, label in (
-            ("rpy", f"Rotation from {reference} (deg)"),
-            ("xyz", f"Shift from {reference} (mm)"),
-        ):
-            row_widget = QWidget()
-            line = QHBoxLayout(row_widget)
-            line.setContentsMargins(0, 0, 0, 0)
-            spins[group] = []
-            for axis, value in zip("xyz", values[group], strict=True):
-                spin = _spin(value, -1e6, 1e6, 3)
-                spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-                spin.setMinimumWidth(48)
-                spin.setToolTip(
-                    {"rpy": "Roll, pitch, yaw about x, y, z", "xyz": "Along x, y, z"}[group]
-                )
-                self.fields[f"{key}.{group}.{axis}"] = spin
-                spins[group].append(spin)
-                line.addWidget(spin)
-            form.addRow(label, row_widget)
+        buttons = list(extra)
+        if reset is not None:
+            text, target, tip = reset
+            at = target is not None and np.allclose(current, target, atol=1e-12)
 
-        def changed(group: str) -> None:
-            target = np.eye(4)
-            target[:3, :3] = rotation_from_rpy(*(math.radians(x.value()) for x in spins["rpy"]))
-            target[:3, 3] = [x.value() / MM for x in spins["xyz"]]
-            on_set(target, group)
+            def do_reset(target: NDArray[np.float64] | None = target) -> None:
+                if target is not None:
+                    on_set(target, "Reset", None)
 
-        for group in ("rpy", "xyz"):
-            for spin in spins[group]:
-                spin.valueChanged.connect(lambda _v, g=group: changed(g))
+            buttons.append((text, f"{key}.reset", do_reset, target is not None and not at))
+            reset_tip = tip
+        else:
+            reset_tip = ""
+        if buttons:
+            line = QHBoxLayout()
+            for text, field_key, slot, enabled in buttons:
+                button = QPushButton(text)
+                button.setEnabled(enabled)
+                if field_key == f"{key}.reset":
+                    button.setToolTip(reset_tip)
+                button.setObjectName(field_key.replace(".", "_"))
+                self.fields[field_key] = button
+                button.clicked.connect(lambda _c=False, f=slot: f())
+                line.addWidget(button)
+            outer.addLayout(line)
 
     # -- inertia override ----------------------------------------------------------------
 
@@ -965,10 +1016,11 @@ class PropertyPanel(QScrollArea):
         child_origin = self._origin_name(joint.child_origin)
         self._pose_group(
             layout,
-            "Origin (joint frame in the parent link)",
+            "Origin (joint frame on the parent)",
             "origin",
             joint.origin,
-            lambda pose: self._set(joint.id, "origin", pose, f"Move {joint.name}"),
+            (joint.id, "origin", joint.name),
+            frame="the parent link",
             editable=parent_origin is None,
             note=(
                 f"Follows joint origin {parent_origin}: edit that joint origin to move it."
@@ -978,10 +1030,11 @@ class PropertyPanel(QScrollArea):
         )
         self._pose_group(
             layout,
-            "Child anchor (joint frame in the child link)",
+            "Child anchor (joint frame on the child)",
             "anchor",
             joint.child_anchor,
-            lambda pose: self._set(joint.id, "child_anchor", pose, f"Move {joint.name} anchor"),
+            (joint.id, "child_anchor", f"{joint.name} anchor"),
+            frame="the child link",
             editable=child_origin is None,
             note=(
                 f"Follows joint origin {child_origin}: edit that joint origin to move the child."
@@ -1029,58 +1082,32 @@ class PropertyPanel(QScrollArea):
         ]
         form.addRow("Used by:", _wrapped(", ".join(users) if users else "no joint"))
 
-        box = QGroupBox("Orient")
-        outer = QVBoxLayout(box)
-        layout.addWidget(box)
-        outer.addWidget(
-            _wrapped(
-                "Turns or shifts the joint origin relative to where it snapped, about and "
-                "along the snapped axes. Joints made from it follow."
-            )
-        )
         current = matrix_from_pose(origin.adjust)
 
-        def set_adjust(target: NDArray[np.float64], what: str, key: str | None) -> None:
+        def set_adjust(target: NDArray[np.float64], what: str, group: str | None) -> None:
             if np.allclose(target, current, atol=1e-12):
                 return  # nothing to do: no undo step either
+            key = f"{oid}:adjust:{group}" if group else None
             change(f"{what} {origin.name}", key, adjust=pose_from_matrix(target))
 
-        def turn(rotation: NDArray[np.float64]) -> None:
-            # in place: the rotation turns about the snapped axes, the shift stays
-            target = current.copy()
-            target[:3, :3] = rotation[:3, :3] @ current[:3, :3]
-            set_adjust(target, "Rotate", None)
-
-        outer.addLayout(
-            self._turn_buttons(
-                "adjust",
-                "Rotate the joint origin {deg} degrees about the snapped {axis} axis",
-                turn,
-            )
-        )
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        outer.addLayout(form)
-        self._rotation_shift_rows(
-            form,
+        self._frame_editor(
+            layout,
+            "Orient",
             "adjust",
             current,
-            "snap",
-            lambda target, group: set_adjust(target, "Orient", f"{oid}:adjust:{group}"),
+            set_adjust,
+            frame="the snapped frame",
+            note="Turns or shifts the joint origin relative to where it snapped. Joints made "
+            "from it follow.",
+            reset=("Reset to Snap", np.eye(4), "Put the joint origin back where it snapped"),
         )
-        reset = QPushButton("Reset to Snap")
-        reset.setObjectName("reset_to_snap")
-        reset.setToolTip("Put the joint origin back where it snapped")
-        reset.setEnabled(not np.allclose(current, np.eye(4), atol=1e-12))
-        self.fields["adjust.reset"] = reset
-        reset.clicked.connect(lambda: set_adjust(np.eye(4), "Reset", None))
-        outer.addWidget(reset)
         self._pose_group(
             layout,
-            "Frame in the link",
+            "Frame",
             "frame",
             pose_from_matrix(joint_origin_frame(origin)),
-            lambda _pose: None,
+            None,
+            frame="the link",
             editable=False,
         )
 
@@ -1131,45 +1158,42 @@ class PropertyPanel(QScrollArea):
         title: str,
         key: str,
         pose: Pose,
-        on_set: Callable[[Pose], object],
+        target_field: tuple[UUID, str, str] | None,
+        *,
+        frame: str,
         editable: bool = True,
         note: str | None = None,
+        reset: str | None = None,
     ) -> None:
-        """Position (mm) and roll, pitch, yaw (deg) of a pose, editable or read-only."""
-        form = self._group(layout, title)
-        # Labels above the three fields, so x, y and z each get a third of the dock's width.
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
-        if note:
-            form.addRow(_wrapped(note))
-        matrix = matrix_from_pose(pose)
-        xyz = tuple(float(v) * MM for v in matrix[:3, 3])
-        rpy = tuple(math.degrees(a) for a in rpy_from_rotation(matrix[:3, :3]))
-        if not editable:
-            form.addRow("Position (mm):", _wrapped(", ".join(f"{v:.3f}" for v in xyz)))
-            form.addRow("Roll, pitch, yaw (deg):", _wrapped(", ".join(f"{v:.3f}" for v in rpy)))
-            return
+        """A pose field of a model item (``(id, field, name)``; ``None`` for read-only)
+        edited with ``_frame_editor``; ``reset`` names a Reset button to the identity.
 
-        def set_pose(new_xyz: tuple[float, ...] | None, new_rpy: tuple[float, ...] | None) -> None:
-            t = np.eye(4)
-            t[:3, :3] = rotation_from_rpy(*(math.radians(a) for a in (new_rpy or rpy)))
-            t[:3, 3] = [v / MM for v in (new_xyz or xyz)]
-            on_set(pose_from_matrix(t))
+        Typing in one field group merges into one undo step; a turn or reset is its own."""
+        current = matrix_from_pose(pose)
 
-        self._vector_row(
-            form,
-            "Position (mm):",
-            f"{key}.xyz",
-            (xyz[0], xyz[1], xyz[2]),
-            lambda v: set_pose(v, None),
-            decimals=3,
-        )
-        self._vector_row(
-            form,
-            "Roll, pitch, yaw (deg):",
-            f"{key}.rpy",
-            (rpy[0], rpy[1], rpy[2]),
-            lambda v: set_pose(None, v),
-            decimals=3,
+        def set_pose(target: NDArray[np.float64], what: str, group: str | None) -> None:
+            if target_field is None or np.allclose(target, current, atol=1e-12):
+                return
+            item_id, field, name = target_field
+            value = pose_from_matrix(target)
+            self._apply(
+                f"{what} {name}",
+                f"{item_id}:{field}:{group}" if group else None,
+                lambda m: edits.set_fields(m, item_id, **{field: value}),
+            )
+
+        self._frame_editor(
+            layout,
+            title,
+            key,
+            current,
+            set_pose,
+            frame=frame,
+            note=note,
+            editable=editable,
+            reset=(reset, np.eye(4), f"Put it at the origin of {frame}, unturned")
+            if reset
+            else None,
         )
 
     def _limits_group(self, layout: QVBoxLayout, joint: Joint, limits: JointLimits) -> None:

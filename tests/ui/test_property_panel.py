@@ -485,3 +485,71 @@ def test_parts_weighed_together_and_how_the_mass_is_shared(qtbot: QtBot) -> None
     assert isinstance(combo, QComboBox)
     combo.setCurrentText("Density")
     assert doc.model.mass_groups == []
+
+
+def _editor(panel: PropertyPanel, title: str) -> QGroupBox:
+    body = panel.widget()
+    assert body is not None
+    boxes = [b for b in body.findChildren(QGroupBox) if b.title() == title]
+    assert len(boxes) == 1, [b.title() for b in body.findChildren(QGroupBox)]
+    return boxes[0]
+
+
+def _rows(box: QGroupBox) -> list[str]:
+    return [
+        label.text()
+        for label in box.findChildren(QLabel)
+        if label.text().startswith(("Position", "Rotation"))
+    ]
+
+
+def test_every_frame_editor_has_the_same_rows_and_turn_buttons(qtbot: QtBot) -> None:
+    """Task 17: placements, joint frames and joint origins share one editor."""
+    doc, selection, panel = _setup(qtbot)
+    base = doc.model.links[0]
+    joint = doc.model.joints[0]
+    selection.set({base.id})
+    box = _editor(panel, "Placement")
+    assert _rows(box) == ["Position in the world (mm)", "Rotation in the world (deg)"]
+    assert all(f"placement.{a}{d}" in panel.fields for a in "xyz" for d in ("+90", "-90"))
+    selection.set({joint.id})
+    for title, key, frame in (
+        ("Origin (joint frame on the parent)", "origin", "the parent link"),
+        ("Child anchor (joint frame on the child)", "anchor", "the child link"),
+    ):
+        assert _rows(_editor(panel, title)) == [
+            f"Position in {frame} (mm)",
+            f"Rotation in {frame} (deg)",
+        ]
+        assert f"{key}.z+90" in panel.fields and f"{key}.rpy.z" in panel.fields
+
+
+def test_placement_turns_in_place_and_resets(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    base = doc.model.links[0]
+    selection.set({base.id})
+    reset = panel.fields["placement.reset"]
+    assert isinstance(reset, QPushButton) and not reset.isEnabled()  # already at the origin
+    _spin(panel, "placement.xyz.x").setValue(10.0)
+    button = panel.fields["placement.z+90"]
+    assert isinstance(button, QPushButton)
+    button.click()
+    placement = doc.link(base.id).placement  # type: ignore[union-attr]
+    assert placement.xyz == pytest.approx((0.01, 0.0, 0.0))  # in place: position kept
+    assert _spin(panel, "placement.rpy.z").value() == pytest.approx(90.0)
+    reset = panel.fields["placement.reset"]
+    assert isinstance(reset, QPushButton) and reset.isEnabled()
+    reset.click()
+    assert np.allclose(link_world_transforms(doc.model)[base.id], np.eye(4))
+    doc.undo_stack.undo()  # one undo step per action
+    assert _spin(panel, "placement.rpy.z").value() == pytest.approx(90.0)
+
+
+def test_read_only_frames_show_the_same_fields_disabled(qtbot: QtBot) -> None:
+    doc, selection, panel = _setup(qtbot)
+    selection.set({doc.model.parts[2].id})  # geometry not loaded: read-only
+    box = _editor(panel, "Placement")
+    assert _rows(box) == ["Position in the import frame (mm)", "Rotation in the import frame (deg)"]
+    spins = box.findChildren(QDoubleSpinBox)
+    assert len(spins) == 6 and not any(s.isEnabled() for s in spins)
+    assert not box.findChildren(QPushButton)

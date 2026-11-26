@@ -88,7 +88,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 14 | Export dialog (with STL and COLLADA meshes) | DONE (needs GUI check; commit "M2 task 14: export dialog and mesh files") |
 | 15 | Error dialogs and empty states | DONE (needs GUI check; commit "M2 task 15: import error dialogs and empty states") |
 | 16 | Viewport colours (selection highlight, black parts) | DONE (needs GUI check; commit "M2 task 16: viewport colours") |
-| 17 | Unified orient UI | TODO |
+| 17 | Unified orient UI | DONE (needs GUI check; commit "M2 task 17: unified orient UI") |
 | 18 | Viewport axes upper right, +x to the upper right | TODO |
 | 19 | View cube | TODO |
 | 20 | Project material density library | TODO |
@@ -339,6 +339,15 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Modelling tab: set revolute limits to -150 to 150 and effort 0.6: Ctrl+J's dialog starts with them; changing a joint's type to prismatic in the property panel gives the prismatic range. Set the default density to 1270: switching a part's source to Density starts at 1270 kg/m³.
 - [ ] Projects and export tab: Background workers shows "Automatic (n)"; set 1 while a STEP import runs: the import finishes normally, and later imports run one at a time.
 
+### M2 task 17: unified orient UI
+
+- [ ] Select a root link, a single-part-file part, a joint, a joint origin, and a link with parts (Orient geometry): each frame group looks the same: optional note, "Position in ... (mm)" and "Rotation in ... (deg)" with three fields each, then X/Y/Z +90° and −90° buttons in two rows, then its reset buttons.
+- [ ] On a root link: type a position, then press Z +90°: the link turns in place (stays where it is); Reset puts it back at the world origin; each press is one Ctrl+Z.
+- [ ] On a joint: Origin and Child anchor turn buttons turn the joint frame in place; the child moves to match.
+- [ ] Orient geometry still turns about the link origin, and Centre and Reset to CAD work as before; a joint origin's Orient and Reset to Snap work as before.
+- [ ] A part of a multi-part assembly, and a joint whose origin follows a joint origin, show the same fields greyed out and no buttons.
+- [ ] The groups fit the dock without sideways scrolling.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -449,3 +458,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: tree revert committed (c717e28) at the user's request. Task 16 done with the user's choices: face edges on every part (`scene.face_edge_lines`, seams dropped, light on dark parts and dark on light ones), a headlight, and selection as a cyan tint plus cyan edges and a camera-following silhouette (`vtkPolyDataSilhouette`); the picked face and hover outline moved to lime, selected origins stay orange (`SELECTED_MARKER_COLOUR`). Edge extraction takes about 50 ms for the coxa link. Tests: 5 new. All checks pass (581 passed, 1 skipped). Next: task 17 (unified orient UI).
 - 2026-11-26: user request: Edit > Settings (Ctrl+,), kept per user in `QSettings`: viewport edges, edge width, headlight and its strength, selection style, colour and tint (`ViewOptions`, `Viewport.set_options`), recovery autosave interval, and export defaults for never-exported projects. Further preferences go there as they come up (CLAUDE.md). Tests: 7 new. All checks pass (588 passed, 1 skipped).
 - 2026-11-26: user request after a review of fixed values: Settings gained the camera projection and rotate style, joint limit defaults, the default density and the background worker count, in three tabs. Tests: 6 new. All checks pass (594 passed, 1 skipped). Committed with the Settings dialog at the user's request.
+- 2026-11-26: task 17 done: one frame editor (`_frame_editor`) for Orient geometry, joint origin Orient, placements, joint Origin and Child anchor and the read-only joint origin Frame; placements and joint frames gained turn buttons and Reset; turns and resets are their own undo steps. Tests: 3 new. All checks pass (597 passed, 1 skipped). Next: task 18 (viewport axes upper right).
