@@ -3,6 +3,7 @@
 import math
 
 from rigidforge.importers.faces import FaceInfo, SurfaceKind
+from rigidforge.importers.step import CadMaterial
 
 MM = 1000.0
 
@@ -106,3 +107,10 @@ def geometry_failures(failures: list[tuple[str, str]]) -> str:
         "missing until the files load. Check the files in the project's assets folder."
     )
     return "\n\n".join([head, "\n".join(rows), tail])
+
+
+def cad_material_text(material: CadMaterial) -> str:
+    """``PET Plastic, 1541 kg/m³`` (or the name alone when the file gives no density)."""
+    if material.density is None:
+        return f"{material.name} (no density)"
+    return f"{material.name}, {material.density:g} kg/m³"

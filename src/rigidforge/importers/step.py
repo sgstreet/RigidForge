@@ -63,6 +63,16 @@ class StepImportError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class CadMaterial:
+    """The material a STEP file gives a product (XCAF, M2 task 21): CAD defaults, not
+    checked values (the XL330's plastic case is tagged Steel)."""
+
+    name: str
+    density: float | None
+    """kg/m³, or ``None`` when the file gives none."""
+
+
+@dataclass(frozen=True)
 class StepProduct:
     """A leaf product (a part definition), with its shape in metres and no instance placement.
 
@@ -74,6 +84,7 @@ class StepProduct:
     name: str
     colour: tuple[float, float, float] | None
     shape: Any = field(repr=False, compare=False)
+    material: CadMaterial | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +166,7 @@ def read_step(path: Path | str, *, scale_to_si: float | None = None) -> StepImpo
         reader = STEPCAFControl_Reader()
         reader.SetNameMode(True)
         reader.SetColorMode(True)
+        reader.SetMatMode(True)
         if reader.ReadFile(str(path)) != IFSelect_ReturnStatus.IFSelect_RetDone:
             raise StepImportError(f"could not read STEP file: {path}")
         file_unit = _declared_unit(reader, path)
@@ -300,6 +312,46 @@ def _colour(label: Any) -> tuple[float, float, float] | None:
     return None
 
 
+DENSITY_TO_SI = 1e6
+"""OCCT keeps a material's density in g/mm³ whatever ``xstep.cascade.unit`` says: the
+hexapod files state 1541 kg/m³ (kilogram and metre units) and XCAF reports 0.001541
+(checked 2026-11-26, M2 task 21)."""
+
+
+def _material(label: Any) -> CadMaterial | None:
+    """The material linked to a product label, if any.
+
+    The link is an ``XCAFDoc`` material-reference tree node on the label, whose father is
+    the material's label. ``TDF_Label.FindAttribute`` with that GUID and a tree node
+    crashes in OCP, so the label's attributes are walked instead. Materials named with no
+    positive density (McMaster screws carry "Product Detail Link", density 0) are kept
+    as a name only; a nameless material with no density is ignored.
+    """
+    from OCP.TDF import TDF_AttributeIterator
+    from OCP.XCAFDoc import XCAFDoc, XCAFDoc_Material
+
+    guid = XCAFDoc.MaterialRefGUID_s()
+    attributes = TDF_AttributeIterator(label)
+    father = None
+    while attributes.More():
+        attribute: Any = attributes.Value()  # a TDataStd_TreeNode for this GUID
+        if attribute.ID().IsSame(guid) and attribute.HasFather():
+            father = attribute.Father()
+            break
+        attributes.Next()
+    if father is None:
+        return None
+    material = XCAFDoc_Material()
+    if not father.Label().FindAttribute(XCAFDoc_Material.GetID_s(), material):
+        return None
+    name = material.GetName().ToCString().strip() if material.GetName() is not None else ""
+    raw = float(material.GetDensity())
+    density = float(f"{raw * DENSITY_TO_SI:.9g}") if np.isfinite(raw) and raw > 0 else None
+    if density is None and name in ("", "Product Detail Link"):
+        return None
+    return CadMaterial(name or "(unnamed)", density)
+
+
 def _scaled(shape: Any, factor: float) -> Any:
     if factor == 1.0:
         return shape
@@ -343,7 +395,11 @@ def _walk_document(
         if key not in products:
             shape = XCAFDoc_ShapeTool.GetShape_s(label)
             products[key] = StepProduct(
-                key, _name(label) or path.stem, _colour(label), _scaled(shape, extra)
+                key,
+                _name(label) or path.stem,
+                _colour(label),
+                _scaled(shape, extra),
+                _material(label),
             )
         return key
 

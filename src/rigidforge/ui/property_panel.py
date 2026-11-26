@@ -71,6 +71,7 @@ from rigidforge.physics.mass import MassPropertiesError, group_densities, own_de
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import AXIS_LABELS, JointDefaults
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.text import cad_material_text
 
 MM = 1000.0
 G = 1000.0
@@ -352,6 +353,8 @@ class PropertyPanel(QScrollArea):
                 else "Part of a multi-part STEP assembly: its position comes from CAD. "
                 "Move its link instead.",
             )
+        if not many:
+            self._cad_material_group(layout, first)
         self._mass_group(layout, parts, "Mass")
         self._export_group(layout, parts, "Export")
         if not many:
@@ -450,6 +453,77 @@ class PropertyPanel(QScrollArea):
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
             mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
         self._derived_mass_row(mass, parts)
+
+    def _cad_material_group(self, layout: QVBoxLayout, part: Part) -> None:
+        """The material the part's STEP file names (M2 task 21), and buttons to take its
+        density: typed, from the library material of the same name, or by adding it to the
+        library. Like other mass edits they reach the parts with the same name."""
+        doc = self.document
+        material = doc.cad_material(part.id)
+        if material is None and part.material is None:
+            return
+        form = self._group(layout, "Material")
+        if part.material is not None:
+            form.addRow("Material:", _wrapped(part.material))
+        if material is None:
+            loaded = doc.geometry_loaded(part.id)
+            form.addRow(
+                "From CAD:", _wrapped("none in the file" if loaded else "geometry not loaded")
+            )
+            return
+        label = _wrapped(cad_material_text(material))
+        label.setToolTip("As the STEP file gives it: CAD defaults, not checked values")
+        form.addRow("From CAD:", label)
+        density = material.density
+        if density is None:
+            return
+        ids = edits.same_name_parts(doc.model, [part.id])
+        what = f"{len(ids)} parts" if len(ids) > 1 else part.name
+        match = next(
+            (m for m in doc.model.materials if m.name.casefold() == material.name.casefold()),
+            None,
+        )
+        row = QHBoxLayout()
+        typed = QPushButton(f"Use {density:g} kg/m³")
+        typed.setToolTip("Set the density to the CAD value, typed (not linked)")
+        self.fields["cad.use_density"] = typed
+
+        def use_density() -> None:
+            def edit(m: RobotModel) -> None:
+                edits.leave_mass_groups(m, ids)
+                for part_id in ids:
+                    edits.set_fields(m, part_id, mass=Density(density=density))
+
+            self._apply(f"Use CAD density for {what}", None, edit)
+
+        typed.clicked.connect(lambda _c=False: use_density())
+        row.addWidget(typed)
+        if match is not None:
+            library = QPushButton(f"Use {match.name} ({match.density:g})")
+            library.setToolTip("Link to the library material of the same name")
+            self.fields["cad.use_library"] = library
+            library.clicked.connect(
+                lambda _c=False, mid=match.id: self._apply(
+                    f"Set material of {what}", None, lambda m: edits.use_material(m, ids, mid)
+                )
+            )
+        else:
+            library = QPushButton("Add to library")
+            library.setToolTip(
+                f"Add {material.name} ({density:g} kg/m³) to the library and link to it"
+            )
+            self.fields["cad.add_library"] = library
+
+            def add_and_use() -> None:
+                def edit(m: RobotModel) -> None:
+                    added = edits.add_material(m, material.name, density, "From the CAD file")
+                    edits.use_material(m, ids, added.id)
+
+                self._apply(f"Add material {material.name}", None, edit)
+
+            library.clicked.connect(lambda _c=False: add_and_use())
+        row.addWidget(library)
+        form.addRow(row)
 
     def _material_row(
         self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str

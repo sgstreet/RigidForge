@@ -93,7 +93,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 18 | Viewport axes upper right, +x to the upper right | DONE (needs GUI check; commit "M2 task 18: viewport axes upper right") |
 | 19 | View cube | DONE (needs GUI check; commit "M2 task 19: view cube") |
 | 20 | Project material density library | TODO |
-| 21 | View and use a part's material | TODO |
+| 21 | View and use a part's material | DONE (needs GUI check; commit "M2 task 21: CAD materials") |
 | 22 | Duplicate links and joints with rename | TODO (open before starting: tree design for repeated assemblies) |
 | 23 | Context menus and shortcuts for every action | TODO |
 | 24 | GNOME-like look | TODO (open before starting: how far to go) |
@@ -377,6 +377,13 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Type a density on the part: Material goes back to Custom (unlinked); later PETG changes no longer reach it.
 - [ ] Add a material, type its name and density; try a duplicate name or a word as density: a message explains and the table resets. Remove a material in use: its parts keep the density, as Custom.
 
+### M2 task 21: a part's CAD material
+
+- [ ] Select the coxa frame: a Material group shows "From CAD: PET Plastic, 1541 kg/m³"; a servo case part shows Steel, 7850 kg/m³; a McMaster screw shows "none in the file". The tree tooltip of each part adds "Material (CAD): ..." where there is one.
+- [ ] "Use 1541 kg/m³" sets the frame's density (typed, Material: Custom) and the Physics mass changes; parts with the same name follow.
+- [ ] "Add to library" adds PET Plastic to Edit > Materials and links the frame to it; the button then reads "Use PET Plastic (1541)". Ctrl+Z removes the library entry and the link again.
+- [ ] With several parts selected the Material group is not shown (single parts only).
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -495,3 +502,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user question: why a FRONT view still showed perspective in the screw holes. Added Fusion 360's "Perspective with Ortho Faces" as a third camera projection and the default: cube faces switch to orthographic until the next orbit, Home or edge/corner click. Old orthographic tick migrates. Tests: 5 new. All checks pass (622 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user request: File > Open Recent added to task 23 (doc-only change).
 - 2026-11-26: task 20 done with the user's answers (linked materials, presets): schema 6 (`RobotModel.materials`, `Density.material`, migration adds presets with fixed ids, golden v6), library edits that refresh linked parts, `bad_material` validation, the Material picker in the mass editor and Edit > Materials. Tests: 11 new. All checks pass (635 passed, 1 skipped). Next: task 21 (view and use a part's material).
+- 2026-11-26: task 21 done: STEP materials read through XCAF (SetMatMode; density g/mm³ in OCCT, ×1e6 to kg/m³, verified against the hexapod files' kg/m³ units; attribute walk because FindAttribute with a tree node segfaults in OCP), shown in the Properties panel and tree tooltip, with Use density / Use library / Add to library. Not persisted (derived from the asset). Tests: 5 new. All checks pass (640 passed, 1 skipped). Next: task 22 (duplicate links and joints; open before starting).

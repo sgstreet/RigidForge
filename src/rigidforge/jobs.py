@@ -18,7 +18,7 @@ from typing import Any
 
 from rigidforge.core.project import sha256_file
 from rigidforge.importers.faces import FaceInfo, describe_faces
-from rigidforge.importers.step import StepLeaf, read_step
+from rigidforge.importers.step import CadMaterial, StepLeaf, read_step
 from rigidforge.importers.tessellation import (
     DEFAULT_ANGULAR_DEFLECTION,
     DEFAULT_LINEAR_DEFLECTION,
@@ -84,6 +84,8 @@ class LoadedProduct:
     """Volume, CoM and inertia at 1 kg/m³ in the product frame (M2 task 11), or ``None``
     with ``unit_error`` saying why (for example a surface model with no solids)."""
     unit_error: str | None = None
+    material: CadMaterial | None = None
+    """The material the STEP file gives this product (M2 task 21)."""
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,15 @@ def load_step(
         except MassPropertiesError as exc:
             unit_error = str(exc)
         products[key] = LoadedProduct(
-            key, product.name, product.colour, brep, mesh, faces, unit, unit_error
+            key,
+            product.name,
+            product.colour,
+            brep,
+            mesh,
+            faces,
+            unit,
+            unit_error,
+            product.material,
         )
         report_progress("tessellate", (i + 1) / count)
     return LoadedStep(

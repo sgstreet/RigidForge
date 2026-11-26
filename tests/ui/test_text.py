@@ -66,3 +66,11 @@ def test_geometry_failures_lists_each_file() -> None:
     assert "• leg-1a2b.step: could not read STEP file" in one
     two = geometry_failures([("a.step", "x: y"), ("b.step", "WorkerCrashed: died")])
     assert "of 2 files" in two and "• b.step: died" in two
+
+
+def test_cad_material_text() -> None:
+    from rigidforge.importers.step import CadMaterial
+    from rigidforge.ui.text import cad_material_text
+
+    assert cad_material_text(CadMaterial("PET Plastic", 1541.0)) == "PET Plastic, 1541 kg/m³"
+    assert cad_material_text(CadMaterial("Mystery", None)) == "Mystery (no density)"

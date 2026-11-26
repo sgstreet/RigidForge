@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QTableWidgetItem
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QTableWidgetItem
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core import edits
@@ -113,3 +113,54 @@ def test_edit_materials_menu_opens_one_dialog(qtbot: QtBot) -> None:
     assert first is not None and first.isVisible()
     assert window.open_materials() is first
     first.close()
+
+
+def test_cad_material_is_shown_and_can_set_the_density(qtbot: QtBot) -> None:
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QPushButton
+
+    from rigidforge.jobs import load_step
+
+    hexapod = Path(__file__).parent.parent / "data" / "hexapod-leg"
+    doc = ProjectDocument()
+    selection = SelectionModel()
+    panel = PropertyPanel(doc, selection, "Select something")
+    qtbot.addWidget(panel)
+    (frame,) = doc.add_step(load_step(hexapod / "coxa-frame.step"), hexapod / "coxa-frame.step")
+    assert doc.cad_material(frame) is not None
+    selection.set({frame})
+    assert "PET Plastic, 1541 kg/m³" in " ".join(
+        w.text() for w in panel.findChildren(QLabel)
+    ).replace("​", "")
+    typed = panel.fields["cad.use_density"]
+    assert isinstance(typed, QPushButton)
+    typed.click()
+    assert doc.part(frame).mass == Density(density=1541.0)  # type: ignore[union-attr]
+    add = panel.fields["cad.add_library"]  # no "PET Plastic" in the presets
+    assert isinstance(add, QPushButton)
+    add.click()
+    added = next(m for m in doc.model.materials if m.name == "PET Plastic")
+    assert doc.part(frame).mass == Density(density=1541.0, material=added.id)  # type: ignore[union-attr]
+    use = panel.fields["cad.use_library"]  # now it matches by name
+    assert isinstance(use, QPushButton) and "PET Plastic" in use.text()
+    doc.undo_stack.undo()
+    assert not any(m.name == "PET Plastic" for m in doc.model.materials)
+
+
+def test_tree_tooltip_names_the_cad_material(qtbot: QtBot) -> None:
+    from pathlib import Path
+
+    from rigidforge.jobs import load_step
+    from rigidforge.ui.project_tree import ProjectTree
+    from rigidforge.ui.view_state import ViewState
+
+    hexapod = Path(__file__).parent.parent / "data" / "hexapod-leg"
+    doc = ProjectDocument()
+    selection = SelectionModel()
+    tree = ProjectTree(doc, selection, ViewState())
+    qtbot.addWidget(tree)
+    (frame,) = doc.add_step(load_step(hexapod / "coxa-frame.step"), hexapod / "coxa-frame.step")
+    tree.rebuild()
+    items = tree._items[frame]  # type: ignore[attr-defined]
+    assert "Material (CAD): PET Plastic, 1541 kg/m³" in items[0].toolTip()

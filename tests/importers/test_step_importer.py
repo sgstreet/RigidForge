@@ -190,3 +190,21 @@ def test_hexapod_servo_assembly() -> None:
     for leaf in imported.leaves:
         # Every part of a 34 x 20 x 23 mm servo sits within a few cm of its origin.
         assert np.all(np.abs(leaf.transform[:3, 3]) < 0.05)
+
+
+def test_hexapod_materials_come_in_kg_per_m3() -> None:
+    """The files state densities in kg/m³ (kilogram and metre units); XCAF keeps g/mm³."""
+    frame = read_step(HEXAPOD / "coxa-frame.step")
+    (product,) = frame.products.values()
+    assert product.material is not None
+    assert (product.material.name, product.material.density) == ("PET Plastic", 1541.0)
+    link = read_step(HEXAPOD / "coxa-link.step")
+    found = {(p.material.name, p.material.density) for p in link.products.values() if p.material}
+    assert found == {("PET Plastic", 1541.0), ("Steel", 7850.0), ("Acrylic, Clear", 1190.0)}
+    # McMaster screws carry "Product Detail Link" with no density: no material
+    assert any(p.material is None for p in link.products.values())
+
+
+def test_generated_fixtures_have_no_material(tmp_path: Path) -> None:
+    path = write_step(two_link_arm(), tmp_path / "arm.step", "MM")
+    assert all(p.material is None for p in read_step(path).products.values())

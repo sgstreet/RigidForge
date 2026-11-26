@@ -43,7 +43,7 @@ from rigidforge.core.project import (
 )
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
-from rigidforge.importers.step import candidate_parts
+from rigidforge.importers.step import CadMaterial, candidate_parts
 from rigidforge.importers.tessellation import FaceMesh
 from rigidforge.jobs import LoadedStep
 from rigidforge.physics.live import ModelMass, model_mass_properties, unit_key
@@ -408,6 +408,18 @@ class ProjectDocument(QObject):
             self.units[key] = product.unit
         elif product.unit_error is not None:
             self.unit_errors[key] = product.unit_error
+
+    def cad_material(self, part_id: UUID) -> CadMaterial | None:
+        """The material the part's STEP file gives it (M2 task 21), or ``None`` when the file
+        gives none or its geometry is not loaded."""
+        part = self.part(part_id)
+        loaded = self.geometry.get(part.source.sha256) if part is not None else None
+        leaf = loaded.leaf_at(part.source.assembly_path) if loaded and part else None
+        return loaded.product_of(leaf).material if loaded and leaf else None
+
+    def geometry_loaded(self, part_id: UUID) -> bool:
+        part = self.part(part_id)
+        return part is not None and part.source.sha256 in self.geometry
 
     def part_volume(self, part_id: UUID) -> float | None:
         """A part's volume (m³) from its geometry, or ``None`` if not known."""

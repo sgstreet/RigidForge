@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeView, QWidge
 from rigidforge.core.model import Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.text import cad_material_text
 from rigidforge.ui.view_state import ViewState
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -159,7 +160,11 @@ class ProjectTree(QTreeView):
     def _part_item(self, part: Part, label: str | None = None) -> QStandardItem:
         item = self._item(label or part.name, part.id, ItemKind.PART)
         path = " / ".join(part.source.assembly_path) or part.source.asset
-        item.setToolTip(f"{part.name}\n{path}\n{part.source.asset}")
+        lines = [part.name, path, part.source.asset]
+        material = self.document.cad_material(part.id)
+        if material is not None:
+            lines.append(f"Material (CAD): {cad_material_text(material)}")
+        item.setToolTip("\n".join(lines))
         return item
 
     def _add_by_file(
