@@ -110,8 +110,9 @@ def test_sync_adds_moves_and_removes(viewport: Viewport, servo: LoadedStep) -> N
     viewport.sync(kept)
     assert set(viewport.parts) == {d.part_id for d in kept}
     assert np.allclose(viewport.parts[moved.part_id].actor.user_matrix, shifted)
-    names = [n for n in viewport.plotter.renderer.actors if n.startswith("part:")]
-    assert len(names) == 5
+    actors = viewport.plotter.renderer.GetActors()
+    assert all(actors.IsItemPresent(v.actor) for v in viewport.parts.values())
+    assert len(viewport.parts) == 5
     assert len(viewport._meshes) == len({d.mesh_key for d in kept})
     viewport.clear()
     assert viewport.parts == {} and _hint_shown(viewport) and viewport._meshes == {}

@@ -98,7 +98,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 22 | Duplicate links and joints with rename | DONE (needs GUI check; commit "M2 task 22: duplicate links and joints") |
 | 23 | Context menus and shortcuts for every action | DONE (needs GUI check; commit "M2 task 23: context menus, shortcuts, Open Recent") |
 | 24 | Ctrl+C stops the GUI | DONE (needs GUI check; commit "M2 task 24: Ctrl+C stops the GUI") |
-| 25 | Faster project and STEP loading | TODO |
+| 25 | Faster project and STEP loading | DONE (needs GUI check; commit "M2 task 25: geometry cache and faster loading") |
 | 26 | Link groups in the project tree | TODO |
 | 27 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
 
@@ -414,6 +414,13 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Press Ctrl+C during a STEP import: it still closes cleanly.
 - [ ] `kill <pid>` (SIGTERM) does the same as Ctrl+C.
 
+### M2 task 25: faster loading
+
+- [ ] Open the hexapod project twice (close RigidForge in between): the second open shows the geometry noticeably faster (here 2.0 s, then 0.6 s), and `cache/geometry` in the project holds one file per STEP file.
+- [ ] The parts look as before: colours, smooth shading, face edges, selection tint and outline, picking and hiding.
+- [ ] Delete the project's `cache/` folder: it opens as before (at the first-open speed) and rebuilds the cache.
+- [ ] A cache copied from another user's machine is ignored (opens at the first-open speed, then rebuilt): optional.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -545,3 +552,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user: Isolate Selected had a checkbox. Now it has none and reads End Isolation while an isolation holds. Tests updated. All checks pass (668 passed, 1 skipped). Committed with the earlier task 23 follow-ups at the user's request.
 - 2026-11-26: user request: the GNOME look moved to the end as task 27; Ctrl+C, faster loading and link groups renumbered 24, 25 and 26 (earlier log entries keep the old numbers). Doc-only change.
 - 2026-11-26: task 24 done: Ctrl+C and SIGTERM close the GUI quietly (`SignalBridge`: wakeup fd and socket notifier; `quit_quietly`: recovery file, workspace, lock, workers; a second signal exits at once); workers ignore SIGINT. Tests: 4 new, one end to end with a real process group. All checks pass (672 passed, 1 skipped). Next: task 25 (faster loading).
+- 2026-11-26: task 25 done: measured the stages (design doc); a signed geometry cache in cache/geometry (hexapod project open 2.08 s cold, 0.59 s warm), face edges computed in the worker, part actors added without pyvista's O(n^2) naming. Tests: 8 new, 1 updated. All checks pass (680 passed, 1 skipped). Next: task 26 (link groups).

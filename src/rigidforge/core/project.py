@@ -35,6 +35,8 @@ from rigidforge.core.model import SCHEMA_VERSION, PartSource, RobotModel
 PROJECT_FILE = "project.json"
 BACKUP_FILE = "project.json.bak"
 ASSETS_DIR = "assets"
+CACHE_DIR = "cache"
+"""Derived data, gitignored and regenerable (the geometry cache, M2 task 25)."""
 PROJECT_SUFFIX = ".rforge"
 """A project directory is named ``<project name>.rforge``."""
 

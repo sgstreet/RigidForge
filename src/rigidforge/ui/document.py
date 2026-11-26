@@ -311,6 +311,7 @@ class ProjectDocument(QObject):
                     mesh=product.mesh,
                     colour=product.colour,
                     transform=part_world_transform(part, world),
+                    edges=product.edges,
                 )
             )
         return displays

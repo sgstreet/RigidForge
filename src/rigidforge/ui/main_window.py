@@ -41,12 +41,19 @@ from rigidforge.core.joint_origins import joint_origin_frame
 from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
-from rigidforge.core.project import PROJECT_FILE, PROJECT_SUFFIX, ProjectError, asset_path
+from rigidforge.core.project import (
+    CACHE_DIR,
+    PROJECT_FILE,
+    PROJECT_SUFFIX,
+    ProjectError,
+    asset_path,
+)
 from rigidforge.core.transforms import frame_from_axis, pose_from_matrix
 from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
 from rigidforge.importers.snap_points import MeshFaces, transform_points
 from rigidforge.importers.snap_points import snap_points as face_snap_points
+from rigidforge.importers.tessellation import DEFAULT_ANGULAR_DEFLECTION, DEFAULT_LINEAR_DEFLECTION
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
 from rigidforge.ui.action_log import action
@@ -810,7 +817,15 @@ class MainWindow(QMainWindow):
     def import_step(self, path: Path) -> int:
         """Load and tessellate ``path`` in a worker process. Returns the job id."""
         action(f"import STEP: {path.name}")
-        job_id = self.worker.submit(load_step, str(path))
+        cache = self.geometry_cache_dir()
+        job_id = self.worker.submit(
+            load_step,
+            str(path),
+            None,
+            DEFAULT_LINEAR_DEFLECTION,
+            DEFAULT_ANGULAR_DEFLECTION,
+            str(cache) if cache is not None else None,
+        )
         self._imports[job_id] = (path, time.perf_counter())
         self.log(f"Importing {path.name}...")
         self.progress_bar.setFormat(f"{path.name}: %p%")
@@ -831,6 +846,14 @@ class MainWindow(QMainWindow):
         if not self._imports:
             self._show_busy(False)
 
+    def geometry_cache_dir(self) -> Path | None:
+        """``cache/geometry`` in the project directory (M2 task 25), or ``None`` for an
+        untitled or read-only project."""
+        directory = self.project_dir
+        if directory is None or self.document.read_only:
+            return None
+        return directory / CACHE_DIR / "geometry"
+
     def load_project_geometry(self) -> int:
         """Load every source file the opened model uses from ``assets/``, in worker
         processes. Returns the number of files submitted."""
@@ -845,7 +868,14 @@ class MainWindow(QMainWindow):
                 continue
             if not file.is_file():
                 continue  # reported when the project was opened
-            job_id = self.worker.submit(load_step, str(file), scale)
+            job_id = self.worker.submit(
+                load_step,
+                str(file),
+                scale,
+                DEFAULT_LINEAR_DEFLECTION,
+                DEFAULT_ANGULAR_DEFLECTION,
+                str(self.geometry_cache_dir()) if self.geometry_cache_dir() else None,
+            )
             self._geometry_jobs[job_id] = (digest, asset)
             count += 1
         if count:

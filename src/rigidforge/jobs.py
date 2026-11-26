@@ -13,17 +13,22 @@ OCCT calls cannot report progress from inside, so jobs report per phase.
 import contextlib
 import signal
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
+
 from rigidforge.core.project import sha256_file
+from rigidforge.geometry_cache import GeometryCache, cache_key
 from rigidforge.importers.faces import FaceInfo, describe_faces
 from rigidforge.importers.step import CadMaterial, StepLeaf, read_step
 from rigidforge.importers.tessellation import (
     DEFAULT_ANGULAR_DEFLECTION,
     DEFAULT_LINEAR_DEFLECTION,
     FaceMesh,
+    face_edge_lines,
     shape_from_brep,
     shape_to_brep,
     tessellate,
@@ -90,6 +95,8 @@ class LoadedProduct:
     with ``unit_error`` saying why (for example a surface model with no solids)."""
     unit_error: str | None = None
     material: CadMaterial | None = None
+    edges: NDArray[np.int64] | None = None
+    """``face_edge_lines(mesh)``, computed here rather than on the GUI thread (task 25)."""
     """The material the STEP file gives this product (M2 task 21)."""
 
 
@@ -124,10 +131,36 @@ def load_step(
     scale_to_si: float | None = None,
     linear_deflection: float = DEFAULT_LINEAR_DEFLECTION,
     angular_deflection: float = DEFAULT_ANGULAR_DEFLECTION,
+    cache_dir: str | Path | None = None,
 ) -> LoadedStep:
-    """Read a STEP file and tessellate each product per face."""
+    """Read a STEP file and tessellate each product per face.
+
+    With ``cache_dir`` (a project's ``cache/geometry``), the result is kept there and
+    reused while the file's bytes, the scale, the deflections and the code that makes it
+    are unchanged, which skips OCCT entirely (M2 task 25; ``geometry_cache``).
+    """
     report_progress("read", 0.0)
     digest = sha256_file(Path(path))
+    key = cache_key(digest, scale_to_si, linear_deflection, angular_deflection)
+    cache = GeometryCache(Path(cache_dir)) if cache_dir is not None else None
+    if cache is not None:
+        hit = cache.get(key)
+        if isinstance(hit, LoadedStep):
+            report_progress("tessellate", 1.0)
+            return replace(hit, path=Path(path))
+    loaded = _load_step(path, digest, scale_to_si, linear_deflection, angular_deflection)
+    if cache is not None:
+        cache.put(key, loaded)
+    return loaded
+
+
+def _load_step(
+    path: str | Path,
+    digest: str,
+    scale_to_si: float | None,
+    linear_deflection: float,
+    angular_deflection: float,
+) -> LoadedStep:
     imported = read_step(path, scale_to_si=scale_to_si)
     report_progress("tessellate", 0.0)
     products: dict[str, LoadedProduct] = {}
@@ -152,6 +185,7 @@ def load_step(
             unit,
             unit_error,
             product.material,
+            face_edge_lines(mesh),
         )
         report_progress("tessellate", (i + 1) / count)
     return LoadedStep(

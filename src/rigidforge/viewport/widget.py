@@ -375,23 +375,25 @@ class Viewport(QWidget):
         if mesh is None:
             mesh = self._meshes[display.mesh_key] = face_mesh_polydata(display.mesh)
         colour = linear_to_srgb(display.colour) if display.colour else DEFAULT_PART_COLOUR
-        actor = self.plotter.add_mesh(
-            mesh,
-            color=colour,
-            # smooth_shading=True would copy the mesh per actor; the normals are already
-            # there, so share the mesh and switch the interpolation instead.
-            smooth_shading=False,
-            specular=0.3,
-            specular_power=20.0,
-            name=f"part:{display.part_id}",
-            reset_camera=False,
-            render=False,
-        )
-        actor.prop.interpolation = "phong"
+        # A pyvista Actor added straight to the renderer: ``plotter.add_mesh`` rebuilt
+        # pyvista's table of named actors on every call, so adding n parts cost O(n^2)
+        # (0.2 s of a 0.7 s project open; M2 task 25). The mesh is shared between copies
+        # of one geometry; its normals are already there, so Phong interpolation smooths
+        # it without pyvista's per-actor copy (``smooth_shading``).
+        mapper = pv.DataSetMapper(mesh)
+        mapper.scalar_visibility = False
+        actor = pv.Actor(mapper=mapper)
+        prop = actor.prop
+        prop.color = colour
+        prop.specular = 0.3
+        prop.specular_power = 20.0
+        prop.interpolation = "phong"
+        self.plotter.renderer.AddActor(actor)
         edge_mesh = self._edge_meshes.get(display.mesh_key)
         if edge_mesh is None:
+            lines = display.edges if display.edges is not None else face_edge_lines(display.mesh)
             edge_mesh = self._edge_meshes[display.mesh_key] = edge_polydata(
-                display.mesh.points, face_edge_lines(display.mesh)
+                display.mesh.points, lines
             )
         edges = _line_actor(edge_mesh, edge_colour(colour), self.options.edge_width, offset=-2.0)
         self.plotter.renderer.AddActor(edges)
@@ -403,7 +405,7 @@ class Viewport(QWidget):
     def _remove(self, part_id: UUID) -> None:
         view = self.parts.pop(part_id)
         self._by_actor.pop(_address(view.actor), None)
-        self.plotter.remove_actor(view.actor, render=False)
+        self.plotter.renderer.RemoveActor(view.actor)
         self.plotter.renderer.RemoveActor(view.edges)
         if view.silhouette is not None:
             self.plotter.renderer.RemoveActor(view.silhouette)

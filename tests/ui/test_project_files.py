@@ -288,3 +288,25 @@ def test_quitting_an_untitled_project_with_a_moved_pose_asks(qtbot: QtBot) -> No
     assert window.windowTitle() == "RigidForge *"
     window.close()
     assert answers.titles() == ["Unsaved Changes"]
+
+
+def test_opening_a_project_fills_its_geometry_cache(qtbot: QtBot, tmp_path: Path) -> None:
+    """M2 task 25: the second open reads the workers' results from cache/geometry."""
+    from rigidforge.ui.main_window import MainWindow
+
+    frame = Path(__file__).parent.parent / "data" / "hexapod-leg" / "coxa-frame.step"
+    window = MainWindow()
+    qtbot.addWidget(window)
+    assert window.geometry_cache_dir() is None  # untitled: no cache
+    window.import_step(frame)
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    project = tmp_path / "frame.rforge"
+    assert window.files.save_as(project)
+    cache = project / "cache" / "geometry"
+    assert window.geometry_cache_dir() == cache.resolve()
+    for _ in range(2):
+        assert window.files.new()
+        assert window.files.open(project)
+        qtbot.waitUntil(lambda: not window._geometry_jobs, timeout=60_000)
+        assert window.document.geometry and len(window.viewport.parts) == 1
+        assert len(list(cache.glob("*.pickle"))) == 1
