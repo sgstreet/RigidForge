@@ -353,6 +353,8 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] The x/y/z orientation axes draw in the upper right corner, not the lower left, and stay readable at small and large window sizes; they do not overlap the start hint at the top.
 - [ ] New Project, then import a STEP file: the view shows +x toward the upper right, +y toward the upper left and +z straight up (check against the corner axes).
 - [ ] View > Reset Camera (Home) on the hexapod project gives the same view. (The project first opens with its own saved camera.)
+- [ ] Follow-up: with the viewport focused, the letters W, S, P, F, 3, E, Q, V, + and − do nothing (no wireframe, no window closing, no line width changes); R resets the camera like Home; H, O and M still work.
+- [ ] Follow-up: with Turntable on, drag up and down as far as it goes: the view stops just short of straight down and straight up, never rolls, and no "Resetting view-up" warning appears in the terminal; then press R: same view as Home, no warning.
 
 ## Run log
 
@@ -466,3 +468,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user request after a review of fixed values: Settings gained the camera projection and rotate style, joint limit defaults, the default density and the background worker count, in three tabs. Tests: 6 new. All checks pass (594 passed, 1 skipped). Committed with the Settings dialog at the user's request.
 - 2026-11-26: task 17 done: one frame editor (`_frame_editor`) for Orient geometry, joint origin Orient, placements, joint Origin and Child anchor and the read-only joint origin Frame; placements and joint frames gained turn buttons and Reset; turns and resets are their own undo steps. Tests: 3 new. All checks pass (597 passed, 1 skipped). Next: task 18 (viewport axes upper right).
 - 2026-11-26: task 18 done: orientation axes in the upper right (`AXES_VIEWPORT`), default view from the -x, -y side so +x points to the upper right (`DEFAULT_VIEW`). Tests: 1 new, 1 updated. All checks pass (598 passed, 1 skipped). Next: task 19 (view cube).
+- 2026-11-26: user report: VTK "Resetting view-up since view plane normal is parallel" warning. Cause reproduced: VTK's own r key reset the camera while the turntable looked almost straight down. Fix: VTK's and pyvista's viewport keys switched off (`_quiet_style`), R added as a Reset Camera key, turntable stops 5° short of vertical. Tests: 4 new. All checks pass (603 passed, 1 skipped). Committed at the user's request.

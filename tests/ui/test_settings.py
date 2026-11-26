@@ -174,3 +174,11 @@ def test_dialog_orders_a_reversed_range(qtbot: QtBot) -> None:
     dialog.revolute[1].setValue(-30.0)
     assert dialog.settings().joints.revolute_deg == (-30.0, 45.0)
     assert dialog.workers.text().startswith("Automatic")
+
+
+def test_r_is_a_second_key_for_reset_camera(qtbot: QtBot) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    action = window.findChild(type(window.export_action), "action_reset_camera")
+    assert action is not None
+    assert [k.toString() for k in action.shortcuts()] == ["Home", "R"]

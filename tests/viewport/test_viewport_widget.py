@@ -605,3 +605,75 @@ def test_default_view_points_x_to_the_upper_right_with_axes_up_there(
     x0, y0, x1, y1 = AXES_VIEWPORT
     assert x1 == 1.0 and y1 == 1.0 and x0 > 0.5 and y0 > 0.5
     assert viewport.plotter.renderer.axes_widget.GetViewport() == pytest.approx(AXES_VIEWPORT)
+
+
+def _drag(viewport: Viewport, dx: int, dy: int, steps: int = 40) -> None:
+    iren = viewport.plotter.iren.interactor
+    x, y = 200, 150
+    iren.SetEventInformation(x, y)
+    iren.InvokeEvent("LeftButtonPressEvent")
+    for _ in range(steps):
+        x, y = x + dx, y + dy
+        iren.SetEventInformation(x, y)
+        iren.InvokeEvent("MouseMoveEvent")
+    iren.InvokeEvent("LeftButtonReleaseEvent")
+
+
+def _view_direction(viewport: Viewport) -> np.ndarray:
+    camera = viewport.plotter.camera
+    direction = np.subtract(camera.focal_point, camera.position)
+    return direction / np.linalg.norm(direction)
+
+
+@pytest.mark.parametrize("style", ["trackball", "turntable"])
+def test_vtk_and_pyvista_keys_do_nothing_in_the_viewport(
+    viewport: Viewport, servo: LoadedStep, style: str
+) -> None:
+    """r (reset camera), w (wireframe) and pyvista's v and + must not act: only the
+    window's shortcuts do (M2 task 18 follow-up)."""
+    viewport.sync(displays(servo))
+    viewport.set_options(ViewOptions(rotate_style=style))  # type: ignore[arg-type]
+    viewport.reset_camera()
+    camera = viewport.plotter.camera
+    camera.azimuth = 40.0
+    before = viewport.camera_state()
+    iren = viewport.plotter.iren.interactor
+    for key in ("r", "w", "v", "s", "3", "plus"):
+        iren.SetKeyCode(key[0] if len(key) == 1 else "+")
+        iren.SetKeySym(key)
+        iren.InvokeEvent("KeyPressEvent")
+        iren.InvokeEvent("CharEvent")
+    assert viewport.camera_state() == before
+    assert all(v.actor.prop.style == "Surface" for v in viewport.parts.values())
+    assert all(v.edges.GetProperty().GetLineWidth() == EDGE_WIDTH for v in viewport.parts.values())
+
+
+def test_turntable_stops_short_of_straight_down_and_up(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    from rigidforge.viewport.widget import TURNTABLE_MARGIN_DEG
+
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    viewport.set_options(ViewOptions(rotate_style="turntable"))
+    limit = math.cos(math.radians(TURNTABLE_MARGIN_DEG))
+    for dy in (12, -12):
+        _drag(viewport, 0, dy)
+        direction = _view_direction(viewport)
+        assert abs(direction[2]) == pytest.approx(limit, abs=1e-6)
+        assert viewport.plotter.camera.up == pytest.approx((0.0, 0.0, 1.0))
+    _drag(viewport, 10, 0)  # sideways orbits about z: the height stays
+    assert abs(_view_direction(viewport)[2]) == pytest.approx(limit, abs=1e-6)
+
+
+def test_switching_to_turntable_stands_the_camera_upright(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    from rigidforge.viewport.widget import TURNTABLE_MARGIN_DEG
+
+    viewport.sync(displays(servo))
+    viewport.plotter.view_xy()  # looking straight down, y up on screen
+    viewport.set_options(ViewOptions(rotate_style="turntable"))
+    direction = _view_direction(viewport)
+    assert direction[2] == pytest.approx(-math.cos(math.radians(TURNTABLE_MARGIN_DEG)))
+    assert viewport.plotter.camera.up == pytest.approx((0.0, 0.0, 1.0))

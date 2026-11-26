@@ -84,6 +84,11 @@ AXES_VIEWPORT = (0.84, 0.78, 1.0, 1.0)
 DEFAULT_VIEW = (-1.0, -1.0, 1.0)
 """From the camera toward the scene's centre it looks along (1, 1, -1): isometric from the
 -x, -y side, so +x points to the upper right, +y to the upper left and +z up (M2 task 18)."""
+TURNTABLE_MARGIN_DEG = 5.0
+"""The turntable stops this far short of looking straight down or up. VTK resets the view-up
+on its own (with a warning) when the view is within about 2.6 degrees of it."""
+_VTKIS_ROTATE = 1
+"""``vtkInteractorStyle`` state while rotating."""
 CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
 PICK_TOLERANCE = 0.0005
@@ -205,6 +210,17 @@ def _line_actor(
     return actor
 
 
+def _clamped_elevation(camera: Any, elevation: float) -> float:
+    """``elevation`` (deg) cut short so the view stays ``TURNTABLE_MARGIN_DEG`` from z."""
+    direction = np.subtract(camera.GetFocalPoint(), camera.GetPosition())
+    direction /= max(float(np.linalg.norm(direction)), 1e-300)
+    # angle from straight down (0) to straight up (180), measured from the view-up z
+    angle = math.degrees(math.acos(max(-1.0, min(1.0, float(-direction[2])))))
+    low, high = TURNTABLE_MARGIN_DEG, 180.0 - TURNTABLE_MARGIN_DEG
+    # Elevation(+e) raises the camera, which turns the view toward straight down.
+    return max(angle - high, min(angle - low, elevation))
+
+
 def _place(view: "PartView", transform: NDArray[np.float64]) -> None:
     """Set a part's transform on its surface, edge and outline actors (one shared matrix)."""
     view.actor.user_matrix = np.asarray(transform, dtype=np.float64)
@@ -239,6 +255,8 @@ class Viewport(QWidget):
         self.plotter.add_light(self.headlight)
         self.plotter.enable_trackball_style()
         self._rotate_style = "trackball"
+        self._style_observers: list[int] = []
+        self._quiet_style()
         self.parts: dict[UUID, PartView] = {}
         self._meshes: dict[str, pv.PolyData] = {}
         self._edge_meshes: dict[str, pv.PolyData] = {}
@@ -574,6 +592,9 @@ class Viewport(QWidget):
             else:
                 self.plotter.enable_trackball_style()
             self._rotate_style = options.rotate_style
+            self._quiet_style()
+        if options.rotate_style == "turntable":
+            self._upright()
         camera = self.plotter.camera
         if options.parallel_projection and not camera.parallel_projection:
             # Keep what is in view: the height perspective shows at the focal point.
@@ -585,6 +606,69 @@ class Viewport(QWidget):
     @property
     def rotate_style(self) -> str:
         return self._rotate_style
+
+    def _style(self) -> Any:
+        return self.plotter.iren.get_interactor_style()
+
+    def _quiet_style(self) -> None:
+        """Switch off VTK's and pyvista's own viewport keys, and add the turntable limit.
+
+        VTK's interactor styles act on single letters (r resets the camera, w and s switch
+        wireframe and surface, p, f, 3, e, q, j, t), and pyvista adds its own (v, b, C,
+        +, -, Up, Down). They bypass the window's actions and undo, and some fight its
+        picking, so the viewport takes keys only through the window's shortcuts (M2 task
+        18 follow-up, after a user report of a VTK view-up warning from r). A style with
+        a CharEvent observer calls the observer instead of its own ``OnChar``. Called
+        again after every style switch, since pyvista makes a new style object.
+        """
+        self.plotter.iren.clear_key_event_callbacks()
+        style = self._style()
+        style.AddObserver("CharEvent", lambda *_: None)
+        if self._rotate_style == "turntable":
+            style.AddObserver("MouseMoveEvent", self._turntable_move)
+
+    def _turntable_move(self, style: Any, _event: str) -> None:
+        """Turntable rotation (VTK's terrain style) that stops ``TURNTABLE_MARGIN_DEG`` short
+        of looking straight down or up, where the camera's up (z) and its view direction
+        meet and VTK resets the view-up on its own; panning and zooming are VTK's."""
+        if style.GetState() != _VTKIS_ROTATE:
+            style.OnMouseMove()
+            return
+        iren = self.plotter.iren.interactor
+        x, y = iren.GetEventPosition()
+        last_x, last_y = iren.GetLastEventPosition()
+        width, height = self.plotter.render_window.GetSize()
+        azimuth = -(x - last_x) / max(width, 1) * 180.0
+        elevation = -(y - last_y) / max(height, 1) * 180.0
+        if iren.GetShiftKey():  # one direction at a time, as in VTK
+            if abs(x - last_x) >= abs(y - last_y):
+                elevation = 0.0
+            else:
+                azimuth = 0.0
+        camera = self.plotter.renderer.GetActiveCamera()
+        camera.SetViewUp(0.0, 0.0, 1.0)  # orbit about the vertical
+        camera.Azimuth(azimuth)
+        camera.Elevation(_clamped_elevation(camera, elevation))
+        self.plotter.renderer.ResetCameraClippingRange()
+        self.plotter.render()
+
+    def _upright(self) -> None:
+        """Make the camera turntable-ready: z up, and not looking straight down or up."""
+        camera = self.plotter.renderer.GetActiveCamera()
+        direction = np.subtract(camera.GetFocalPoint(), camera.GetPosition())
+        distance = float(np.linalg.norm(direction))
+        if distance == 0.0:
+            return
+        direction /= distance
+        limit = math.cos(math.radians(TURNTABLE_MARGIN_DEG))
+        if abs(direction[2]) > limit:
+            horizontal = direction[:2]
+            norm = float(np.linalg.norm(horizontal))
+            horizontal = horizontal / norm if norm > 1e-9 else np.array([0.0, 1.0])
+            z = math.copysign(limit, direction[2])
+            direction = np.array([*(horizontal * math.sqrt(1 - z * z)), z])
+            camera.SetPosition(*(np.asarray(camera.GetFocalPoint()) - direction * distance))
+        camera.SetViewUp(0.0, 0.0, 1.0)  # as VTK's terrain style keeps it: not orthogonal
 
     def _outlined(self) -> bool:
         return self.options.selection_style != "solid"
@@ -1029,6 +1113,8 @@ class Viewport(QWidget):
         camera.parallel_scale = scale
         # The projection is the user's setting (Edit > Settings), not the project's.
         camera.parallel_projection = self.options.parallel_projection
+        if self._rotate_style == "turntable":
+            self._upright()
         self.plotter.reset_camera_clipping_range()
         self.plotter.render()
         return True

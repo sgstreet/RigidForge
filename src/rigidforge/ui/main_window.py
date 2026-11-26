@@ -408,7 +408,7 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         reset_camera = QAction("Reset &Camera", self)
         reset_camera.setObjectName("action_reset_camera")
-        reset_camera.setShortcut(QKeySequence("Home"))
+        reset_camera.setShortcuts([QKeySequence("Home"), QKeySequence("R")])
         reset_camera.triggered.connect(self.viewport.reset_camera)
         view_menu.addAction(reset_camera)
         view_menu.addSeparator()
