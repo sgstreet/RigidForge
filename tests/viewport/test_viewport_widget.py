@@ -581,8 +581,6 @@ def test_default_view_points_x_to_the_upper_right_with_the_cube_up_there(
 ) -> None:
     from vtkmodules.vtkRenderingCore import vtkCoordinate
 
-    from rigidforge.viewport.widget import AXES_VIEWPORT
-
     _shown(viewport, qtbot)
     viewport.sync(displays(servo))
     viewport.reset_camera()
@@ -602,9 +600,9 @@ def test_default_view_points_x_to_the_upper_right_with_the_cube_up_there(
     assert x[0] > 0 and x[1] > 0  # display y grows upward: upper right
     assert y[0] < 0 and y[1] > 0  # upper left
     assert abs(z[0]) < 1e-6 and z[1] > 0  # straight up
-    x0, y0, x1, y1 = AXES_VIEWPORT
-    assert x1 == 1.0 and y1 == 1.0 and x0 > 0.5 and y0 > 0.5
-    assert viewport.view_cube.renderer.GetViewport() == pytest.approx(AXES_VIEWPORT)
+    viewport.view_cube.follow(viewport.plotter.camera)
+    x0, y0, x1, y1 = viewport.view_cube.renderer.GetViewport()
+    assert x1 > 0.98 and y1 > 0.98 and x0 > 0.5 and y0 > 0.5  # the upper right corner
 
 
 def _drag(viewport: Viewport, dx: int, dy: int, steps: int = 40) -> None:

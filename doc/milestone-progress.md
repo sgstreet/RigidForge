@@ -358,12 +358,12 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 
 ### M2 task 19: view cube
 
-- [ ] A grey cube labelled TOP, FRONT, RIGHT (and the others) sits in the upper right corner with small red x, green y and blue z axes from one corner, and turns with the view as you orbit. Labels read the right way round.
-- [ ] Hovering over the cube lights up the face, edge strip or corner under the cursor in cyan; moving away clears it.
+- [ ] A small bevelled cube (about 85 px, near-white sides, grey bevels, labels TOP, FRONT, RIGHT and the others) sits in the upper right corner with small red x, green y and blue z axes beside one corner, and turns with the view as you orbit. Labels read the right way round, and no label shows through from the far side.
+- [ ] At rest the cube is translucent; hovering makes it solid and lights up the side, bevelled edge or corner under the cursor in light blue; moving away clears it. It stays the same size when the window is resized (and on a HiDPI screen).
 - [ ] Click TOP: the view looks straight down with +y up on screen. Click FRONT, RIGHT, an edge and a corner: the view turns to look from there, z up, without zooming or moving the centre.
 - [ ] Clicking the cube never selects or deselects parts; a click in the scene still selects.
 - [ ] With Turntable on, clicking TOP or BOTTOM stops just short of straight down or up, with no VTK warning.
-- [ ] The cube stays a sensible size at small and large window sizes, and does not hide the start hint at the top.
+- [ ] The cube does not hide the start hint at the top.
 
 ## Run log
 
@@ -479,3 +479,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: task 18 done: orientation axes in the upper right (`AXES_VIEWPORT`), default view from the -x, -y side so +x points to the upper right (`DEFAULT_VIEW`). Tests: 1 new, 1 updated. All checks pass (598 passed, 1 skipped). Next: task 19 (view cube).
 - 2026-11-26: user report: VTK "Resetting view-up since view plane normal is parallel" warning. Cause reproduced: VTK's own r key reset the camera while the turntable looked almost straight down. Fix: VTK's and pyvista's viewport keys switched off (`_quiet_style`), R added as a Reset Camera key, turntable stops 5° short of vertical. Tests: 4 new. All checks pass (603 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: task 19 done: view cube in the upper right (`viewport.view_cube`), 26 click regions with hover, `Viewport.look_from`, axes on the cube replace the separate orientation axes. Tests: 13 new. All checks pass (616 passed, 1 skipped). Next: task 20 (material density library).
+- 2026-11-26: user: the cube was too big and ugly; restyled after Fusion 360's ViewCube and OpenCASCADE's AIS_ViewCube (Mayo): fixed 130 px corner, chamfered box with white sides and grey bevels as their own pick pieces, FreeType labels, translucent at rest, far-side labels hidden, axes padded off the corner. Tests: 2 new, 1 replaced. All checks pass (617 passed, 1 skipped). Committed at the user's request.

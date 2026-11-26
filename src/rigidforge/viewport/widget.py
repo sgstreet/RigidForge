@@ -80,8 +80,6 @@ EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
 """The default hint while nothing is drawn; the window may set another (``set_hint``)."""
 _HINT_NAME = "empty_hint"
 _CAMERA_KEYS = ("position", "focal_point", "view_up")
-AXES_VIEWPORT = (0.86, 0.76, 1.0, 1.0)
-"""The view cube with its axes, in the upper right corner (normalised viewport coordinates)."""
 DEFAULT_VIEW = (-1.0, -1.0, 1.0)
 """From the camera toward the scene's centre it looks along (1, 1, -1): isometric from the
 -x, -y side, so +x points to the upper right, +y to the upper left and +z up (M2 task 18)."""
@@ -291,7 +289,8 @@ class Viewport(QWidget):
         self._axis_layer.SetActiveCamera(self.plotter.renderer.GetActiveCamera())
         render_window = self.plotter.render_window
         # The view cube (task 19), drawn last in its corner; it stands in for the axes.
-        self.view_cube = ViewCube(AXES_VIEWPORT, layer=3)
+        self.view_cube = ViewCube(layer=3)
+        self.view_cube.scale = float(self.devicePixelRatioF())
         render_window.SetNumberOfLayers(max(4, render_window.GetNumberOfLayers()))
         render_window.AddRenderer(self._overlay)
         render_window.AddRenderer(self._axis_layer)
