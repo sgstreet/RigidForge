@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-26: uncommitted task 15 follow-up (project tree empty-state message reverted at the user's request): commit first? Answer (user, in chat): commit, then task 16. Task 16 choices (user, in chat): selection shown as an outline plus tint (the part's own colour lightened toward cyan, with a cyan silhouette); black parts made readable with feature edges and a camera headlight.
 - 2026-11-25: uncommitted task 14 follow-ups (shared copy meshes, per-link COLLADA default, mesh detail, export folder and file names, polish split into tasks 15 to 24): commit first? Answer (user, in chat): commit, then task 15.
 - 2026-11-24: user asked for link "joint origins" (named frames on a link, shown as spheres, a joint built by selecting two of them), modelled on Fusion 360. Proposal given (model, placement, editing, display, Ctrl+J with joint origins or faces). User: linked (a joint references its joint origins and follows edits to them); add as task 10 and renumber.
 - 2026-11-24: Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
@@ -310,8 +311,8 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 
 ### M2 task 15: import error dialogs and empty states
 
-- [ ] New Project: the Project dock shows "Nothing here yet." with how to import or open, in placeholder grey, wrapped to the dock width; the viewport's top line reads "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start".
-- [ ] Import STEP on an STL or text file renamed to anything: an "Import Failed" dialog says it is not a STEP file RigidForge can read, adds the extension hint for a non-.step name, and shows the details without the full path. The tree and viewport go back to the empty state.
+- [ ] New Project: the Project dock shows the empty Links, Joints and Unassigned parts groups as before; the viewport's top line reads "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start".
+- [ ] Import STEP on an STL or text file renamed to anything: an "Import Failed" dialog says it is not a STEP file RigidForge can read, adds the extension hint for a non-.step name, and shows the details without the full path. The viewport goes back to its start hint.
 - [ ] While an import runs on an empty project, the viewport says "Loading..."; when it finishes, the tree lists Links, Joints and Unassigned parts as before.
 - [ ] Open a project after corrupting or emptying one file in its `assets/` folder (a copy of a project, not your real one): one "Some Geometry Is Missing" dialog lists that file after loading; the other parts draw; if no part draws, the viewport says the geometry could not be loaded.
 
@@ -421,3 +422,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-25: follow-up at the user's request: URDF visual meshes default to one COLLADA file per link (`dae_link`) in the dialog, the CLI and `export_project`.
 - 2026-11-25: user request: task 15 (polish) split into numbered tasks 15 to 24, one per item, with dependencies; the viewport colour items from the GUI checks became task 16. Doc-only change.
 - 2026-11-25: task 14 follow-ups committed (e8fa24b) at the user's request. Task 15 done: Import Failed dialog with plain-words reasons and an extension hint (`ui.text.import_failure`), one Some Geometry Is Missing dialog after a project's loads (`geometry_failures`), the tree's empty state, and the viewport hint for start, loading and missing geometry (`Viewport.set_hint`). Tests: 7 new. All checks pass (576 passed, 1 skipped). Next: task 16 (viewport colours).
+- 2026-11-25: user request: the project tree's empty-state message removed; the tree shows its empty groups again, as before task 15.

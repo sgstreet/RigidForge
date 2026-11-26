@@ -21,13 +21,12 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
-from PySide6.QtGui import QPainter, QPaintEvent, QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QPalette, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeView, QWidget
 
 from rigidforge.core.model import Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
-from rigidforge.ui.text import EMPTY_PROJECT
 from rigidforge.ui.view_state import ViewState
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -83,23 +82,6 @@ class ProjectTree(QTreeView):
 
     # -- building ------------------------------------------------------------------------
 
-    @property
-    def is_empty(self) -> bool:
-        """The project has nothing to list yet, so the tree shows ``EMPTY_PROJECT``."""
-        model = self.document.model
-        return not (model.parts or model.links or model.joints)
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        super().paintEvent(event)
-        if not self.is_empty:
-            return
-        painter = QPainter(self.viewport())
-        painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
-        area = self.viewport().rect().adjusted(16, 16, -16, -16)
-        flags = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter
-        painter.drawText(area, int(flags) | int(Qt.TextFlag.TextWordWrap), EMPTY_PROJECT)
-        painter.end()
-
     def rebuild(self) -> None:
         self._syncing = True
         try:
@@ -108,8 +90,6 @@ class ProjectTree(QTreeView):
             self._nodes.clear()
             self._groups.clear()
             doc = self.document
-            if self.is_empty:
-                return  # paintEvent shows how to start instead of empty groups
             links = self._group(GROUP_LINKS, "Links", len(doc.model.links))
             for link in doc.model.links:
                 parts = doc.parts_of_link(link.id)

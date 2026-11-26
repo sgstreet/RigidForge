@@ -37,14 +37,7 @@ def describe_face(info: FaceInfo) -> str:
     return f"{info.detail or 'other'} surface, {area}"
 
 
-# -- empty states and import errors (M2 task 15) ----------------------------------------
-
-EMPTY_PROJECT = (
-    "Nothing here yet.\n\n"
-    "Import a STEP file with File > Import STEP (Ctrl+I), "
-    "or open a project with File > Open Project (Ctrl+O)."
-)
-"""Shown in the project tree and the viewport while the project has no parts."""
+# -- import errors (M2 task 15) ----------------------------------------
 
 STEP_SUFFIXES = (".step", ".stp")
 

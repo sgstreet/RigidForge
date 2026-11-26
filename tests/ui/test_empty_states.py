@@ -36,12 +36,11 @@ def _window(qtbot: QtBot) -> tuple[MainWindow, Asked]:
 
 def test_new_project_shows_how_to_start(qtbot: QtBot) -> None:
     window, _ = _window(qtbot)
-    assert window.tree.is_empty and window.tree.model().rowCount() == 0
+    assert window.tree.model().rowCount() == 3  # Links, Joints, Unassigned parts, as before
     assert window.viewport.hint == EMPTY_HINT
     window.import_step(HORN)
     assert window.viewport.hint == "Loading..."
     qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
-    assert not window.tree.is_empty and window.tree.model().rowCount() > 0
     window.close()
 
 
@@ -56,7 +55,6 @@ def test_unreadable_file_explains_itself(qtbot: QtBot, tmp_path: Path) -> None:
     assert text.startswith("bracket.stl is not a STEP file that RigidForge can read."), text
     assert "this file ends in .stl" in text
     assert window.viewport.hint == EMPTY_HINT  # back to how to start
-    assert window.tree.is_empty
     window.close()
 
 
