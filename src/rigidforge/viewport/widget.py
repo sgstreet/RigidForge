@@ -234,6 +234,9 @@ class Viewport(QWidget):
 
     clicked = Signal(object, bool)
     """(``Pick``, ``OriginPick`` or ``None`` for empty space; True if Ctrl was held)."""
+    context_requested = Signal(object)
+    """A right click without dragging (a right drag zooms): the ``Pick``, ``OriginPick`` or
+    ``None`` under the cursor, for a context menu at the cursor (M2 task 23)."""
     hovered = Signal(object)
     """A ``Hover``, while ``set_hover_enabled(True)``, as the mouse moves."""
 
@@ -318,6 +321,9 @@ class Viewport(QWidget):
         self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
         self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_left_release)
         self.plotter.iren.add_observer("MouseMoveEvent", self._on_mouse_move)
+        self.plotter.iren.add_observer("RightButtonPressEvent", self._on_right_press)
+        self.plotter.iren.add_observer("RightButtonReleaseEvent", self._on_right_release)
+        self._right_press: tuple[int, int] | None = None
         self._hover_enabled = False
         self._hover_at: tuple[int, int] | None = None
         self._hover_timer = QTimer(self)
@@ -1115,6 +1121,20 @@ class Viewport(QWidget):
             return
         additive = bool(self.plotter.iren.interactor.GetControlKey())
         self.clicked.emit(self.pick(x, y), additive)
+
+    def _on_right_press(self, *_: object) -> None:
+        self._right_press = self._event_position()
+
+    def _on_right_release(self, *_: object) -> None:
+        if self._right_press is None:
+            return
+        start, self._right_press = self._right_press, None
+        x, y = self._event_position()
+        if abs(x - start[0]) > CLICK_SLOP_PX or abs(y - start[1]) > CLICK_SLOP_PX:
+            return  # a drag: the camera zoomed
+        if self._cube_region(x, y) is not None:
+            return  # the view cube has no menu
+        self.context_requested.emit(self.pick(x, y))
 
     # -- camera --------------------------------------------------------------------------
 

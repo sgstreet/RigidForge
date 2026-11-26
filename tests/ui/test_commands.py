@@ -144,7 +144,8 @@ def test_move_unassign_rename_and_delete(qtbot: QtBot) -> None:
     assert doc.link(link_b) is None and doc.part(parts[3].id) is None
     assert doc.part(parts[2].id).link is None  # type: ignore[union-attr]
     assert window.selection.ids == frozenset()  # pruned
-    menu = actions.context_menu(window.tree)
+    window.selection.set({parts[2].id})
+    menu = window.context_menu("tree")
     assert [a.text() for a in menu.actions() if a.text()][:2] == [
         "&Make Link from Selection",
         "Move to Link",

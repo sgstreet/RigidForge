@@ -13,6 +13,7 @@ replace it.
 
 import os
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from typing import Any, cast
 
 from PySide6.QtCore import QSettings
@@ -53,6 +54,9 @@ AUTOSAVE_SECONDS = 30
 MAX_AUTOSAVE_SECONDS = 600
 
 MAX_WORKERS = max(os.cpu_count() or 1, 1)
+RECENT_COUNT = 10
+MAX_RECENT = 30
+RECENT_KEY = "recent/projects"
 PROJECTION_LABELS = {
     "ortho_faces": "Perspective, orthographic on cube faces",
     "perspective": "Perspective",
@@ -84,6 +88,8 @@ class Settings:
     """kg/m³ for a part switched to Density."""
     workers: int = 0
     """Background worker processes (0: automatic, ``default_worker_count``)."""
+    recent_count: int = RECENT_COUNT
+    """How many projects File > Open Recent keeps (M2 task 23)."""
 
 
 def settings_store() -> QSettings:
@@ -167,6 +173,7 @@ def load_settings(store: QSettings | None = None) -> Settings:
         joints=joints,
         density=_float(store.value("density"), d.density, 1.0, 30_000.0),
         workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
+        recent_count=int(_float(store.value("recent_count"), d.recent_count, 1, MAX_RECENT)),
     )
 
 
@@ -210,6 +217,41 @@ def save_settings(settings: Settings, store: QSettings | None = None) -> None:
     store.setValue("joints/velocity", joints.velocity)
     store.setValue("density", settings.density)
     store.setValue("workers", settings.workers)
+    store.setValue("recent_count", settings.recent_count)
+    store.sync()
+
+
+# -- recent projects (File > Open Recent, M2 task 23) ----------------------------------------
+
+
+def recent_projects(store: QSettings | None = None) -> list[Path]:
+    """Projects most recently opened or saved, newest first (they may no longer exist)."""
+    store = settings_store() if store is None else store
+    value = store.value(RECENT_KEY)
+    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    return [Path(str(item)) for item in cast(list[Any], items) if str(item)]
+
+
+def add_recent(path: Path, limit: int, store: QSettings | None = None) -> list[Path]:
+    """Put ``path`` first in the list, dropping an older entry for it and anything past
+    ``limit``. Returns the new list."""
+    store = settings_store() if store is None else store
+    path = path.resolve()
+    paths = [path, *(p for p in recent_projects(store) if p != path)][: max(limit, 1)]
+    store.setValue(RECENT_KEY, [str(p) for p in paths])
+    store.sync()
+    return paths
+
+
+def remove_recent(path: Path, store: QSettings | None = None) -> None:
+    store = settings_store() if store is None else store
+    store.setValue(RECENT_KEY, [str(p) for p in recent_projects(store) if p != path])
+    store.sync()
+
+
+def clear_recent(store: QSettings | None = None) -> None:
+    store = settings_store() if store is None else store
+    store.remove(RECENT_KEY)
     store.sync()
 
 
@@ -341,6 +383,11 @@ class SettingsDialog(QDialog):
             "assemblies faster, fewer leave the computer more responsive"
         )
         form.addRow("Background workers", self.workers)
+        self.recent = QSpinBox()
+        self.recent.setObjectName("settings_recent_count")
+        self.recent.setRange(1, MAX_RECENT)
+        self.recent.setToolTip("How many projects File > Open Recent lists")
+        form.addRow("Recent projects", self.recent)
         self.tabs.addTab(projects, "Projects and export")
 
         self.buttons = QDialogButtonBox(
@@ -383,6 +430,7 @@ class SettingsDialog(QDialog):
         self.velocity.setValue(joints.velocity)
         self.density.setValue(settings.density)
         self.workers.setValue(settings.workers)
+        self.recent.setValue(settings.recent_count)
         self.autosave.setValue(settings.autosave_seconds)
         self.detail.setCurrentIndex(max(0, self.detail.findData(settings.export_mesh_detail)))
         self.urdf_mesh.setCurrentIndex(
@@ -416,6 +464,7 @@ class SettingsDialog(QDialog):
             joints=joints,
             density=self.density.value(),
             workers=self.workers.value(),
+            recent_count=self.recent.value(),
         )
 
     @staticmethod

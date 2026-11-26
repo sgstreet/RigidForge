@@ -96,7 +96,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 20 | Project material density library | DONE (needs GUI check; commit "M2 task 20: material library") |
 | 21 | View and use a part's material | DONE (needs GUI check; commit "M2 task 21: CAD materials") |
 | 22 | Duplicate links and joints with rename | DONE (needs GUI check; commit "M2 task 22: duplicate links and joints") |
-| 23 | Context menus and shortcuts for every action | TODO |
+| 23 | Context menus and shortcuts for every action | DONE (needs GUI check; commit "M2 task 23: context menus, shortcuts, Open Recent") |
 | 24 | GNOME-like look | TODO (open before starting: how far to go) |
 | 25 | Ctrl+C stops the GUI | TODO |
 | 26 | Faster project and STEP loading | TODO |
@@ -397,6 +397,14 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Changing a mass, a joint limit or a part placement on the copy leaves the original unchanged (plain copies).
 - [ ] Export URDF and MJCF: the copied links and joints appear with their new names, and MuJoCo compiles the MJCF.
 
+### M2 task 23: context menus, shortcuts and Open Recent
+
+- [ ] Every menu item shows its key; hovering an item (or a toolbar-less action in a menu) shows the key at the end of its tooltip. Help > Keyboard Shortcuts (Ctrl+?) lists every action, its menu and keys, and the mouse controls.
+- [ ] With the viewport focused (click in it), H, Shift+H, Alt+H, O, M, J, R and Home work and none of W, S, P, F, 3, E, Q, V does anything.
+- [ ] Right-click in the tree on empty space: Add Link, Import STEP, Unhide. On a part: Make Link from Selection, Unassign Parts, Move to Link, Add Joint, Hide/Isolate/Unhide, Rename, Delete. On a link: Duplicate, Add Joint Origin, Add Joint Origin Between Faces, Add Joint, Hide/Isolate/Unhide, Rename, Delete. On a joint: Hide/Isolate/Unhide, Rename, Delete.
+- [ ] Right-click in the viewport on a part not selected: it becomes selected and its menu appears at the cursor, with Reset Camera and the Show toggles at the bottom; on empty space: Add Link, Import STEP, Unhide, Reset Camera, Show toggles. A right-button drag still zooms without a menu. While making a joint (Ctrl+J) the menu is only Cancel Joint.
+- [ ] File > Open Recent lists projects you opened or saved, newest first, with the full path as tooltip; reopening one asks to save unsaved changes first. Rename or move a project folder: its entry shows "(not found)". Clear Recent empties the list. Edit > Settings > Projects and export > Recent projects changes how many are kept.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -521,3 +529,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: task 22 done with the user's answers (plain copies; the incoming joint copied to the same parent, then re-pointed with a new Parent origin choice; no mirroring; enhancement issues sgstreet/RigidForge#3 and #4 filed): `core.duplicate` (copy with remapped ids and a rename rule, checked names), `set_joint_parent_origin`, Edit > Duplicate (Ctrl+D) with a preview dialog, and Parent origin in the joint's properties. Shared test model `rigidforge.testing.models.two_mount_leg`. Tests: 10 new. All checks pass (653 passed, 1 skipped). Next: task 23 (context menus and shortcuts).
 - 2026-11-26: user report: selecting one link duplicated every link below it (the "Include the links below the selection" option was on by default). Then at the user's request the option came back, off by default ("Also copy the links below the selection"): by default only the selected links are copied. Tests: 2 new, 2 updated. All checks pass (655 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user request: task 27 (link groups in the project tree, organisational only; export mapping with sgstreet/RigidForge#3) added to the plan.
+- 2026-11-26: task 23 done: a key for every menu action (no clashes, checked by a test; keys in tooltips), Help > Keyboard Shortcuts, right-click menus for the tree and the viewport (right click without drag; right drag still zooms) built from the same actions, File > Open Recent (QSettings, count in Settings). Tests: 8 new, 1 updated. All checks pass (663 passed, 1 skipped). Next: task 24 (GNOME look; open before starting).

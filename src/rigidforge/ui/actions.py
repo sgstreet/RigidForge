@@ -40,11 +40,15 @@ class EditActions(QObject):
         self.redo = stack.createRedoAction(self, "&Redo")
         self.redo.setShortcut(QKeySequence.StandardKey.Redo)
         self.redo.setObjectName("action_redo")
-        self.add_link = self._action("Add &Link", "action_add_link", self.do_add_link)
+        self.add_link = self._action(
+            "Add &Link", "action_add_link", self.do_add_link, "Ctrl+Shift+L"
+        )
         self.make_link = self._action(
             "&Make Link from Selection", "action_make_link", self.do_make_link, "Ctrl+L"
         )
-        self.unassign = self._action("&Unassign Parts", "action_unassign", self.do_unassign)
+        self.unassign = self._action(
+            "&Unassign Parts", "action_unassign", self.do_unassign, "Ctrl+U"
+        )
         self.rename = self._action("Re&name...", "action_rename", self.do_rename, "F2")
         self.remove = self._action(
             "&Delete", "action_remove", self.do_remove, QKeySequence.StandardKey.Delete
@@ -226,21 +230,3 @@ class EditActions(QObject):
         menu.addAction(self.duplicate)
         menu.addAction(self.rename)
         menu.addAction(self.remove)
-
-    def context_menu(self, parent: QWidget) -> QMenu:
-        """The tree's right-click menu for the current selection."""
-        menu = QMenu(parent)
-        menu.addAction(self.make_link)
-        links = self.document.model.links
-        move = menu.addMenu("Move to Link")
-        move.setEnabled(bool(links) and bool(self._of_kind(ItemKind.PART)))
-        for link in links:
-            action = move.addAction(link.name)
-            action.triggered.connect(lambda _=False, lid=link.id: self.do_move_to_link(lid))
-        menu.addAction(self.unassign)
-        menu.addSeparator()
-        menu.addAction(self.add_link)
-        menu.addAction(self.duplicate)
-        menu.addAction(self.rename)
-        menu.addAction(self.remove)
-        return menu

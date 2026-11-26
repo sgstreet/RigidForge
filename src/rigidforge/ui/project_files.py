@@ -261,6 +261,8 @@ class ProjectFiles(QObject):
         self.window.load_workspace()
         self.mark_pose_saved()
         self._report_opened(path, loaded, read_only)
+        if has_file:
+            self.window.note_recent(path)
         self.window.load_project_geometry()
         return True
 
@@ -377,6 +379,7 @@ class ProjectFiles(QObject):
         for problem in problems:
             self.window.log(f"Asset not copied: {problem}")
         self.window.log(f"Saved {path}")
+        self.window.note_recent(path)
         return True
 
     # -- autosave ------------------------------------------------------------------------

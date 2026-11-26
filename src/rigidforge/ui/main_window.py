@@ -19,12 +19,13 @@ from uuid import UUID
 import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtCore import QByteArray, QPoint, Qt
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QCursor, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -38,7 +39,7 @@ from rigidforge.core.joint_origins import joint_origin_frame
 from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
-from rigidforge.core.project import PROJECT_SUFFIX, ProjectError, asset_path
+from rigidforge.core.project import PROJECT_FILE, PROJECT_SUFFIX, ProjectError, asset_path
 from rigidforge.core.transforms import frame_from_axis, pose_from_matrix
 from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
@@ -58,7 +59,17 @@ from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
-from rigidforge.ui.settings import Settings, SettingsDialog, load_settings, save_settings
+from rigidforge.ui.settings import (
+    Settings,
+    SettingsDialog,
+    add_recent,
+    clear_recent,
+    load_settings,
+    recent_projects,
+    remove_recent,
+    save_settings,
+)
+from rigidforge.ui.shortcuts_dialog import ShortcutsDialog, menu_actions
 from rigidforge.ui.text import describe_face, geometry_failures, import_failure
 from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
@@ -228,6 +239,7 @@ class MainWindow(QMainWindow):
         self.document.pose_changed.connect(self._on_pose_changed)
         self.selection.changed.connect(self._on_selection_changed)
         self.viewport.clicked.connect(self._on_viewport_clicked)
+        self.viewport.context_requested.connect(self._viewport_menu)
         self.viewport.hovered.connect(self._on_viewport_hovered)
         self._mesh_faces: dict[str, MeshFaces] = {}
         self._hover_snap: tuple[UUID, int, SnapTarget] | None = None
@@ -313,12 +325,17 @@ class MainWindow(QMainWindow):
             item.setShortcut(QKeySequence(shortcut))
             item.triggered.connect(lambda _=False, slot=slot: slot())
             file_menu.addAction(item)
+            if name == "action_open":
+                self.recent_menu = file_menu.addMenu("Open &Recent")
+                self.recent_menu.setObjectName("menu_recent")
+                self.recent_menu.setToolTipsVisible(True)
+                self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         file_menu.addSeparator()
-        import_action = QAction("&Import STEP...", self)
-        import_action.setObjectName("action_import_step")
-        import_action.setShortcut(QKeySequence("Ctrl+I"))
-        import_action.triggered.connect(self._choose_step_file)
-        file_menu.addAction(import_action)
+        self.import_action = QAction("&Import STEP...", self)
+        self.import_action.setObjectName("action_import_step")
+        self.import_action.setShortcut(QKeySequence("Ctrl+I"))
+        self.import_action.triggered.connect(self._choose_step_file)
+        file_menu.addAction(self.import_action)
         self.export_action = QAction("&Export...", self)
         self.export_action.setObjectName("action_export")
         self.export_action.setShortcut(QKeySequence("Ctrl+E"))
@@ -328,7 +345,10 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         quit_action = QAction("&Quit", self)
         quit_action.setObjectName("action_quit")
-        quit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        # The platform's Quit keys, or Ctrl+Q where it has none (offscreen, some desktops).
+        quit_action.setShortcuts(
+            QKeySequence.keyBindings(QKeySequence.StandardKey.Quit) or [QKeySequence("Ctrl+Q")]
+        )
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
@@ -352,11 +372,13 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.add_origin_action)
         self.add_origin_between_action = QAction("Add Joint Origin &Between Faces...", self)
         self.add_origin_between_action.setObjectName("action_add_joint_origin_between")
+        self.add_origin_between_action.setShortcut(QKeySequence("Ctrl+Alt+J"))
         self.add_origin_between_action.triggered.connect(lambda: self.start_joint_origin("between"))
         edit_menu.addAction(self.add_origin_between_action)
         edit_menu.addSeparator()
         materials_action = QAction("&Materials...", self)
         materials_action.setObjectName("action_materials")
+        materials_action.setShortcut(QKeySequence("Ctrl+Shift+M"))
         materials_action.setToolTip("The project's material library: names and densities")
         materials_action.triggered.connect(lambda _=False: self.open_materials())
         edit_menu.addAction(materials_action)
@@ -394,6 +416,7 @@ class MainWindow(QMainWindow):
         self.joint_origins_action.setObjectName("action_joint_origins")
         self.joint_origins_action.setCheckable(True)
         self.joint_origins_action.setChecked(True)
+        self.joint_origins_action.setShortcut(QKeySequence("J"))
         self.joint_origins_action.toggled.connect(self.viewport.set_show_joint_origins)
         view_menu.addAction(self.joint_origins_action)
         self.link_origins_action = QAction("Show &Link Origins", self)
@@ -413,19 +436,30 @@ class MainWindow(QMainWindow):
         self.mass_action.toggled.connect(lambda _on: self._update_mass_marks())
         view_menu.addAction(self.mass_action)
         view_menu.addSeparator()
-        reset_camera = QAction("Reset &Camera", self)
-        reset_camera.setObjectName("action_reset_camera")
-        reset_camera.setShortcuts([QKeySequence("Home"), QKeySequence("R")])
-        reset_camera.triggered.connect(self.viewport.reset_camera)
-        view_menu.addAction(reset_camera)
+        self.reset_camera_action = QAction("Reset &Camera", self)
+        self.reset_camera_action.setObjectName("action_reset_camera")
+        self.reset_camera_action.setShortcuts([QKeySequence("Home"), QKeySequence("R")])
+        self.reset_camera_action.triggered.connect(self.viewport.reset_camera)
+        view_menu.addAction(self.reset_camera_action)
         view_menu.addSeparator()
-        for spec in DOCKS:
-            view_menu.addAction(self.docks[spec.key].toggleViewAction())
+        for number, spec in enumerate(DOCKS, start=1):
+            toggle = self.docks[spec.key].toggleViewAction()
+            toggle.setShortcut(QKeySequence(f"Alt+{number}"))
+            view_menu.addAction(toggle)
         view_menu.addSeparator()
         reset = QAction("&Reset Layout", self)
         reset.setObjectName("action_reset_layout")
+        reset.setShortcut(QKeySequence("Ctrl+Shift+R"))
         reset.triggered.connect(self.reset_layout)
         view_menu.addAction(reset)
+
+        help_menu = bar.addMenu("&Help")
+        shortcuts = QAction("&Keyboard Shortcuts", self)
+        shortcuts.setObjectName("action_shortcuts")
+        shortcuts.setShortcut(QKeySequence("Ctrl+?"))
+        shortcuts.triggered.connect(lambda _=False: self.show_shortcuts())
+        help_menu.addAction(shortcuts)
+        self._annotate_tooltips()
 
     def _build_status_bar(self) -> None:
         self.progress_bar = QProgressBar()
@@ -541,11 +575,122 @@ class MainWindow(QMainWindow):
         return self.project_dir.parent if self.files.has_project_file() else self.project_dir
 
     def _tree_menu(self, position: QPoint) -> None:
-        menu = self.edit_actions.context_menu(self.tree)
-        menu.addSeparator()
-        for item in (self.hide_action, self.isolate_action, self.unhide_action):
-            menu.addAction(item)
+        index = self.tree.indexAt(position)
+        if not index.isValid():  # empty space: what does not need a selection
+            self.selection.clear()
+        menu = self.context_menu("tree")
         menu.popup(self.tree.viewport().mapToGlobal(position))
+
+    def _viewport_menu(self, pick: object) -> None:
+        """Right click in the viewport: select what is under the cursor (unless it is part
+        of the selection already), then show its menu at the cursor."""
+        if self.joint_mode or self.origin_mode is not None:
+            menu = QMenu(self)
+            menu.addAction(self.cancel_joint_action)
+            menu.popup(QCursor.pos())
+            return
+        if isinstance(pick, OriginPick):
+            if pick.origin_id not in self.selection.ids:
+                self.selection.set({pick.origin_id})
+        elif isinstance(pick, Pick):
+            if pick.part_id not in self._selected_part_ids():
+                self._select_click(pick, False)
+        else:
+            self.selection.clear()
+        self.context_menu("viewport").popup(QCursor.pos())
+
+    def _selected_part_ids(self) -> set[UUID]:
+        """Parts selected directly or through a selected link."""
+        doc = self.document
+        ids = set(self.selection.ids)
+        return ids | {p.id for p in doc.model.parts if p.link in ids}
+
+    def context_menu(self, where: str) -> QMenu:
+        """The right-click menu for the current selection (M2 task 23): only what applies
+        to it, from the same actions as the menu bar (so keys and enabling match). With
+        nothing selected: adding, importing, unhiding, and in the viewport the view."""
+        doc = self.document
+        kinds = {doc.kind_of(i) for i in self.selection.ids}
+        menu = QMenu(self)
+        menu.setObjectName(f"context_menu_{where}")
+        e = self.edit_actions
+
+        def section(*actions: QAction | None) -> None:
+            shown = [a for a in actions if a is not None and a.isEnabled()]
+            if shown and menu.actions():
+                menu.addSeparator()
+            for item in shown:
+                menu.addAction(item)
+
+        if ItemKind.PART in kinds:
+            section(e.make_link, e.unassign)
+            links = doc.model.links
+            if links:
+                move = menu.addMenu("Move to Link")
+                for link in links:
+                    item = move.addAction(link.name)
+                    item.triggered.connect(lambda _=False, lid=link.id: e.do_move_to_link(lid))
+        if ItemKind.LINK in kinds:
+            section(e.duplicate, self.add_origin_action, self.add_origin_between_action)
+        if kinds & {ItemKind.LINK, ItemKind.PART}:
+            section(self.add_joint_action)
+        if kinds:
+            section(self.hide_action, self.isolate_action, self.unhide_action)
+            section(e.rename, e.remove)
+        else:
+            section(e.add_link, self.import_action, self.unhide_action)
+        if where == "viewport":
+            section(self.reset_camera_action)
+            section(self.joint_origins_action, self.link_origins_action, self.mass_action)
+        return menu
+
+    def _fill_recent_menu(self) -> None:
+        """File > Open Recent: newest first; missing projects disabled; Clear Recent."""
+        menu = self.recent_menu
+        menu.clear()
+        paths = recent_projects()
+        for path in paths:
+            item = menu.addAction(path.name.removesuffix(PROJECT_SUFFIX) or str(path))
+            item.setToolTip(str(path))
+            exists = (path / PROJECT_FILE).is_file()
+            item.setEnabled(exists)
+            if not exists:
+                item.setText(item.text() + " (not found)")
+            item.triggered.connect(lambda _=False, p=path: self.open_recent(p))
+        if paths:
+            menu.addSeparator()
+        clear = menu.addAction("Clear Recent")
+        clear.setObjectName("action_clear_recent")
+        clear.setEnabled(bool(paths))
+        clear.triggered.connect(lambda _=False: clear_recent())
+
+    def open_recent(self, path: Path) -> bool:
+        """Open a recent project (asking to save unsaved changes first, as File > Open
+        does); one that has gone is dropped from the list, with a message."""
+        if not (path / PROJECT_FILE).is_file():
+            remove_recent(path)
+            self.ask("Open Recent", f"{path} is no longer there; removed from the list.", ["OK"])
+            return False
+        return self.files.open(path)
+
+    def note_recent(self, path: Path) -> None:
+        """A project was opened or saved: put it first in File > Open Recent."""
+        add_recent(path, self.settings.recent_count)
+
+    def show_shortcuts(self) -> ShortcutsDialog:
+        dialog = ShortcutsDialog(self.menuBar(), self)
+        dialog.show()
+        return dialog
+
+    def _annotate_tooltips(self) -> None:
+        """Every menu action's tooltip ends with its keys (``(Ctrl+D)``)."""
+        for _path, item in menu_actions(self.menuBar()):
+            keys = ", ".join(
+                k.toString(QKeySequence.SequenceFormat.NativeText) for k in item.shortcuts()
+            )
+            tip = item.toolTip() or item.text().replace("&", "")
+            if keys and not tip.endswith(f"({keys})"):
+                item.setToolTip(f"{tip} ({keys})")
 
     # -- messages ------------------------------------------------------------------------
 
