@@ -364,6 +364,8 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Clicking the cube never selects or deselects parts; a click in the scene still selects.
 - [ ] With Turntable on, clicking TOP or BOTTOM stops just short of straight down or up, with no VTK warning.
 - [ ] The cube does not hide the start hint at the top.
+- [ ] Follow-up (ortho faces, the new default camera): on test-leg-link, click FRONT: the screw holes facing you show as plain circles with no inner walls visible, and the model stays the same size. Drag to orbit: perspective returns without a jump in size. Click a corner, or press Home: perspective. Zoom while in the FRONT view, then orbit: the size carries over.
+- [ ] Settings > Viewport > Camera lists "Perspective, orthographic on cube faces", "Perspective" and "Orthographic"; Perspective keeps perspective on face clicks, Orthographic stays orthographic while orbiting.
 
 ## Run log
 
@@ -480,3 +482,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user report: VTK "Resetting view-up since view plane normal is parallel" warning. Cause reproduced: VTK's own r key reset the camera while the turntable looked almost straight down. Fix: VTK's and pyvista's viewport keys switched off (`_quiet_style`), R added as a Reset Camera key, turntable stops 5° short of vertical. Tests: 4 new. All checks pass (603 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: task 19 done: view cube in the upper right (`viewport.view_cube`), 26 click regions with hover, `Viewport.look_from`, axes on the cube replace the separate orientation axes. Tests: 13 new. All checks pass (616 passed, 1 skipped). Next: task 20 (material density library).
 - 2026-11-26: user: the cube was too big and ugly; restyled after Fusion 360's ViewCube and OpenCASCADE's AIS_ViewCube (Mayo): fixed 130 px corner, chamfered box with white sides and grey bevels as their own pick pieces, FreeType labels, translucent at rest, far-side labels hidden, axes padded off the corner. Tests: 2 new, 1 replaced. All checks pass (617 passed, 1 skipped). Committed at the user's request.
+- 2026-11-26: user question: why a FRONT view still showed perspective in the screw holes. Added Fusion 360's "Perspective with Ortho Faces" as a third camera projection and the default: cube faces switch to orthographic until the next orbit, Home or edge/corner click. Old orthographic tick migrates. Tests: 5 new. All checks pass (622 passed, 1 skipped). Committed at the user's request.

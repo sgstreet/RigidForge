@@ -31,7 +31,7 @@ CHANGED = Settings(
         selection_style="outline",
         selection_colour=(1.0, 0.0, 0.0),
         tint=0.2,
-        parallel_projection=True,
+        projection="orthographic",
         rotate_style="turntable",
     ),
     autosave_seconds=0,
@@ -182,3 +182,22 @@ def test_r_is_a_second_key_for_reset_camera(qtbot: QtBot) -> None:
     action = window.findChild(type(window.export_action), "action_reset_camera")
     assert action is not None
     assert [k.toString() for k in action.shortcuts()] == ["Home", "R"]
+
+
+def test_an_old_orthographic_tick_still_means_orthographic() -> None:
+    store = settings_store()
+    store.setValue("view/parallel_projection", True)
+    store.sync()
+    assert load_settings().view.projection == "orthographic"
+    store.setValue("view/parallel_projection", False)
+    store.sync()
+    assert load_settings().view.projection == "ortho_faces"  # the default
+
+
+def test_dialog_offers_three_projections(qtbot: QtBot) -> None:
+    dialog = SettingsDialog(Settings())
+    qtbot.addWidget(dialog)
+    assert dialog.projection.count() == 3
+    assert dialog.settings().view.projection == "ortho_faces"
+    dialog.projection.setCurrentIndex(dialog.projection.findData("perspective"))
+    assert dialog.settings().view.projection == "perspective"

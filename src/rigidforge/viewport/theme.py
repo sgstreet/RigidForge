@@ -76,6 +76,8 @@ def selected_tint(colour: Rgb, target: Rgb = SELECTED_COLOUR, amount: float = SE
 
 type SelectionStyle = Literal["tint_outline", "outline", "solid"]
 type RotateStyle = Literal["trackball", "turntable"]
+type Projection = Literal["perspective", "orthographic", "ortho_faces"]
+PROJECTIONS: tuple[Projection, ...] = ("ortho_faces", "perspective", "orthographic")
 ROTATE_STYLES: tuple[RotateStyle, ...] = ("trackball", "turntable")
 SELECTION_STYLES: tuple[SelectionStyle, ...] = ("tint_outline", "outline", "solid")
 
@@ -96,8 +98,11 @@ class ViewOptions:
     selection_colour: Rgb = SELECTED_COLOUR
     tint: float = SELECTED_TINT
     """With ``tint_outline``: how far the colour moves toward ``selection_colour``."""
-    parallel_projection: bool = False
-    """Orthographic camera (no perspective); applies to every project's saved camera."""
+    projection: Projection = "ortho_faces"
+    """``perspective``; ``orthographic`` (no perspective, also while orbiting); or
+    ``ortho_faces``, as Fusion 360's "Perspective with Ortho Faces": perspective, but
+    clicking a view cube face switches to orthographic until the next orbit. It applies to
+    every project's saved camera."""
     rotate_style: RotateStyle = "trackball"
     """``trackball``: drag tumbles freely; ``turntable``: drag orbits about the vertical,
     keeping it upright (VTK's terrain style)."""

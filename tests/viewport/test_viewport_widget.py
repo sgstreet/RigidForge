@@ -566,7 +566,7 @@ def test_camera_options_set_projection_and_rotate_style(
     viewport.sync(displays(servo))
     viewport.reset_camera()
     state = viewport.camera_state()
-    viewport.set_options(ViewOptions(parallel_projection=True, rotate_style="turntable"))
+    viewport.set_options(ViewOptions(projection="orthographic", rotate_style="turntable"))
     camera = viewport.plotter.camera
     assert camera.parallel_projection and camera.parallel_scale > 0
     assert viewport.rotate_style == "turntable"
@@ -574,6 +574,45 @@ def test_camera_options_set_projection_and_rotate_style(
     assert camera.parallel_projection
     viewport.set_options(ViewOptions())
     assert not camera.parallel_projection and viewport.rotate_style == "trackball"
+
+
+def test_ortho_faces_switches_on_a_face_and_back_on_orbit(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    """Fusion 360's Perspective with Ortho Faces: a face click shows no perspective."""
+    _shown(viewport, qtbot)  # a sized window: the trackball divides by its size
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    camera = viewport.plotter.camera
+    assert viewport.options.projection == "ortho_faces" and not camera.parallel_projection
+    distance = camera.distance
+    half = math.tan(math.radians(camera.view_angle) / 2)
+    viewport.look_from((0, -1, 0))  # FRONT
+    assert camera.parallel_projection and viewport.face_ortho
+    assert camera.parallel_scale == pytest.approx(distance * half)  # same size in view
+    camera.parallel_scale = camera.parallel_scale / 2  # zoom in while orthographic
+    viewport.look_from((1, -1, 1))  # a corner: perspective again, as zoomed
+    assert not camera.parallel_projection and not viewport.face_ortho
+    assert camera.distance == pytest.approx(distance / 2)
+    viewport.look_from((1, 0, 0))  # RIGHT
+    assert camera.parallel_projection
+    _drag(viewport, 8, 0, steps=3)  # orbiting leaves the face: perspective
+    assert not camera.parallel_projection and not viewport.face_ortho
+    viewport.look_from((0, 0, 1))
+    viewport.reset_camera()  # Home is a corner view: perspective
+    assert not camera.parallel_projection
+
+
+def test_plain_perspective_stays_perspective_on_faces(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    viewport.sync(displays(servo))
+    viewport.set_options(ViewOptions(projection="perspective"))
+    viewport.look_from((0, -1, 0))
+    assert not viewport.plotter.camera.parallel_projection
+    viewport.set_options(ViewOptions(projection="orthographic"))
+    viewport.look_from((1, -1, 1))  # orthographic everywhere, corners too
+    assert viewport.plotter.camera.parallel_projection
 
 
 def test_default_view_points_x_to_the_upper_right_with_the_cube_up_there(
@@ -745,3 +784,18 @@ def test_looking_from_each_kind_of_region(viewport: Viewport, servo: LoadedStep)
 
     z = _view_direction(viewport)[2]
     assert z == pytest.approx(math.cos(math.radians(TURNTABLE_MARGIN_DEG)))
+
+
+def test_ortho_faces_leaves_the_face_on_a_turntable_orbit_but_not_a_click(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    _shown(viewport, qtbot)
+    viewport.sync(displays(servo))
+    viewport.set_options(ViewOptions(rotate_style="turntable"))
+    viewport.look_from((0, -1, 0))
+    camera = viewport.plotter.camera
+    assert camera.parallel_projection
+    _drag(viewport, 1, 0, steps=2)  # within the click slop: still the face view
+    assert camera.parallel_projection and viewport.face_ortho
+    _drag(viewport, 6, 0, steps=3)
+    assert not camera.parallel_projection and not viewport.face_ortho

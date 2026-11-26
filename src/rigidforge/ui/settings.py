@@ -38,7 +38,13 @@ from rigidforge.ui.export_dialog import MESH_DETAIL_LABELS, MESH_FORMATS
 from rigidforge.ui.joint_dialog import JointDefaults
 from rigidforge.ui.property_panel import DEFAULT_DENSITY
 from rigidforge.ui.worker import default_worker_count
-from rigidforge.viewport.theme import ROTATE_STYLES, SELECTION_STYLES, Rgb, ViewOptions
+from rigidforge.viewport.theme import (
+    PROJECTIONS,
+    ROTATE_STYLES,
+    SELECTION_STYLES,
+    Rgb,
+    ViewOptions,
+)
 
 ORGANISATION = "RigidForge"
 APPLICATION = "rigidforge"
@@ -47,6 +53,11 @@ AUTOSAVE_SECONDS = 30
 MAX_AUTOSAVE_SECONDS = 600
 
 MAX_WORKERS = max(os.cpu_count() or 1, 1)
+PROJECTION_LABELS = {
+    "ortho_faces": "Perspective, orthographic on cube faces",
+    "perspective": "Perspective",
+    "orthographic": "Orthographic",
+}
 ROTATE_STYLE_LABELS = {
     "trackball": "Trackball (tumble freely)",
     "turntable": "Turntable (keep the vertical upright)",
@@ -129,7 +140,7 @@ def load_settings(store: QSettings | None = None) -> Settings:
         ),
         selection_colour=_colour(store.value("view/selection_colour"), v.selection_colour),
         tint=_float(store.value("view/tint"), v.tint, 0.0, 1.0),
-        parallel_projection=_bool(store.value("view/parallel_projection"), v.parallel_projection),
+        projection=cast(Any, _projection(store, v.projection)),
         rotate_style=cast(
             Any, _choice(store.value("view/rotate_style"), ROTATE_STYLES, v.rotate_style)
         ),
@@ -157,6 +168,17 @@ def load_settings(store: QSettings | None = None) -> Settings:
         density=_float(store.value("density"), d.density, 1.0, 30_000.0),
         workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
     )
+
+
+def _projection(store: QSettings, default: str) -> str:
+    """The stored projection; settings from before 2026-11-26 had only an orthographic
+    tick (``view/parallel_projection``), which still means orthographic."""
+    stored = store.value("view/projection")
+    if isinstance(stored, str) and stored in PROJECTIONS:
+        return stored
+    if _bool(store.value("view/parallel_projection"), False):
+        return "orthographic"
+    return default
 
 
 def _range(
@@ -234,10 +256,16 @@ class SettingsDialog(QDialog):
         self.tint.setSuffix(" %")
         self.tint.setToolTip("How far a selected part's colour moves toward the selection colour")
         form.addRow("Tint strength", self.tint)
-        self.parallel = QCheckBox("Orthographic (no perspective)")
-        self.parallel.setObjectName("settings_parallel_projection")
-        self.parallel.setToolTip("Parallel lines stay parallel; handy for lining up faces")
-        form.addRow("Camera", self.parallel)
+        self.projection = QComboBox()
+        self.projection.setObjectName("settings_projection")
+        for key, label in PROJECTION_LABELS.items():
+            self.projection.addItem(label, key)
+        self.projection.setToolTip(
+            "Orthographic keeps parallel lines parallel, so a hole seen end-on is a plain "
+            "circle; with orthographic faces, clicking a view cube face switches to it until "
+            "you orbit (as Fusion 360's Perspective with Ortho Faces)"
+        )
+        form.addRow("Camera", self.projection)
         self.rotate = QComboBox()
         self.rotate.setObjectName("settings_rotate_style")
         for key, label in ROTATE_STYLE_LABELS.items():
@@ -342,7 +370,7 @@ class SettingsDialog(QDialog):
         )
         self._set_colour(view.selection_colour)
         self.tint.setValue(round(view.tint * 100))
-        self.parallel.setChecked(view.parallel_projection)
+        self.projection.setCurrentIndex(max(0, self.projection.findData(view.projection)))
         self.rotate.setCurrentIndex(max(0, self.rotate.findData(view.rotate_style)))
         joints = settings.joints
         for spins, values in (
@@ -371,7 +399,7 @@ class SettingsDialog(QDialog):
             selection_style=self.selection_style.currentData(),
             selection_colour=self._colour,
             tint=self.tint.value() / 100,
-            parallel_projection=self.parallel.isChecked(),
+            projection=self.projection.currentData(),
             rotate_style=self.rotate.currentData(),
         )
         joints = JointDefaults(

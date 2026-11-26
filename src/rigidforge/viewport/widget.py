@@ -74,7 +74,7 @@ from rigidforge.viewport.theme import (
     edge_colour,
     selected_tint,
 )
-from rigidforge.viewport.view_cube import REGIONS, ViewCube, region_view
+from rigidforge.viewport.view_cube import REGIONS, ViewCube, region_kind, region_view
 
 EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
 """The default hint while nothing is drawn; the window may set another (``set_hint``)."""
@@ -253,6 +253,7 @@ class Viewport(QWidget):
         self.plotter.add_light(self.headlight)
         self.plotter.enable_trackball_style()
         self._rotate_style = "trackball"
+        self._face_ortho = False
         self._style_observers: list[int] = []
         self._quiet_style()
         self.parts: dict[UUID, PartView] = {}
@@ -601,13 +602,35 @@ class Viewport(QWidget):
             self._quiet_style()
         if options.rotate_style == "turntable":
             self._upright()
-        camera = self.plotter.camera
-        if options.parallel_projection and not camera.parallel_projection:
-            # Keep what is in view: the height perspective shows at the focal point.
-            distance = float(np.linalg.norm(np.subtract(camera.position, camera.focal_point)))
-            camera.parallel_scale = distance * math.tan(math.radians(camera.view_angle) / 2)
-        camera.parallel_projection = options.parallel_projection
+        self._face_ortho = False
+        self._set_parallel(options.projection == "orthographic")
         self.plotter.reset_camera_clipping_range()
+
+    def _set_parallel(self, parallel: bool) -> None:
+        """Switch the projection, keeping the height in view at the focal point: going
+        orthographic sets the scale from the distance, going back moves the camera to the
+        distance that shows what the (possibly zoomed) scale showed.
+
+        Goes through pyvista's ``Camera.parallel_projection``, which keeps its own copy of
+        the flag: calling VTK's ``SetParallelProjection`` directly would leave it stale."""
+        camera = self.plotter.camera
+        if bool(camera.parallel_projection) == parallel:
+            return
+        focal = np.asarray(camera.focal_point, dtype=np.float64)
+        offset = np.asarray(camera.position, dtype=np.float64) - focal
+        distance = float(np.linalg.norm(offset)) or 1.0
+        half = math.tan(math.radians(camera.view_angle) / 2)
+        if parallel:
+            camera.parallel_scale = distance * half
+        else:
+            wanted = camera.parallel_scale / half
+            camera.position = tuple(focal + offset / distance * wanted)
+        camera.parallel_projection = parallel
+
+    @property
+    def face_ortho(self) -> bool:
+        """Whether the view is orthographic because a view cube face was clicked."""
+        return self._face_ortho
 
     @property
     def rotate_style(self) -> str:
@@ -632,6 +655,9 @@ class Viewport(QWidget):
         style.AddObserver("CharEvent", lambda *_: None)
         if self._rotate_style == "turntable":
             style.AddObserver("MouseMoveEvent", self._turntable_move)
+        # While a button is held the style swallows the interactor's mouse moves, so a
+        # rotation is seen through the style's own InteractionEvent.
+        style.AddObserver("InteractionEvent", self._on_interaction)
 
     def _turntable_move(self, style: Any, _event: str) -> None:
         """Turntable rotation (VTK's terrain style) that stops ``TURNTABLE_MARGIN_DEG`` short
@@ -640,6 +666,7 @@ class Viewport(QWidget):
         if style.GetState() != _VTKIS_ROTATE:
             style.OnMouseMove()
             return
+        self._orbited()
         iren = self.plotter.iren.interactor
         x, y = iren.GetEventPosition()
         last_x, last_y = iren.GetLastEventPosition()
@@ -960,6 +987,20 @@ class Viewport(QWidget):
             self._hover_at = None
             self.clear_hover()
 
+    def _orbited(self) -> None:
+        """The view is being rotated by a drag: leave a face's orthographic view (ortho
+        faces). A press that has not moved past the click slop is still a click."""
+        if not self._face_ortho or self._press is None:
+            return
+        x, y = self._event_position()
+        if max(abs(x - self._press[0]), abs(y - self._press[1])) > CLICK_SLOP_PX:
+            self._face_ortho = False
+            self._set_parallel(False)
+
+    def _on_interaction(self, style: Any, _event: str) -> None:
+        if style.GetState() == _VTKIS_ROTATE:
+            self._orbited()
+
     def _on_mouse_move(self, *_: object) -> None:
         if self._press is None:
             x, y = self._event_position()
@@ -1079,7 +1120,10 @@ class Viewport(QWidget):
 
     def reset_camera(self) -> None:
         """The default view (``DEFAULT_VIEW``: isometric, z up, +x to the upper right)
-        fitted to all parts."""
+        fitted to all parts; with ``ortho_faces``, back in perspective."""
+        if self._face_ortho:
+            self._face_ortho = False
+            self._set_parallel(False)
         self.plotter.view_vector(DEFAULT_VIEW, viewup=(0.0, 0.0, 1.0), render=False)
         bounds = self.scene_bounds()
         if bounds is not None:
@@ -1098,7 +1142,8 @@ class Viewport(QWidget):
     def look_from(self, direction: tuple[int, int, int]) -> None:
         """Turn the camera to look at the scene from ``direction`` (a view cube region),
         keeping its focal point and distance. With the turntable, straight down or up
-        stops at its margin."""
+        stops at its margin. With ``ortho_faces``, a face switches to orthographic and an
+        edge or corner back to perspective."""
         camera = self.plotter.renderer.GetActiveCamera()
         focal = np.asarray(camera.GetFocalPoint(), dtype=np.float64)
         distance = float(np.linalg.norm(np.subtract(camera.GetPosition(), focal))) or 1.0
@@ -1107,6 +1152,10 @@ class Viewport(QWidget):
         camera.SetViewUp(*up)
         if self._rotate_style == "turntable":
             self._upright()
+        if self.options.projection == "ortho_faces":
+            # A face looks straight at the parts: show it without perspective.
+            self._face_ortho = region_kind(direction) == "face"
+            self._set_parallel(self._face_ortho)
         self.plotter.renderer.ResetCameraClippingRange()
         self.plotter.render()
 
@@ -1147,12 +1196,14 @@ class Viewport(QWidget):
         camera.focal_point = vectors["focal_point"]
         camera.up = vectors["view_up"]
         camera.view_angle = angle
-        if self.options.parallel_projection and not state.get("parallel_projection", False):
+        parallel = self.options.projection == "orthographic"
+        if parallel and not state.get("parallel_projection", False):
             # Saved in perspective: show the same height at the focal point.
             scale = float(np.linalg.norm(direction)) * math.tan(math.radians(angle) / 2)
         camera.parallel_scale = scale
         # The projection is the user's setting (Edit > Settings), not the project's.
-        camera.parallel_projection = self.options.parallel_projection
+        camera.parallel_projection = parallel
+        self._face_ortho = False
         if self._rotate_style == "turntable":
             self._upright()
         self.plotter.reset_camera_clipping_range()
