@@ -96,6 +96,7 @@ SHARE_LABELS = {
     MassShare.SAME_DENSITY: "One density for all parts",
     MassShare.SCALE_DENSITIES: "Scaling their own densities",
 }
+NO_PARENT_ORIGIN = "(none: the numeric origin below)"
 DEFAULT_GROUP_MASS = 0.01
 """kg, when the parts' own sources give no total to start from."""
 
@@ -1175,6 +1176,7 @@ class PropertyPanel(QScrollArea):
         form.addRow("Type:", type_box)
         if joint.type != JointType.FIXED:
             self._axis_rows(form, joint)
+        self._parent_origin_row(form, joint)
         parent_origin = self._origin_name(joint.parent_origin)
         child_origin = self._origin_name(joint.child_origin)
         self._pose_group(
@@ -1210,6 +1212,42 @@ class PropertyPanel(QScrollArea):
             self._limits_group(layout, joint, joint.limits)
         if joint.type != JointType.FIXED:
             self._dynamics_group(layout, joint)
+
+    def _parent_origin_row(self, form: QFormLayout, joint: Joint) -> None:
+        """Parent origin: which of the parent link's joint origins the joint sits on (it then
+        follows it), or none (its numeric origin). Moving a duplicated leg to another mount
+        on the body is one choice here (M2 task 22)."""
+        parent = next((lk for lk in self.document.model.links if lk.id == joint.parent), None)
+        if parent is None:
+            return
+        combo = QComboBox()
+        combo.addItem(NO_PARENT_ORIGIN, "")
+        for origin in parent.joint_origins:
+            combo.addItem(origin.name, str(origin.id))  # str: Qt cannot findData a UUID
+        index = combo.findData(str(joint.parent_origin)) if joint.parent_origin else 0
+        if index < 0:  # a reference to an origin that is gone or elsewhere
+            combo.insertItem(0, "(not on the parent link)", "missing")
+            index = 0
+        combo.setCurrentIndex(index)
+        combo.setEnabled(bool(parent.joint_origins) or joint.parent_origin is not None)
+        combo.setToolTip(
+            f"Which of {parent.name}'s joint origins the joint sits on; it follows that origin"
+        )
+        self.fields["parent_origin"] = combo
+
+        def chosen(_index: int) -> None:
+            data = combo.currentData()
+            if data == "missing":
+                return
+            origin_id = UUID(str(data)) if data else None
+            self._apply(
+                f"Move {joint.name}",
+                None,
+                lambda m: edits.set_joint_parent_origin(m, joint.id, origin_id),
+            )
+
+        combo.currentIndexChanged.connect(chosen)
+        form.addRow("Parent origin:", combo)
 
     def _origin_name(self, origin_id: UUID | None) -> str | None:
         found = find_joint_origin(self.document.model, origin_id) if origin_id else None

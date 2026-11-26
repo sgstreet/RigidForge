@@ -440,6 +440,21 @@ def edit_joint_origin(model: RobotModel, origin_id: UUID, **changes: Any) -> Non
     refresh_linked_joints(model)
 
 
+def set_joint_parent_origin(model: RobotModel, joint_id: UUID, origin_id: UUID | None) -> None:
+    """Link a joint to one of its parent link's joint origins (the joint then sits on it and
+    follows it), or unlink it (``None``: the numbers stay). Used to move a duplicated leg
+    to another mount on the body (M2 task 22)."""
+    joint = _joint(model, joint_id)
+    if origin_id is not None:
+        found = find_joint_origin(model, origin_id)
+        if found is None:
+            raise EditError(f"no joint origin {origin_id}")
+        if found[0].id != joint.parent:
+            raise EditError(f"joint origin {found[1].name!r} is not on the joint's parent link")
+    joint.parent_origin = origin_id
+    refresh_linked_joints(model)
+
+
 def remove_joint_origin(model: RobotModel, origin_id: UUID) -> None:
     """Remove a joint origin. Joints linked to it keep their numbers and lose the link."""
     found = find_joint_origin(model, origin_id)

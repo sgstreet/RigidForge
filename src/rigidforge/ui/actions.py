@@ -13,8 +13,10 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QInputDialog, QMenu, QWidget
 
 from rigidforge.core import edits
+from rigidforge.core.duplicate import duplicate_links
 from rigidforge.core.model import RobotModel
 from rigidforge.ui.document import ItemKind, ProjectDocument
+from rigidforge.ui.duplicate_dialog import DuplicateDialog, DuplicateRequest
 from rigidforge.ui.selection import SelectionModel
 
 
@@ -47,6 +49,16 @@ class EditActions(QObject):
         self.remove = self._action(
             "&Delete", "action_remove", self.do_remove, QKeySequence.StandardKey.Delete
         )
+        self.duplicate = self._action(
+            "D&uplicate...", "action_duplicate", self.do_duplicate, "Ctrl+D"
+        )
+        self.duplicate.setToolTip(
+            "Copy the selected links with their joints, joint origins and parts, renamed"
+        )
+        self.choose_duplicate: Callable[[RobotModel, list[UUID]], DuplicateRequest | None] = (
+            self._ask_duplicate
+        )
+        """Shows the dialog; tests replace it."""
         selection.changed.connect(self.update_enabled)
         document.changed.connect(self.update_enabled)
         self.update_enabled()
@@ -82,6 +94,7 @@ class EditActions(QObject):
         self.unassign.setEnabled(bool(assigned))
         self.remove.setEnabled(bool(self.selection.ids))
         self.rename.setEnabled(len(self.selection.ids) == 1)
+        self.duplicate.setEnabled(bool(self._of_kind(ItemKind.LINK)))
 
     def _run[T](self, text: str, edit: Callable[[RobotModel], T]) -> T | None:
         try:
@@ -176,6 +189,30 @@ class EditActions(QObject):
             return
         self._run(f"Rename {old}", lambda m: edits.set_fields(m, item_id, name=new_name))
 
+    def _ask_duplicate(self, model: RobotModel, links: list[UUID]) -> DuplicateRequest | None:
+        dialog = DuplicateDialog(model, links, self._widget)
+        return dialog.request() if dialog.exec() == DuplicateDialog.DialogCode.Accepted else None
+
+    def do_duplicate(self) -> list[UUID]:
+        """Edit > Duplicate: copy the selected links (and, by default, those below them) as
+        one undo step, then select the copies. Returns the new links."""
+        links = self._of_kind(ItemKind.LINK)
+        if not links:
+            return []
+        request = self.choose_duplicate(self.document.model, links)
+        if request is None:
+            return []
+        count = len(request.links)
+        ids = self._run(
+            f"Duplicate {count} link{'s' * (count != 1)}",
+            lambda m: duplicate_links(m, request.links, request.rule),
+        )
+        if ids is None:
+            return []
+        copies = [ids[old] for old in request.links]
+        self.selection.set(set(copies))
+        return copies
+
     # -- menus ---------------------------------------------------------------------------
 
     def fill_edit_menu(self, menu: QMenu) -> None:
@@ -186,6 +223,7 @@ class EditActions(QObject):
         menu.addAction(self.make_link)
         menu.addAction(self.unassign)
         menu.addSeparator()
+        menu.addAction(self.duplicate)
         menu.addAction(self.rename)
         menu.addAction(self.remove)
 
@@ -202,6 +240,7 @@ class EditActions(QObject):
         menu.addAction(self.unassign)
         menu.addSeparator()
         menu.addAction(self.add_link)
+        menu.addAction(self.duplicate)
         menu.addAction(self.rename)
         menu.addAction(self.remove)
         return menu

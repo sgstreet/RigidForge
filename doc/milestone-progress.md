@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-26: task 22 (duplicate links and joints): tree design for repeated assemblies, where the copy attaches, and mirroring? Answer (user, in chat): plain independent copies for now, with an enhancement issue for one definition placed several times (sgstreet/RigidForge#3); the copy keeps the joint to the same parent, then is re-pointed with a new Parent origin choice on the joint; no mirroring now, with an enhancement issue for it (sgstreet/RigidForge#4).
 - 2026-11-26: task 20 (material library): should parts follow a material when its density changes in the library, and what does a new library start with? Answer (user, in chat): linked (parts follow; typing a density unlinks), and common presets (PLA, PETG, ABS, PA12, aluminium, steel, stainless, brass, CFRP), added to existing projects too.
 - 2026-11-26: uncommitted task 15 follow-up (project tree empty-state message reverted at the user's request): commit first? Answer (user, in chat): commit, then task 16. Task 16 choices (user, in chat): selection shown as an outline plus tint (the part's own colour lightened toward cyan, with a cyan silhouette); black parts made readable with feature edges and a camera headlight.
 - 2026-11-25: uncommitted task 14 follow-ups (shared copy meshes, per-link COLLADA default, mesh detail, export folder and file names, polish split into tasks 15 to 24): commit first? Answer (user, in chat): commit, then task 15.
@@ -94,7 +95,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 19 | View cube | DONE (needs GUI check; commit "M2 task 19: view cube") |
 | 20 | Project material density library | DONE (needs GUI check; commit "M2 task 20: material library") |
 | 21 | View and use a part's material | DONE (needs GUI check; commit "M2 task 21: CAD materials") |
-| 22 | Duplicate links and joints with rename | TODO (open before starting: tree design for repeated assemblies) |
+| 22 | Duplicate links and joints with rename | DONE (needs GUI check; commit "M2 task 22: duplicate links and joints") |
 | 23 | Context menus and shortcuts for every action | TODO |
 | 24 | GNOME-like look | TODO (open before starting: how far to go) |
 | 25 | Ctrl+C stops the GUI | TODO |
@@ -387,6 +388,14 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] The hint "The CAD file says ..." wraps in full in a narrow Properties dock, with the Use it button on the line below.
 - [ ] test-leg-link's brass insert: the hint reads "The CAD file says Brass, 8490 kg/m³. The library's Brass is 8500 kg/m³." with "Use library Brass (8500)" and "Use 8490 kg/m³" on separate rows. Use 8490 sets a typed 8490 (Edit > Materials still shows Brass 8500); Use library links to Brass (8500).
 
+### M2 task 22: duplicate links and joints
+
+- [ ] On a project with a body and one leg jointed to it at a body joint origin (mount), select the leg's first link (coxa) and press Ctrl+D (or Edit > Duplicate, or right-click > Duplicate): the dialog previews the copies of the coxa and every link below it, their joints (including the joint from the body) and joint origins, with names from Find/Replace (pre-filled from the shared prefix). Type r1_ in Replace with: the preview follows. A name already in use shows a problem and greys out Duplicate.
+- [ ] Duplicate: the copies appear in the tree under the body, selected, sitting exactly on the original leg; parts keep their names and colours; Ctrl+Z removes them all in one step.
+- [ ] Select the copied joint from the body: Properties shows Parent origin = the original mount; choose another of the body's joint origins: the copied leg moves there. Choose "(none: ...)": it stays where it is, with its numeric origin editable again.
+- [ ] Changing a mass, a joint limit or a part placement on the copy leaves the original unchanged (plain copies).
+- [ ] Export URDF and MJCF: the copied links and joints appear with their new names, and MuJoCo compiles the MJCF.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -508,3 +517,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: task 21 done: STEP materials read through XCAF (SetMatMode; density g/mm³ in OCCT, ×1e6 to kg/m³, verified against the hexapod files' kg/m³ units; attribute walk because FindAttribute with a tree node segfaults in OCP), shown in the Properties panel and tree tooltip, with Use density / Use library / Add to library. Not persisted (derived from the asset). Tests: 5 new. All checks pass (640 passed, 1 skipped). Next: task 22 (duplicate links and joints; open before starting).
 - 2026-11-26: user found mass and material confusing: Material is now a mass source beside Density (typed); the CAD material is a hint with one Use it button inside the Mass group; the separate Material group and the old Part.material row are gone. Then the user found the hint clipped: it now has its own row above the Use it button (a wrapped label beside a button in one row was cut short by the panel's height-for-width sizing). Then (user, brass insert): when the library material of the CAD name has a different density, the hint offers both "Use library Brass (8500)" and "Use 8490 kg/m³". Tests: 3 rewritten, 3 new. All checks pass (643 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user request: tasks 25 (Ctrl+C in the terminal stops the GUI) and 26 (faster project and STEP loading) added; numbered 25 and 26 at the user's choice. Also fixed task 20's status row, which still said TODO.
+- 2026-11-26: task 22 done with the user's answers (plain copies; the incoming joint copied to the same parent, then re-pointed with a new Parent origin choice; no mirroring; enhancement issues sgstreet/RigidForge#3 and #4 filed): `core.duplicate` (copy with remapped ids and a rename rule, checked names), `set_joint_parent_origin`, Edit > Duplicate (Ctrl+D) with a preview dialog, and Parent origin in the joint's properties. Shared test model `rigidforge.testing.models.two_mount_leg`. Tests: 10 new. All checks pass (653 passed, 1 skipped). Next: task 23 (context menus and shortcuts).
