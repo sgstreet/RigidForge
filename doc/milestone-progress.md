@@ -92,11 +92,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 17 | Unified orient UI | DONE (needs GUI check; commit "M2 task 17: unified orient UI") |
 | 18 | Viewport axes upper right, +x to the upper right | DONE (needs GUI check; commit "M2 task 18: viewport axes upper right") |
 | 19 | View cube | DONE (needs GUI check; commit "M2 task 19: view cube") |
-| 20 | Project material density library | TODO |
+| 20 | Project material density library | DONE (needs GUI check; commit "M2 task 20: material library") |
 | 21 | View and use a part's material | DONE (needs GUI check; commit "M2 task 21: CAD materials") |
 | 22 | Duplicate links and joints with rename | TODO (open before starting: tree design for repeated assemblies) |
 | 23 | Context menus and shortcuts for every action | TODO |
 | 24 | GNOME-like look | TODO (open before starting: how far to go) |
+| 25 | Ctrl+C stops the GUI | TODO |
+| 26 | Faster project and STEP loading | TODO |
 
 ## M1 status (done, tag `m1`)
 
@@ -505,3 +507,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: task 20 done with the user's answers (linked materials, presets): schema 6 (`RobotModel.materials`, `Density.material`, migration adds presets with fixed ids, golden v6), library edits that refresh linked parts, `bad_material` validation, the Material picker in the mass editor and Edit > Materials. Tests: 11 new. All checks pass (635 passed, 1 skipped). Next: task 21 (view and use a part's material).
 - 2026-11-26: task 21 done: STEP materials read through XCAF (SetMatMode; density g/mm³ in OCCT, ×1e6 to kg/m³, verified against the hexapod files' kg/m³ units; attribute walk because FindAttribute with a tree node segfaults in OCP), shown in the Properties panel and tree tooltip, with Use density / Use library / Add to library. Not persisted (derived from the asset). Tests: 5 new. All checks pass (640 passed, 1 skipped). Next: task 22 (duplicate links and joints; open before starting).
 - 2026-11-26: user found mass and material confusing: Material is now a mass source beside Density (typed); the CAD material is a hint with one Use it button inside the Mass group; the separate Material group and the old Part.material row are gone. Then the user found the hint clipped: it now has its own row above the Use it button (a wrapped label beside a button in one row was cut short by the panel's height-for-width sizing). Then (user, brass insert): when the library material of the CAD name has a different density, the hint offers both "Use library Brass (8500)" and "Use 8490 kg/m³". Tests: 3 rewritten, 3 new. All checks pass (643 passed, 1 skipped). Committed at the user's request.
+- 2026-11-26: user request: tasks 25 (Ctrl+C in the terminal stops the GUI) and 26 (faster project and STEP loading) added; numbered 25 and 26 at the user's choice. Also fixed task 20's status row, which still said TODO.
