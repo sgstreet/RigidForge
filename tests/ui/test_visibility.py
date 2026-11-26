@@ -117,20 +117,21 @@ def test_hide_isolate_show_all_and_tree_checkboxes(qtbot: QtBot) -> None:
     row.setCheckState(Qt.CheckState.Checked)  # ticking the box shows the link again
     assert window.view_state.hidden == frozenset()
     window.selection.set({link})
-    window.hide_selected()
-    window.unhide_action.trigger()  # H then Alt+H restores the selection
+    window.hide_action.trigger()  # H hides, and H again shows the selection
+    assert window.view_state.hidden == frozenset({link})
+    assert window.hide_action.text() == "S&how Selected"
+    window.hide_action.trigger()
     assert window.view_state.hidden == frozenset()
     window.selection.set({parts[9]})
     window.isolate_selected()
     assert {pid for pid in parts if viewport.is_visible(pid)} == {parts[9]}
     window.selection.set({parts[10]})
-    window.unhide_action.trigger()  # only that part comes back
+    window.hide_action.trigger()  # H on a hidden part: only that part comes back
     assert {pid for pid in parts if viewport.is_visible(pid)} == {parts[9], parts[10]}
     window.selection.set({parts[0]})  # a part hidden through its link: unhides the link
-    window.unhide_action.trigger()
+    window.hide_action.trigger()
     assert viewport.is_visible(parts[0]) and link not in window.view_state.hidden
-    window.selection.set({parts[9]})  # nothing selected is hidden: unhide everything
-    window.unhide_action.trigger()
+    window.unhide_action.trigger()  # Show All (Ctrl+Shift+H)
     assert all(viewport.is_visible(pid) for pid in parts)
 
 
@@ -202,7 +203,7 @@ def test_joints_can_be_hidden_like_links(qtbot: QtBot) -> None:
     row.setCheckState(Qt.CheckState.Unchecked)  # the tree checkbox hides the triad
     assert joint.id in window.view_state.hidden and window.viewport.joints == {}
     window.selection.set({joint.id})
-    window.unhide_action.trigger()
+    window.hide_action.trigger()  # the joint is hidden: H shows it
     assert set(window.viewport.joints) == {joint.id}
     window.hide_selected()  # H works on joints too
     assert window.viewport.joints == {}
@@ -211,3 +212,23 @@ def test_joints_can_be_hidden_like_links(qtbot: QtBot) -> None:
     assert joint.id in window.view_state.hidden
     doc.execute("rename", lambda m: edits.set_fields(m, base, name="frame"))
     assert window.viewport.joints == {}  # still hidden after a model change
+
+
+def test_shift_h_isolates_and_shift_h_again_shows_everything(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    parts = [p.id for p in window.document.model.parts]
+    window.selection.set({parts[0]})
+    assert not window.unhide_action.isEnabled()  # nothing hidden: Show All has no job
+    window.isolate_action.trigger()
+    assert window.isolate_action.text() == "&End Isolation" and window.unhide_action.isEnabled()
+    assert not window.isolate_action.isCheckable()
+    assert window.view_state.visible_parts(window.document.model) == {parts[0]}
+    window.isolate_action.trigger()  # again: everything comes back
+    assert window.view_state.hidden == frozenset()
+    assert window.isolate_action.text() == "&Isolate Selected"
+    window.isolate_action.trigger()
+    window.selection.set({parts[1]})
+    window.hide_action.trigger()  # another change ends the isolation state
+    assert window.isolate_action.text() == "&Isolate Selected"
+    window.isolate_action.trigger()  # so Shift+H isolates the new selection
+    assert window.view_state.visible_parts(window.document.model) == {parts[1]}

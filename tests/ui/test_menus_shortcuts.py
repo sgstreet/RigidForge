@@ -44,8 +44,11 @@ def test_every_menu_action_has_its_own_key(qtbot: QtBot) -> None:
         for key in keys:
             assert key not in seen, f"{key} is on both {seen[key]} and {text}"
             seen[key] = text
-    for key in ("Ctrl+D", "F2", "Ctrl+Shift+L", "Ctrl+U", "J", "Alt+1", "Ctrl+?"):
+    for key in ("Ctrl+D", "F2", "Ctrl+Shift+L", "Ctrl+U", "J", "Alt+1", "Ctrl+?", "Ctrl+Shift+H"):
         assert key in seen
+    menus = {top.text().replace("&", "")[0] for top in window.menuBar().actions()}
+    clashing = [k for k in seen if k.startswith("Alt+") and k[4:] in menus]
+    assert clashing == []  # Alt+letter opens a menu (Alt+H is Help)
 
 
 def test_tooltips_show_the_keys(qtbot: QtBot) -> None:
@@ -66,27 +69,55 @@ def test_keyboard_shortcuts_page_lists_menus_and_the_mouse(qtbot: QtBot) -> None
     assert {"Duplicate", "Rotate", "Keyboard Shortcuts"} <= cells
 
 
-def test_context_menus_hold_what_applies(qtbot: QtBot) -> None:
+def test_context_menus_are_short_and_specific(qtbot: QtBot) -> None:
     window = _window(qtbot)
     window.document.set_model(two_mount_leg())
     model = window.document.model
     window.selection.clear()
-    assert _texts(window.context_menu("tree")) == ["Add Link", "Import STEP...", "Unhide"]
-    viewport = _texts(window.context_menu("viewport"))
-    assert viewport[:4] == ["Add Link", "Import STEP...", "Unhide", "Reset Camera"]
-    assert "Show Joint Origins" in viewport
+    assert _texts(window.context_menu("tree")) == ["Add Link", "Import STEP..."]
+    assert _texts(window.context_menu("viewport")) == ["Reset Camera", "Show"]
     window.selection.set({model.links[1].id})  # a link
-    link_menu = _texts(window.context_menu("tree"))
-    assert "Duplicate..." in link_menu and "Rename..." in link_menu
-    assert "Make Link from Selection" not in link_menu and "Add Link" not in link_menu
+    assert _texts(window.context_menu("tree")) == [
+        "Duplicate...",
+        "Hide Selected",
+        "Isolate Selected",
+        "Rename...",
+        "Delete",
+    ]
     window.selection.set({model.parts[0].id})  # a part
-    part_menu = _texts(window.context_menu("tree"))
-    assert part_menu[:3] == ["Make Link from Selection", "Unassign Parts", "Move to Link"]
-    assert "Duplicate..." not in part_menu
+    assert _texts(window.context_menu("tree")) == [
+        "Make Link from Selection",
+        "Move to Link",
+        "Unassign Parts",
+        "Hide Selected",
+        "Isolate Selected",
+        "Rename...",
+        "Delete",
+    ]
     window.selection.set({model.joints[0].id})  # a joint
-    joint_menu = _texts(window.context_menu("tree"))
-    assert "Rename..." in joint_menu and "Duplicate..." not in joint_menu
-    assert "Make Link from Selection" not in joint_menu
+    assert _texts(window.context_menu("tree")) == ["Hide Selected", "Rename...", "Delete"]
+    window.selection.set({model.parts[0].id, model.parts[1].id})  # two parts: no Rename
+    assert "Rename..." not in _texts(window.context_menu("tree"))
+    window.hide_action.trigger()  # hidden: the menu offers Show, and Show All appears
+    assert "Show Selected" in _texts(window.context_menu("tree"))
+    window.selection.clear()
+    assert _texts(window.context_menu("tree"))[-1] == "Show All"
+
+
+def test_right_click_on_a_tree_row_selects_it_first(qtbot: QtBot) -> None:
+    """User report: the menu was for the old selection, not the row clicked."""
+    window = _window(qtbot)
+    window.document.set_model(two_mount_leg())
+    model = window.document.model
+    window.selection.set({model.links[0].id})
+    window.tree.rebuild()
+    (row,) = window.tree._items[model.links[1].id]  # type: ignore[attr-defined]
+    index = row.index()
+    position = window.tree.visualRect(index).center()
+    window._tree_menu(position)
+    assert window.selection.ids == frozenset({model.links[1].id})
+    for menu in window.findChildren(type(window.recent_menu)):
+        menu.close()
 
 
 def test_right_click_in_the_viewport_asks_for_a_menu_and_right_drag_does_not(
@@ -159,3 +190,62 @@ def test_saving_and_opening_fill_open_recent(qtbot: QtBot, tmp_path: Path) -> No
     assert window.open_recent(project.resolve())
     assert window.document.project_dir == project.resolve()
     clear_recent()
+
+
+def test_right_click_selects_the_part_but_picks_no_face(qtbot: QtBot) -> None:
+    """User report: a right click on a face must not select the face."""
+    from rigidforge.viewport.widget import Pick
+
+    window = _window(qtbot)
+    window.document.set_model(two_mount_leg())
+    frame, servo = window.document.model.parts[:2]
+    window._viewport_menu(Pick(frame.id, 3, (0.0, 0.0, 0.0)))
+    assert window.selection.ids == frozenset({frame.id})
+    assert window.picked_face is None and window.viewport.shown_face is None
+    window.picked_face = (servo.id, 1, None)  # type: ignore[assignment]  # a left-picked face
+    window._viewport_menu(Pick(servo.id, 2, (0.0, 0.0, 0.0)))
+    assert window.selection.ids == frozenset({servo.id})
+    assert window.picked_face is None  # cleared, not replaced by the right-clicked face
+    window._viewport_menu(Pick(servo.id, 5, (0.0, 0.0, 0.0)))  # already selected: kept
+    assert window.selection.ids == frozenset({servo.id})
+    for menu in window.findChildren(type(window.recent_menu)):
+        menu.close()
+
+
+def test_tree_headings_have_their_own_menus(qtbot: QtBot) -> None:
+    """User report: the Joints heading had no Add Joint, the Links heading offered Import
+    STEP and no Hide All."""
+    window = _window(qtbot)
+    window.document.set_model(two_mount_leg())
+    model = window.document.model
+    assert _texts(window.group_menu("links")) == ["Add Link", "Hide All Links"]
+    assert _texts(window.group_menu("joints")) == ["Add Joint...", "Hide All Joints"]
+    unassigned = _texts(window.group_menu("unassigned"))
+    assert unassigned == ["Import STEP..."]  # every part is in a link: nothing to hide
+    origins = _texts(window.group_menu(f"origins:{model.links[0].id}"))
+    assert origins == [
+        "Add Joint Origin...",
+        "Add Joint Origin Between Faces...",
+        "Hide All Joint Origins",
+    ]
+    hide = next(a for a in window.group_menu("links").actions() if a.text() == "Hide All Links")
+    hide.trigger()
+    assert {lk.id for lk in model.links} <= window.view_state.hidden
+    show = window.group_menu("links").actions()[-1]
+    assert show.text() == "Show All Links"
+    show.trigger()
+    assert window.view_state.hidden == frozenset()
+
+
+def test_right_click_on_a_heading_uses_its_menu(qtbot: QtBot) -> None:
+    window = _window(qtbot)
+    window.document.set_model(two_mount_leg())
+    window.tree.rebuild()
+    shown: list[str] = []
+    original = window.group_menu
+    window.group_menu = lambda key: (shown.append(key), original(key))[1]  # type: ignore[method-assign]
+    heading = window.tree._groups["joints"]  # type: ignore[attr-defined]
+    window._tree_menu(window.tree.visualRect(heading.index()).center())
+    assert shown == ["joints"] and window.selection.ids == frozenset()
+    for menu in window.findChildren(type(window.recent_menu)):
+        menu.close()

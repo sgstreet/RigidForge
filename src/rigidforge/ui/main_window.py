@@ -18,7 +18,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import QByteArray, QPoint, Qt
+from PySide6.QtCore import QByteArray, QItemSelectionModel, QPoint, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QCursor, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -56,7 +56,14 @@ from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.materials_dialog import MaterialsDialog
 from rigidforge.ui.physics_panel import PhysicsPanel
 from rigidforge.ui.project_files import ProjectFiles
-from rigidforge.ui.project_tree import ProjectTree
+from rigidforge.ui.project_tree import (
+    GROUP_JOINTS,
+    GROUP_LINKS,
+    GROUP_UNASSIGNED,
+    ID_ROLE,
+    KIND_ROLE,
+    ProjectTree,
+)
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.settings import (
@@ -208,6 +215,8 @@ class MainWindow(QMainWindow):
         """Job id to (sha256, asset name) while an opened project's geometry loads."""
 
         self.materials_dialog: MaterialsDialog | None = None
+        self._isolation: frozenset[UUID] | None = None
+        """The hidden set Shift+H made, while it still holds (so Shift+H again ends it)."""
         self.settings = load_settings()
         """The user's settings (Edit > Settings), shared by every project."""
         self.worker = WorkerService(self.settings.workers or None, parent=self)
@@ -261,6 +270,7 @@ class MainWindow(QMainWindow):
 
         self.apply_settings(self.settings)
         self._build_menus()
+        self._update_visibility_actions()
         self._build_status_bar()
         self._refresh_physics()
         self.statusBar().showMessage("Ready")
@@ -396,19 +406,23 @@ class MainWindow(QMainWindow):
         self.addAction(self.cancel_joint_action)
 
         view_menu = bar.addMenu("&View")
+        # One key toggles (user request): H hides the selection or shows it again, Shift+H
+        # isolates it or ends the isolation. Show All is Ctrl+Shift+H: Alt+H opens Help.
         self.hide_action = QAction("&Hide Selected", self)
         self.hide_action.setObjectName("action_hide")
         self.hide_action.setShortcut(QKeySequence("H"))
-        self.hide_action.triggered.connect(self.hide_selected)
+        self.hide_action.setToolTip("Hide the selection, or show it again if it is hidden")
+        self.hide_action.triggered.connect(lambda _=False: self.toggle_hidden_selected())
         self.isolate_action = QAction("&Isolate Selected", self)
         self.isolate_action.setObjectName("action_isolate")
         self.isolate_action.setShortcut(QKeySequence("Shift+H"))
-        self.isolate_action.triggered.connect(self.isolate_selected)
-        self.unhide_action = QAction("&Unhide", self)
-        self.unhide_action.setObjectName("action_unhide")
-        self.unhide_action.setShortcut(QKeySequence("Alt+H"))
-        self.unhide_action.setToolTip("Unhide the selected items, or everything if none is hidden")
-        self.unhide_action.triggered.connect(self.unhide_selected)
+        self.isolate_action.setToolTip("Show only the selection; again to show everything")
+        self.isolate_action.triggered.connect(lambda _=False: self.toggle_isolate())
+        self.unhide_action = QAction("Show &All", self)
+        self.unhide_action.setObjectName("action_show_all")
+        self.unhide_action.setShortcut(QKeySequence("Ctrl+Shift+H"))
+        self.unhide_action.setToolTip("Show every hidden item")
+        self.unhide_action.triggered.connect(lambda _=False: self.view_state.show_all())
         for item in (self.hide_action, self.isolate_action, self.unhide_action):
             view_menu.addAction(item)
         view_menu.addSeparator()
@@ -576,14 +590,33 @@ class MainWindow(QMainWindow):
 
     def _tree_menu(self, position: QPoint) -> None:
         index = self.tree.indexAt(position)
+        selected = self.tree.selectionModel()
+        if index.isValid() and index.data(KIND_ROLE) == "group":
+            # A heading (Links, Joints, Unassigned parts, a link's Joint origins): its own
+            # menu, for adding to it and hiding or showing all of it (user report).
+            self.selection.clear()
+            menu = self.group_menu(str(index.data(ID_ROLE)))
+            menu.popup(self.tree.viewport().mapToGlobal(position))
+            return
         if not index.isValid():  # empty space: what does not need a selection
             self.selection.clear()
+        elif not selected.isSelected(index):
+            # A row that is not selected: the menu is for it (user report), as in a file
+            # manager. Selecting it goes through the tree, so a file or sub-assembly row
+            # selects its parts and a group row selects nothing.
+            selected.select(
+                index,
+                QItemSelectionModel.SelectionFlag.ClearAndSelect
+                | QItemSelectionModel.SelectionFlag.Rows,
+            )
+            self.tree.setCurrentIndex(index)
         menu = self.context_menu("tree")
         menu.popup(self.tree.viewport().mapToGlobal(position))
 
     def _viewport_menu(self, pick: object) -> None:
-        """Right click in the viewport: select what is under the cursor (unless it is part
-        of the selection already), then show its menu at the cursor."""
+        """Right click in the viewport: select the part or origin under the cursor (unless
+        it is part of the selection already; a part's face is not picked), then show its
+        menu at the cursor."""
         if self.joint_mode or self.origin_mode is not None:
             menu = QMenu(self)
             menu.addAction(self.cancel_joint_action)
@@ -593,8 +626,11 @@ class MainWindow(QMainWindow):
             if pick.origin_id not in self.selection.ids:
                 self.selection.set({pick.origin_id})
         elif isinstance(pick, Pick):
+            # Select the part for the menu, but pick no face (user report): no face overlay
+            # or axis, unlike a left click.
             if pick.part_id not in self._selected_part_ids():
-                self._select_click(pick, False)
+                self._set_picked_face(None)
+                self.selection.set({pick.part_id})
         else:
             self.selection.clear()
         self.context_menu("viewport").popup(QCursor.pos())
@@ -606,42 +642,104 @@ class MainWindow(QMainWindow):
         return ids | {p.id for p in doc.model.parts if p.link in ids}
 
     def context_menu(self, where: str) -> QMenu:
-        """The right-click menu for the current selection (M2 task 23): only what applies
-        to it, from the same actions as the menu bar (so keys and enabling match). With
-        nothing selected: adding, importing, unhiding, and in the viewport the view."""
+        """The right-click menu for the current selection (M2 task 23): short, and specific
+        to what is selected (user report), built from the menu bar's actions so keys and
+        enabling match.
+
+        Parts: Make Link, Move to Link, Unassign; links: Duplicate; then Hide or Show,
+        Isolate, Rename (one item) and Delete. Joints and joint origins: Hide or Show,
+        Rename, Delete. A mixed selection: Hide or Show, Isolate, Delete. Nothing
+        selected: in the tree Add Link and Import STEP, in the viewport Reset Camera and a
+        Show submenu; and Show All when something is hidden.
+        """
         doc = self.document
-        kinds = {doc.kind_of(i) for i in self.selection.ids}
+        kinds = {doc.kind_of(i) for i in self.selection.ids} - {None}
         menu = QMenu(self)
         menu.setObjectName(f"context_menu_{where}")
         e = self.edit_actions
 
-        def section(*actions: QAction | None) -> None:
-            shown = [a for a in actions if a is not None and a.isEnabled()]
+        def section(*actions: QAction) -> None:
+            shown = [a for a in actions if a.isEnabled()]
             if shown and menu.actions():
                 menu.addSeparator()
             for item in shown:
                 menu.addAction(item)
 
-        if ItemKind.PART in kinds:
-            section(e.make_link, e.unassign)
+        single = len(self.selection.ids) == 1
+        if not kinds:
+            if where == "tree":
+                section(e.add_link, self.import_action)
+            else:
+                section(self.reset_camera_action)
+                show = menu.addMenu("Show")
+                for item in (self.joint_origins_action, self.link_origins_action, self.mass_action):
+                    show.addAction(item)
+            section(self.unhide_action)
+            return menu
+        if kinds == {ItemKind.PART}:
+            section(e.make_link)
             links = doc.model.links
             if links:
                 move = menu.addMenu("Move to Link")
                 for link in links:
                     item = move.addAction(link.name)
                     item.triggered.connect(lambda _=False, lid=link.id: e.do_move_to_link(lid))
-        if ItemKind.LINK in kinds:
-            section(e.duplicate, self.add_origin_action, self.add_origin_between_action)
-        if kinds & {ItemKind.LINK, ItemKind.PART}:
-            section(self.add_joint_action)
-        if kinds:
-            section(self.hide_action, self.isolate_action, self.unhide_action)
-            section(e.rename, e.remove)
-        else:
-            section(e.add_link, self.import_action, self.unhide_action)
-        if where == "viewport":
-            section(self.reset_camera_action)
-            section(self.joint_origins_action, self.link_origins_action, self.mass_action)
+            section(e.unassign)
+        elif kinds == {ItemKind.LINK}:
+            section(e.duplicate)
+        visible = kinds & {ItemKind.PART, ItemKind.LINK, ItemKind.JOINT, ItemKind.JOINT_ORIGIN}
+        if visible:
+            hiding: list[QAction] = [self.hide_action]
+            if kinds <= {ItemKind.PART, ItemKind.LINK} or len(kinds) > 1:
+                hiding.append(self.isolate_action)
+            section(*hiding)
+        section(*([e.rename] if single else []), e.remove)
+        return menu
+
+    def group_members(self, key: str) -> list[UUID]:
+        """The items a tree heading holds: ``links``, ``joints``, ``unassigned`` (parts) or
+        ``origins:<link id>`` (that link's joint origins)."""
+        model = self.document.model
+        if key == GROUP_LINKS:
+            return [lk.id for lk in model.links]
+        if key == GROUP_JOINTS:
+            return [j.id for j in model.joints]
+        if key == GROUP_UNASSIGNED:
+            return [p.id for p in self.document.unassigned_parts()]
+        if key.startswith("origins:"):
+            link = next((lk for lk in model.links if str(lk.id) == key[8:]), None)
+            return [o.id for o in link.joint_origins] if link is not None else []
+        return []
+
+    def group_menu(self, key: str) -> QMenu:
+        """The right-click menu of a tree heading: what adds to that group, then Hide All
+        or Show All of it (Show All when every member is hidden)."""
+        menu = QMenu(self)
+        menu.setObjectName("context_menu_group")
+        add: list[QAction] = {
+            GROUP_LINKS: [self.edit_actions.add_link],
+            GROUP_JOINTS: [self.add_joint_action],
+            GROUP_UNASSIGNED: [self.import_action],
+        }.get(key, [self.add_origin_action, self.add_origin_between_action])
+        for item in add:  # shown even when greyed out, so the heading says what it holds
+            menu.addAction(item)
+        members = self.group_members(key)
+        if members:
+            title = {
+                GROUP_LINKS: "Links",
+                GROUP_JOINTS: "Joints",
+                GROUP_UNASSIGNED: "Unassigned Parts",
+            }.get(key, "Joint Origins")
+            hidden = all(m in self.view_state.hidden for m in members)
+            if menu.actions():
+                menu.addSeparator()
+            toggle = menu.addAction(f"{'Show' if hidden else 'Hide'} All {title}")
+            toggle.setObjectName("action_group_visibility")
+            toggle.triggered.connect(
+                lambda _=False: (
+                    self.view_state.show(members) if hidden else self.view_state.hide(members)
+                )
+            )
         return menu
 
     def _fill_recent_menu(self) -> None:
@@ -924,6 +1022,7 @@ class MainWindow(QMainWindow):
 
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
         """Highlight selected parts, and every part of a selected link."""
+        self._update_visibility_actions()
         if ids != self._logged_selection:  # the selection signal repeats on model changes
             self._logged_selection = ids
             names = sorted(self.document.display_name(i) for i in ids)
@@ -1016,6 +1115,45 @@ class MainWindow(QMainWindow):
         kinds = (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT, ItemKind.JOINT_ORIGIN)
         return {i for i in self.selection.ids if doc.kind_of(i) in kinds}
 
+    def _selection_hidden(self, targets: set[UUID]) -> bool:
+        """Whether any of these items is hidden, directly or through its link."""
+        hidden = self.view_state.hidden
+        for item_id in targets:
+            part = self.document.part(item_id)
+            if item_id in hidden or (part is not None and part.link in hidden):
+                return True
+        return False
+
+    def toggle_hidden_selected(self) -> None:
+        """H: show the selection if any of it is hidden, else hide it."""
+        targets = self._visibility_targets()
+        if not targets:
+            return
+        if self._selection_hidden(targets):
+            self.unhide_selected()
+        else:
+            self.hide_selected()
+
+    def toggle_isolate(self) -> None:
+        """Shift+H: isolate the selection, or show everything if it is isolated already."""
+        if self._isolation is not None and self.view_state.hidden == self._isolation:
+            action("end isolation")
+            self.view_state.show_all()
+            return
+        self.isolate_selected()
+
+    def _update_visibility_actions(self) -> None:
+        targets = self._visibility_targets()
+        hidden = bool(targets) and self._selection_hidden(targets)
+        self.hide_action.setText("S&how Selected" if hidden else "&Hide Selected")
+        self.hide_action.setEnabled(bool(targets))
+        isolated = self._isolation is not None and self.view_state.hidden == self._isolation
+        if not isolated:
+            self._isolation = None
+        self.isolate_action.setText("&End Isolation" if isolated else "&Isolate Selected")
+        self.isolate_action.setEnabled(bool(targets) or isolated)
+        self.unhide_action.setEnabled(bool(self.view_state.hidden))
+
     def hide_selected(self) -> None:
         """Hide the selected links and parts. The selection stays, so Unhide restores them."""
         targets = self._visibility_targets()
@@ -1025,7 +1163,7 @@ class MainWindow(QMainWindow):
 
     def unhide_selected(self) -> None:
         """Unhide the selected links and parts (a part's hidden link too); if none of the
-        selection is hidden, unhide everything."""
+        selection is hidden, unhide everything (Show All does that directly)."""
         targets = self._visibility_targets()
         for item_id in list(targets):
             part = self.document.part(item_id)
@@ -1043,6 +1181,8 @@ class MainWindow(QMainWindow):
         action(f"isolate: {len(targets)} items")
         if targets:
             self.view_state.isolate(self.document.model, targets)
+            self._isolation = self.view_state.hidden
+            self._update_visibility_actions()
 
     def _update_link_origins(self) -> None:
         """Link frames for the origin triads: links not hidden; selected ones thicker."""
@@ -1055,6 +1195,7 @@ class MainWindow(QMainWindow):
         self.viewport.set_link_origins(frames, self.selection.ids)
 
     def _on_view_state_changed(self) -> None:
+        self._update_visibility_actions()
         visible = self.view_state.visible_parts(self.document.model)
         self.viewport.set_visible(visible)
         self._sync_joint_origins()
