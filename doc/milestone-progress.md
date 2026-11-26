@@ -326,6 +326,19 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] A picked face shows lime (not cyan) over the tinted part; the hover outline while placing a joint origin is lime too. Selected joint and link origins are still orange.
 - [ ] Load time and rotation speed on the full leg are no worse than before.
 
+### M2 task 16 follow-up: Edit > Settings
+
+- [ ] Edit > Settings... (and Ctrl+,) opens a Settings dialog with a Viewport group and a Projects and export group; Cancel changes nothing.
+- [ ] Untick Edges: part edges disappear, but a selected part still shows its cyan edges and outline. Change the edge width: edges get thicker.
+- [ ] Untick Headlight: dark parts lose the highlight; the strength field greys out. Set the strength to 80 %: faces toward you look brighter.
+- [ ] Show selection as Outline only: a selected part keeps its own colour with a cyan outline. Solid colour: the old look, no outline. Tint strength greys out unless Tint and outline is chosen.
+- [ ] Selection colour opens a colour chooser; the button shows the chosen colour and the outline and tint use it.
+- [ ] Restore Defaults puts every field back; OK keeps the choice after restarting the GUI (file `~/.config/RigidForge/rigidforge.ini`).
+- [ ] On a project never exported, File > Export starts with the export defaults from Settings; a project already exported keeps its own last choice.
+- [ ] Viewport tab: tick Orthographic: the view loses perspective without jumping in size; reopening a project keeps orthographic. Choose Turntable: dragging orbits about the vertical and the model never rolls over; middle drag pans and the wheel zooms as before; a click without dragging still selects.
+- [ ] Modelling tab: set revolute limits to -150 to 150 and effort 0.6: Ctrl+J's dialog starts with them; changing a joint's type to prismatic in the property panel gives the prismatic range. Set the default density to 1270: switching a part's source to Density starts at 1270 kg/m³.
+- [ ] Projects and export tab: Background workers shows "Automatic (n)"; set 1 while a STEP import runs: the import finishes normally, and later imports run one at a time.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -434,3 +447,5 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-25: task 14 follow-ups committed (e8fa24b) at the user's request. Task 15 done: Import Failed dialog with plain-words reasons and an extension hint (`ui.text.import_failure`), one Some Geometry Is Missing dialog after a project's loads (`geometry_failures`), the tree's empty state, and the viewport hint for start, loading and missing geometry (`Viewport.set_hint`). Tests: 7 new. All checks pass (576 passed, 1 skipped). Next: task 16 (viewport colours).
 - 2026-11-25: user request: the project tree's empty-state message removed; the tree shows its empty groups again, as before task 15.
 - 2026-11-26: tree revert committed (c717e28) at the user's request. Task 16 done with the user's choices: face edges on every part (`scene.face_edge_lines`, seams dropped, light on dark parts and dark on light ones), a headlight, and selection as a cyan tint plus cyan edges and a camera-following silhouette (`vtkPolyDataSilhouette`); the picked face and hover outline moved to lime, selected origins stay orange (`SELECTED_MARKER_COLOUR`). Edge extraction takes about 50 ms for the coxa link. Tests: 5 new. All checks pass (581 passed, 1 skipped). Next: task 17 (unified orient UI).
+- 2026-11-26: user request: Edit > Settings (Ctrl+,), kept per user in `QSettings`: viewport edges, edge width, headlight and its strength, selection style, colour and tint (`ViewOptions`, `Viewport.set_options`), recovery autosave interval, and export defaults for never-exported projects. Further preferences go there as they come up (CLAUDE.md). Tests: 7 new. All checks pass (588 passed, 1 skipped).
+- 2026-11-26: user request after a review of fixed values: Settings gained the camera projection and rotate style, joint limit defaults, the default density and the background worker count, in three tabs. Tests: 6 new. All checks pass (594 passed, 1 skipped). Committed with the Settings dialog at the user's request.

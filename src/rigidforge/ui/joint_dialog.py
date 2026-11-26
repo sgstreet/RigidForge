@@ -36,12 +36,28 @@ AXIS_LABELS = (
 )
 """Axis choices shown in the dialog and the property panel (keys as in ``core.mating.AXES``)."""
 
-DEFAULT_REVOLUTE_DEG = (-90.0, 90.0)
-DEFAULT_PRISMATIC_MM = (0.0, 10.0)
-DEFAULT_EFFORT = 1.0
-"""N·m or N."""
-DEFAULT_VELOCITY = 1.0
-"""rad/s or m/s."""
+
+@dataclass(frozen=True)
+class JointDefaults:
+    """Limits a new joint starts with, or a joint whose type changes to another kind of
+    motion (Edit > Settings)."""
+
+    revolute_deg: tuple[float, float] = (-90.0, 90.0)
+    prismatic_mm: tuple[float, float] = (0.0, 10.0)
+    effort: float = 1.0
+    """N·m or N."""
+    velocity: float = 1.0
+    """rad/s or m/s."""
+
+    def limits(self, joint_type: JointType) -> JointLimits | None:
+        """The default limits in SI units, or ``None`` for fixed and continuous joints."""
+        if joint_type == JointType.REVOLUTE:
+            lower, upper = (math.radians(v) for v in self.revolute_deg)
+        elif joint_type == JointType.PRISMATIC:
+            lower, upper = (v / 1000.0 for v in self.prismatic_mm)
+        else:
+            return None
+        return JointLimits(lower=lower, upper=upper, effort=self.effort, velocity=self.velocity)
 
 
 @dataclass(frozen=True)
@@ -96,8 +112,10 @@ class JointDialog(QDialog):
         rule: str,
         default_name: str,
         parent: QWidget | None = None,
+        defaults: JointDefaults | None = None,
     ) -> None:
         super().__init__(parent)
+        self.defaults = JointDefaults() if defaults is None else defaults
         self.setWindowTitle("Add Joint")
         self.setObjectName("joint_dialog")
         self._parent_id, self._child_id = parent_link[0], child_link[0]
@@ -138,8 +156,8 @@ class JointDialog(QDialog):
         form.addRow("", self.reverse_box)
         self.lower_spin = self._spin(-1e6, 1e6)
         self.upper_spin = self._spin(-1e6, 1e6)
-        self.effort = self._spin(0.0, 1e9, DEFAULT_EFFORT)
-        self.velocity = self._spin(0.0, 1e9, DEFAULT_VELOCITY)
+        self.effort = self._spin(0.0, 1e9, self.defaults.effort)
+        self.velocity = self._spin(0.0, 1e9, self.defaults.velocity)
         self.lower_label, self.upper_label = QLabel(), QLabel()
         form.addRow(self.lower_label, self.lower_spin)
         form.addRow(self.upper_label, self.upper_spin)
@@ -184,7 +202,9 @@ class JointDialog(QDialog):
         self.lower_label.setText(f"Lower limit ({unit}):")
         self.upper_label.setText(f"Upper limit ({unit}):")
         defaults = (
-            DEFAULT_REVOLUTE_DEG if joint_type == JointType.REVOLUTE else DEFAULT_PRISMATIC_MM
+            self.defaults.revolute_deg
+            if joint_type == JointType.REVOLUTE
+            else self.defaults.prismatic_mm
         )
         self.lower_spin.setValue(defaults[0])
         self.upper_spin.setValue(defaults[1])

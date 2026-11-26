@@ -87,6 +87,14 @@ class ProjectFiles(QObject):
         self.timer.timeout.connect(self.autosave)
         self.timer.start()
 
+    def set_autosave_interval(self, seconds: int) -> None:
+        """Autosave the recovery file every ``seconds`` (0: never; Edit > Settings)."""
+        if seconds <= 0:
+            self.timer.stop()
+        else:
+            self.timer.setInterval(seconds * 1000)
+            self.timer.start()
+
     # -- state ---------------------------------------------------------------------------
 
     @property

@@ -16,8 +16,8 @@ from rigidforge.viewport.scene import PartDisplay
 from rigidforge.viewport.theme import (
     EDGE_WIDTH,
     SELECTED_COLOUR,
-    SELECTED_EDGE_WIDTH,
     SELECTED_MARKER_COLOUR,
+    ViewOptions,
     edge_colour,
     selected_tint,
 )
@@ -132,7 +132,7 @@ def test_highlight_recolours_selected_parts(viewport: Viewport, servo: LoadedSte
         assert edges.GetColor() == pytest.approx(
             SELECTED_COLOUR if selected else edge_colour(view.colour)
         )
-        assert edges.GetLineWidth() == (SELECTED_EDGE_WIDTH if selected else EDGE_WIDTH)
+        assert edges.GetLineWidth() == (EDGE_WIDTH + 1 if selected else EDGE_WIDTH)
         assert (view.silhouette is not None) == selected
         if view.silhouette is not None:
             assert view.silhouette.GetProperty().GetColor() == pytest.approx(SELECTED_COLOUR)
@@ -168,6 +168,41 @@ def test_every_part_has_edges_placed_and_hidden_with_it(
     assert viewport.parts[items[1].part_id].edges.GetVisibility()
     viewport.set_visible(None)
     assert view.edges.GetVisibility()
+
+
+def test_options_change_edges_headlight_and_selection_look(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    items = displays(servo)
+    viewport.sync(items)
+    chosen, other = items[0].part_id, items[1].part_id
+    viewport.highlight({chosen})
+    red = (1.0, 0.0, 0.0)
+    viewport.set_options(
+        ViewOptions(
+            show_edges=False,
+            edge_width=2.0,
+            headlight=False,
+            headlight_intensity=0.6,
+            selection_style="outline",
+            selection_colour=red,
+        )
+    )
+    selected, plain = viewport.parts[chosen], viewport.parts[other]
+    assert not plain.edges.GetVisibility()
+    assert selected.edges.GetVisibility()  # the outline needs them
+    assert selected.edges.GetProperty().GetLineWidth() == 3.0
+    assert selected.actor.prop.color.float_rgb == pytest.approx(selected.colour, abs=1e-2)
+    assert selected.silhouette is not None
+    assert selected.silhouette.GetProperty().GetColor() == pytest.approx(red)
+    assert not viewport.headlight.on and viewport.headlight.intensity == 0.6
+    viewport.set_options(ViewOptions(selection_style="solid", selection_colour=red))
+    assert selected.actor.prop.color.float_rgb == pytest.approx(red, abs=1e-2)
+    assert selected.silhouette is None
+    assert plain.edges.GetVisibility() and viewport.headlight.on
+    viewport.set_options(ViewOptions(tint=1.0, selection_colour=red))
+    assert selected.actor.prop.color.float_rgb == pytest.approx(red, abs=1e-2)
+    assert selected.silhouette is not None
 
 
 def test_a_headlight_is_added(viewport: Viewport) -> None:
@@ -522,3 +557,19 @@ def test_hint_text_is_settable_and_hidden_while_parts_show(
     assert not _hint_shown(viewport)  # parts are drawn
     viewport.clear()
     assert _hint_shown(viewport)
+
+
+def test_camera_options_set_projection_and_rotate_style(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    state = viewport.camera_state()
+    viewport.set_options(ViewOptions(parallel_projection=True, rotate_style="turntable"))
+    camera = viewport.plotter.camera
+    assert camera.parallel_projection and camera.parallel_scale > 0
+    assert viewport.rotate_style == "turntable"
+    assert viewport.set_camera_state(state)  # saved in perspective: the setting wins
+    assert camera.parallel_projection
+    viewport.set_options(ViewOptions())
+    assert not camera.parallel_projection and viewport.rotate_style == "trackball"

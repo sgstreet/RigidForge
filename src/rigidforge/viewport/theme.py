@@ -1,5 +1,8 @@
 """Viewport colours, shared with the UI stylesheet (no Qt or VTK import)."""
 
+from dataclasses import dataclass
+from typing import Literal
+
 VIEWPORT_TOP = "#5b6b7f"
 """Background gradient, top colour."""
 VIEWPORT_BOTTOM = "#1f252d"
@@ -37,7 +40,6 @@ MASS_ELLIPSOID_COLOUR = (0.95, 0.45, 0.88)
 """sRGB 0..1, a link's inertia ellipsoid (translucent)."""
 EDGE_WIDTH = 1.0
 """Pixels, the face edges drawn on every part."""
-SELECTED_EDGE_WIDTH = 2.0
 SILHOUETTE_WIDTH = 3.0
 """Pixels, the outline of a selected part."""
 HEADLIGHT_INTENSITY = 0.3
@@ -64,9 +66,38 @@ def edge_colour(colour: Rgb) -> Rgb:
     return (r * _LIGHT_EDGE_SCALE, g * _LIGHT_EDGE_SCALE, b * _LIGHT_EDGE_SCALE)
 
 
-def selected_tint(colour: Rgb) -> Rgb:
-    """A selected part's surface colour: its own colour moved toward ``SELECTED_COLOUR``."""
-    t = SELECTED_TINT
+def selected_tint(colour: Rgb, target: Rgb = SELECTED_COLOUR, amount: float = SELECTED_TINT) -> Rgb:
+    """A selected part's surface colour: its own colour moved ``amount`` toward ``target``."""
+    t = amount
     r, g, b = colour
-    sr, sg, sb = SELECTED_COLOUR
+    sr, sg, sb = target
     return (r + t * (sr - r), g + t * (sg - g), b + t * (sb - b))
+
+
+type SelectionStyle = Literal["tint_outline", "outline", "solid"]
+type RotateStyle = Literal["trackball", "turntable"]
+ROTATE_STYLES: tuple[RotateStyle, ...] = ("trackball", "turntable")
+SELECTION_STYLES: tuple[SelectionStyle, ...] = ("tint_outline", "outline", "solid")
+
+
+@dataclass(frozen=True)
+class ViewOptions:
+    """The viewport's user settings (Edit > Settings; ``rigidforge.ui.settings``)."""
+
+    show_edges: bool = True
+    """Draw every part's face edges (a selected part's edges show either way, except with
+    the solid style)."""
+    edge_width: float = EDGE_WIDTH
+    headlight: bool = True
+    headlight_intensity: float = HEADLIGHT_INTENSITY
+    selection_style: SelectionStyle = "tint_outline"
+    """``tint_outline``: tint plus outline; ``outline``: the part's own colour with an
+    outline; ``solid``: the selection colour replaces the part's (before M2 task 16)."""
+    selection_colour: Rgb = SELECTED_COLOUR
+    tint: float = SELECTED_TINT
+    """With ``tint_outline``: how far the colour moves toward ``selection_colour``."""
+    parallel_projection: bool = False
+    """Orthographic camera (no perspective); applies to every project's saved camera."""
+    rotate_style: RotateStyle = "trackball"
+    """``trackball``: drag tumbles freely; ``turntable``: drag orbits about the vertical,
+    keeping it upright (VTK's terrain style)."""

@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.testing.jobs import crash_job, echo_job, fail_job, pid_job, sleep_job
-from rigidforge.ui.worker import MAX_ATTEMPTS, WorkerService
+from rigidforge.ui.worker import MAX_ATTEMPTS, WorkerService, default_worker_count
 
 pytestmark = pytest.mark.gui
 
@@ -146,3 +146,20 @@ def test_shutdown_is_final(qtbot: QtBot) -> None:
     worker.shutdown()
     with pytest.raises(RuntimeError):
         worker.submit(echo_job, 1)
+
+
+def test_worker_count_changes_once_the_running_job_finishes(
+    qtbot: QtBot, service: WorkerService
+) -> None:
+    rec = Recorder(service)
+    job = service.submit(sleep_job, 0.4, 2)
+    service.set_max_workers(1)
+    assert service.max_workers == 1
+    rec.wait(qtbot, job)
+    assert rec.final(job) == ("finished", "slept 0.4")  # not restarted by the resize
+    assert service._executor._max_workers == 1  # type: ignore[attr-defined]
+    after = service.submit(sleep_job, 0.1, 1)
+    rec.wait(qtbot, after)
+    assert rec.final(after) == ("finished", "slept 0.1")
+    service.set_max_workers(0)  # automatic
+    assert service.max_workers == default_worker_count()

@@ -69,7 +69,7 @@ from rigidforge.core.transforms import (
 )
 from rigidforge.physics.mass import MassPropertiesError, group_densities, own_density
 from rigidforge.ui.document import ItemKind, ProjectDocument
-from rigidforge.ui.joint_dialog import AXIS_LABELS
+from rigidforge.ui.joint_dialog import AXIS_LABELS, JointDefaults
 from rigidforge.ui.selection import SelectionModel
 
 MM = 1000.0
@@ -77,11 +77,8 @@ G = 1000.0
 G_MM2 = 1e9
 """kg·m² to g·mm²."""
 DEFAULT_DENSITY = 1000.0
-"""kg/m³ when switching a part to density (water; set the real material)."""
-DEFAULT_LIMITS = {
-    JointType.REVOLUTE: (-math.pi / 2, math.pi / 2),
-    JointType.PRISMATIC: (0.0, 0.01),
-}
+"""kg/m³ when switching a part to density (water; set the real material), unless Edit >
+Settings gives another (``PropertyPanel.default_density``)."""
 
 MASS_SOURCES = ("Not set", "Density", "Measured mass", "Massless")
 TOGETHER = "Measured mass, all together"
@@ -106,14 +103,17 @@ def mass_source_label(source: MassSource | None) -> str:
     return "Not set"
 
 
-def limits_for_type(joint_type: JointType, current: JointLimits | None) -> JointLimits | None:
-    """Limits after a type change: kept for the same kind of motion, defaults otherwise."""
-    if joint_type not in DEFAULT_LIMITS:
+def limits_for_type(
+    joint_type: JointType, current: JointLimits | None, defaults: JointDefaults | None = None
+) -> JointLimits | None:
+    """Limits after a type change: the default range for the new type, keeping the current
+    effort and velocity limits when there are any."""
+    limits = (JointDefaults() if defaults is None else defaults).limits(joint_type)
+    if limits is None:
         return None
-    lower, upper = DEFAULT_LIMITS[joint_type]
-    effort = current.effort if current and current.effort is not None else 1.0
-    velocity = current.velocity if current and current.velocity is not None else 1.0
-    return JointLimits(lower=lower, upper=upper, effort=effort, velocity=velocity)
+    effort = current.effort if current and current.effort is not None else limits.effort
+    velocity = current.velocity if current and current.velocity is not None else limits.velocity
+    return limits.model_copy(update={"effort": effort, "velocity": velocity})
 
 
 def _spin(
@@ -162,6 +162,10 @@ class PropertyPanel(QScrollArea):
         self.document = document
         self.selection = selection
         self.empty_text = empty_text
+        self.joint_defaults = JointDefaults()
+        """Limits for a joint whose type changes (Edit > Settings)."""
+        self.default_density = DEFAULT_DENSITY
+        """kg/m³ for a part switched to Density (Edit > Settings)."""
         self._applying = False
         self._custom_axis: set[UUID] = set()
         """Joints whose axis the user set to Custom (even if it equals a basis direction)."""
@@ -419,7 +423,7 @@ class PropertyPanel(QScrollArea):
                 )
                 return
             source: MassSource | None = {
-                "Density": Density(density=DEFAULT_DENSITY),
+                "Density": Density(density=self.default_density),
                 "Measured mass": MeasuredMass(mass=0.001),
                 EACH: MeasuredMass(mass=0.001),
                 "Massless": Massless(),
@@ -946,7 +950,7 @@ class PropertyPanel(QScrollArea):
 
         def type_changed(_index: int) -> None:
             new = JointType(type_box.currentData())
-            limits = limits_for_type(new, joint.limits)
+            limits = limits_for_type(new, joint.limits, self.joint_defaults)
             self._apply(
                 f"Set {joint.name} type",
                 f"{joint.id}:type",

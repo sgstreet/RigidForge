@@ -71,6 +71,7 @@ class WorkerService(QObject):
         super().__init__(parent)
         self._context = mp.get_context("spawn")
         self._max_workers = max_workers or default_worker_count()
+        self._resize_when_idle = False
         self._jobs: dict[int, _Job] = {}
         self._next_id = 1
         self._generation = 0
@@ -108,6 +109,22 @@ class WorkerService(QObject):
             self.cancelled.emit(job_id)
             self._stop_timer_if_idle()
         return True  # a queued job reports through _on_done with a cancelled future
+
+    @property
+    def max_workers(self) -> int:
+        return self._max_workers
+
+    def set_max_workers(self, count: int) -> None:
+        """Use ``count`` worker processes (0: ``default_worker_count``). The pool is replaced
+        now when idle, else once the running jobs finish, so no job is restarted."""
+        count = count if count > 0 else default_worker_count()
+        if count == self._max_workers or self._closed:
+            return
+        self._max_workers = count
+        if self._jobs:
+            self._resize_when_idle = True
+        else:
+            self._restart_pool()
 
     def active_jobs(self) -> list[int]:
         return sorted(self._jobs)
@@ -219,3 +236,6 @@ class WorkerService(QObject):
     def _stop_timer_if_idle(self) -> None:
         if not self._jobs:
             self._timer.stop()
+            if self._resize_when_idle and not self._closed:
+                self._resize_when_idle = False
+                self._restart_pool()

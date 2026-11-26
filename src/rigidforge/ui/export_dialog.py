@@ -192,14 +192,21 @@ class Exporter(QObject):
 
     def default_settings(self) -> ExportSettings:
         """The last settings used for this project, or its ``export`` folder (an
-        ``<name>-export`` folder in the home directory while the project is untitled)."""
+        ``<name>-export`` folder in the home directory while the project is untitled) with
+        the mesh defaults from Edit > Settings."""
         ws = self.window.workspace
         doc = self.window.document
         stored = ws.export
+        user = self.window.settings
         if doc.project_dir is not None:
-            settings = ExportSettings(doc.project_dir / EXPORT_DIR)
+            out = doc.project_dir / EXPORT_DIR
         else:
-            settings = ExportSettings(Path.home() / f"{doc.model.name or 'robot'}-export")
+            out = Path.home() / f"{doc.model.name or 'robot'}-export"
+        settings = ExportSettings(
+            out,
+            urdf_visual_format=user.export_urdf_visual_format,
+            mesh_detail=user.export_mesh_detail,
+        )
         if isinstance(stored, dict):
             with contextlib.suppress(TypeError, ValueError):
                 settings = ExportSettings(
@@ -208,10 +215,10 @@ class Exporter(QObject):
                     bool(stored.get("meshes", settings.meshes)),
                     str(stored["urdf_visual_format"])
                     if stored.get("urdf_visual_format") in MESH_FORMATS
-                    else "dae_link",
-                    str(stored.get("mesh_detail", "medium"))
+                    else settings.urdf_visual_format,
+                    str(stored["mesh_detail"])
                     if stored.get("mesh_detail") in MESH_DETAIL_LABELS
-                    else "medium",
+                    else settings.mesh_detail,
                 )
         return settings
 

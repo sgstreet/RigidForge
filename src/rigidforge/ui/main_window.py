@@ -57,6 +57,7 @@ from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.settings import Settings, SettingsDialog, load_settings, save_settings
 from rigidforge.ui.text import describe_face, geometry_failures, import_failure
 from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
@@ -194,7 +195,9 @@ class MainWindow(QMainWindow):
         """Source files of an opened project that would not load, reported together."""
         """Job id to (sha256, asset name) while an opened project's geometry loads."""
 
-        self.worker = WorkerService(parent=self)
+        self.settings = load_settings()
+        """The user's settings (Edit > Settings), shared by every project."""
+        self.worker = WorkerService(self.settings.workers or None, parent=self)
         self.worker.progress.connect(self._on_job_progress)
         self.worker.finished.connect(self._on_job_finished)
         self.worker.failed.connect(self._on_job_failed)
@@ -242,6 +245,7 @@ class MainWindow(QMainWindow):
         self._apply_default_sizes()
         self._default_state = self.saveState(LAYOUT_VERSION)
 
+        self.apply_settings(self.settings)
         self._build_menus()
         self._build_status_bar()
         self._refresh_physics()
@@ -348,6 +352,14 @@ class MainWindow(QMainWindow):
         self.add_origin_between_action.setObjectName("action_add_joint_origin_between")
         self.add_origin_between_action.triggered.connect(lambda: self.start_joint_origin("between"))
         edit_menu.addAction(self.add_origin_between_action)
+        edit_menu.addSeparator()
+        settings_action = QAction("Se&ttings...", self)
+        settings_action.setObjectName("action_settings")
+        settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        settings_action.setMenuRole(QAction.MenuRole.PreferencesRole)
+        settings_action.setToolTip("Viewport look, autosave and export defaults")
+        settings_action.triggered.connect(lambda _=False: self.open_settings())
+        edit_menu.addAction(settings_action)
         self.cancel_joint_action = QAction("Cancel Joint", self)
         self.cancel_joint_action.setShortcut(QKeySequence("Escape"))
         self.cancel_joint_action.triggered.connect(self.cancel_joint)
@@ -471,6 +483,26 @@ class MainWindow(QMainWindow):
     def choose_directory(self, title: str) -> Path | None:
         path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
         return Path(path) if path else None
+
+    def choose_settings(self, settings: Settings) -> Settings | None:
+        dialog = SettingsDialog(settings, self)
+        return dialog.settings() if dialog.exec() == SettingsDialog.DialogCode.Accepted else None
+
+    def open_settings(self) -> None:
+        """Edit > Settings: apply and keep what the dialog returns."""
+        chosen = self.choose_settings(self.settings)
+        if chosen is not None and chosen != self.settings:
+            self.apply_settings(chosen)
+            save_settings(chosen)
+            self.log("Settings changed")
+
+    def apply_settings(self, settings: Settings) -> None:
+        self.settings = settings
+        self.viewport.set_options(settings.view)
+        self.files.set_autosave_interval(settings.autosave_seconds)
+        self.properties.joint_defaults = settings.joints
+        self.properties.default_density = settings.density
+        self.worker.set_max_workers(settings.workers)
 
     def choose_export_settings(
         self, settings: ExportSettings, issues: list[str], blocked: bool
@@ -1286,6 +1318,7 @@ class MainWindow(QMainWindow):
                 rule,
                 f"{doc.display_name(child.link)}_joint",
                 self,
+                self.settings.joints,
             )
 
             def preview() -> None:

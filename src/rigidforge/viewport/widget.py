@@ -56,9 +56,7 @@ from rigidforge.viewport.scene import (
 from rigidforge.viewport.theme import (
     AXIS_COLOUR,
     DEFAULT_PART_COLOUR,
-    EDGE_WIDTH,
     FACE_COLOUR,
-    HEADLIGHT_INTENSITY,
     HINT_TEXT_COLOUR,
     HOVER_EDGE_COLOUR,
     JOINT_AXIS_COLOUR,
@@ -66,14 +64,13 @@ from rigidforge.viewport.theme import (
     LINK_ORIGIN_COLOUR,
     MASS_COM_COLOUR,
     MASS_ELLIPSOID_COLOUR,
-    SELECTED_COLOUR,
-    SELECTED_EDGE_WIDTH,
     SELECTED_MARKER_COLOUR,
     SILHOUETTE_WIDTH,
     SNAP_ACTIVE_COLOUR,
     SNAP_POINT_COLOUR,
     VIEWPORT_BOTTOM,
     VIEWPORT_TOP,
+    ViewOptions,
     edge_colour,
     selected_tint,
 )
@@ -229,9 +226,13 @@ class Viewport(QWidget):
         layout.addWidget(self.plotter)
         self.plotter.set_background(VIEWPORT_BOTTOM, top=VIEWPORT_TOP)
         self.plotter.add_axes(interactive=False)
-        self.headlight = pv.Light(light_type="headlight", intensity=HEADLIGHT_INTENSITY)
+        self.options = ViewOptions()
+        self.headlight = pv.Light(
+            light_type="headlight", intensity=self.options.headlight_intensity
+        )
         self.plotter.add_light(self.headlight)
         self.plotter.enable_trackball_style()
+        self._rotate_style = "trackball"
         self.parts: dict[UUID, PartView] = {}
         self._meshes: dict[str, pv.PolyData] = {}
         self._edge_meshes: dict[str, pv.PolyData] = {}
@@ -355,7 +356,7 @@ class Viewport(QWidget):
             edge_mesh = self._edge_meshes[display.mesh_key] = edge_polydata(
                 display.mesh.points, face_edge_lines(display.mesh)
             )
-        edges = _line_actor(edge_mesh, edge_colour(colour), EDGE_WIDTH, offset=-2.0)
+        edges = _line_actor(edge_mesh, edge_colour(colour), self.options.edge_width, offset=-2.0)
         self.plotter.renderer.AddActor(edges)
         view = PartView(display.part_id, display.name, display.mesh_key, colour, actor, edges)
         _place(view, display.transform)
@@ -443,7 +444,7 @@ class Viewport(QWidget):
             shown = self.is_visible(part_id)
             view.actor.SetVisibility(shown)
             view.actor.SetPickable(shown)
-            view.edges.SetVisibility(shown)
+            view.edges.SetVisibility(shown and self._edges_shown(part_id))
             if view.silhouette is not None:
                 view.silhouette.SetVisibility(shown)
 
@@ -546,20 +547,73 @@ class Viewport(QWidget):
     def highlighted(self) -> frozenset[UUID]:
         return self._highlighted
 
+    def set_options(self, options: ViewOptions) -> None:
+        """Apply the user's viewport settings (edges, headlight, selection look)."""
+        self.options = options
+        self._apply_camera_options()
+        self.headlight.intensity = options.headlight_intensity
+        if options.headlight:
+            self.headlight.switch_on()
+        else:
+            self.headlight.switch_off()
+        self._apply_colours()
+        self._apply_visibility()
+        self.plotter.render()
+
+    def _apply_camera_options(self) -> None:
+        options = self.options
+        if options.rotate_style != self._rotate_style:
+            if options.rotate_style == "turntable":
+                self.plotter.enable_terrain_style(mouse_wheel_zooms=True)
+            else:
+                self.plotter.enable_trackball_style()
+            self._rotate_style = options.rotate_style
+        camera = self.plotter.camera
+        if options.parallel_projection and not camera.parallel_projection:
+            # Keep what is in view: the height perspective shows at the focal point.
+            distance = float(np.linalg.norm(np.subtract(camera.position, camera.focal_point)))
+            camera.parallel_scale = distance * math.tan(math.radians(camera.view_angle) / 2)
+        camera.parallel_projection = options.parallel_projection
+        self.plotter.reset_camera_clipping_range()
+
+    @property
+    def rotate_style(self) -> str:
+        return self._rotate_style
+
+    def _outlined(self) -> bool:
+        return self.options.selection_style != "solid"
+
+    def _edges_shown(self, part_id: UUID) -> bool:
+        return self.options.show_edges or (part_id in self._highlighted and self._outlined())
+
     def _apply_colours(self) -> None:
+        options = self.options
         for part_id, view in self.parts.items():
             selected = part_id in self._highlighted
-            view.actor.prop.color = selected_tint(view.colour) if selected else view.colour
+            style = options.selection_style
+            if not selected:
+                surface = view.colour
+            elif style == "tint_outline":
+                surface = selected_tint(view.colour, options.selection_colour, options.tint)
+            elif style == "outline":
+                surface = view.colour
+            else:
+                surface = options.selection_colour
+            view.actor.prop.color = surface
+            outlined = selected and self._outlined()
             edges = view.edges.GetProperty()
-            edges.SetColor(*(SELECTED_COLOUR if selected else edge_colour(view.colour)))
-            edges.SetLineWidth(SELECTED_EDGE_WIDTH if selected else EDGE_WIDTH)
-            if selected and view.silhouette is None:
+            edges.SetColor(*(options.selection_colour if outlined else edge_colour(surface)))
+            edges.SetLineWidth(options.edge_width + 1.0 if outlined else options.edge_width)
+            view.edges.SetVisibility(self.is_visible(part_id) and self._edges_shown(part_id))
+            if outlined and view.silhouette is None:
                 view.silhouette = self._silhouette(view)
                 view.silhouette.SetVisibility(self.is_visible(part_id))
                 self.plotter.renderer.AddActor(view.silhouette)
-            elif not selected and view.silhouette is not None:
+            elif not outlined and view.silhouette is not None:
                 self.plotter.renderer.RemoveActor(view.silhouette)
                 view.silhouette = None
+            if view.silhouette is not None:
+                view.silhouette.GetProperty().SetColor(*options.selection_colour)
 
     def _silhouette(self, view: PartView) -> vtkActor:
         """The outline of a part as seen from the camera, recomputed as the camera moves."""
@@ -571,7 +625,8 @@ class Viewport(QWidget):
         silhouette.SetEnableFeatureAngle(0)
         mapper = vtkPolyDataMapper()
         mapper.SetInputConnection(silhouette.GetOutputPort())
-        actor = _line_actor(None, SELECTED_COLOUR, SILHOUETTE_WIDTH, offset=-4.0, mapper=mapper)
+        colour = self.options.selection_colour
+        actor = _line_actor(None, colour, SILHOUETTE_WIDTH, offset=-4.0, mapper=mapper)
         actor.SetUserMatrix(view.actor.GetUserMatrix())
         return actor
 
@@ -941,7 +996,6 @@ class Viewport(QWidget):
         try:
             vectors = {k: [float(v) for v in state[k]] for k in _CAMERA_KEYS}
             angle = float(state.get("view_angle", 30.0))
-            parallel = bool(state.get("parallel_projection", False))
             scale = float(state.get("parallel_scale", 1.0))
         except (KeyError, TypeError, ValueError):
             return False
@@ -962,8 +1016,12 @@ class Viewport(QWidget):
         camera.focal_point = vectors["focal_point"]
         camera.up = vectors["view_up"]
         camera.view_angle = angle
-        camera.parallel_projection = parallel
+        if self.options.parallel_projection and not state.get("parallel_projection", False):
+            # Saved in perspective: show the same height at the focal point.
+            scale = float(np.linalg.norm(direction)) * math.tan(math.radians(angle) / 2)
         camera.parallel_scale = scale
+        # The projection is the user's setting (Edit > Settings), not the project's.
+        camera.parallel_projection = self.options.parallel_projection
         self.plotter.reset_camera_clipping_range()
         self.plotter.render()
         return True
