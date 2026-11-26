@@ -15,6 +15,9 @@ from rigidforge.core.project import ProjectError, check_assets, load_project
 from rigidforge.core.validation import Severity, validate
 from rigidforge.pipeline import (
     DEFAULT_DENSITY,
+    DEFAULT_URDF_VISUAL_FORMAT,
+    MESH_DETAILS,
+    URDF_VISUAL_FORMATS,
     BuildError,
     BuildSpec,
     build_project,
@@ -33,9 +36,17 @@ def _mesh_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--urdf-meshes",
-        choices=("stl", "dae"),
-        default="stl",
-        help="URDF visual mesh format (MJCF and collisions are always STL; default stl)",
+        choices=URDF_VISUAL_FORMATS,
+        default=DEFAULT_URDF_VISUAL_FORMAT,
+        help="URDF visual meshes: dae_link (one COLLADA per link, with each part's colour; "
+        "the default), dae (one COLLADA per part) or stl; MJCF and collisions are always STL",
+    )
+    parser.add_argument(
+        "--mesh-detail",
+        choices=tuple(MESH_DETAILS),
+        default="medium",
+        help="STEP mesh tessellation: fine (0.1 mm, 0.3 rad, as the viewport), medium "
+        "(0.25 mm, 0.5 rad, about half the triangles) or coarse (1 mm, 0.8 rad)",
     )
 
 
@@ -89,6 +100,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         _formats(args.format),
         meshes=args.meshes,
         urdf_visual_format=args.urdf_meshes,
+        mesh_detail=args.mesh_detail,
     )
     print(f"project: {project}")
     for path in result.written:
@@ -107,6 +119,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
         _formats(args.format),
         meshes=args.meshes,
         urdf_visual_format=args.urdf_meshes,
+        mesh_detail=args.mesh_detail,
     )
     for path in result.written:
         print(f"wrote {path}")

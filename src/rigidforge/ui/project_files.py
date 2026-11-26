@@ -37,6 +37,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from rigidforge.core.project import (
     PROJECT_FILE,
+    PROJECT_SUFFIX,
     LoadedProject,
     ProjectError,
     check_assets,
@@ -59,7 +60,6 @@ if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
 
 AUTOSAVE_MS = 30_000
-PROJECT_SUFFIX = ".rforge"
 
 SAVE = "Save"
 DONT_SAVE = "Don't Save"

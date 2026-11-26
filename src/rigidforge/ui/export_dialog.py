@@ -37,9 +37,21 @@ from rigidforge.ui.action_log import action
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
 
+EXPORT_DIR = "export"
+"""The default export folder, inside the project directory."""
 URDF = "urdf"
 MJCF = "mjcf"
-MESH_FORMATS = {"stl": "STL", "dae": "COLLADA (.dae, with colours)"}
+MESH_FORMATS = {
+    "stl": "STL, one file per part",
+    "dae": "COLLADA, one file per part (with colours)",
+    "dae_link": "COLLADA, one file per link (with colours)",
+}
+MESH_DETAIL_LABELS = {
+    "fine": "Fine (as in the viewport)",
+    "medium": "Medium (about half the triangles)",
+    "coarse": "Coarse (about a quarter)",
+}
+"""Labels for ``pipeline.MESH_DETAILS``; fewer triangles load faster in simulators."""
 
 
 @dataclass(frozen=True)
@@ -48,9 +60,11 @@ class ExportSettings:
     formats: tuple[str, ...] = (URDF, MJCF)
     meshes: bool = True
     """Write visual and collision mesh files (``meshes/``) and reference them."""
-    urdf_visual_format: str = "stl"
-    """``"stl"`` or ``"dae"`` for URDF visuals. MJCF and collision meshes are always STL,
-    because MuJoCo does not read COLLADA."""
+    urdf_visual_format: str = "dae_link"
+    """``"stl"``, ``"dae"`` or ``"dae_link"`` (one COLLADA per link) for URDF visuals.
+    MJCF and collision meshes are always STL, because MuJoCo does not read COLLADA."""
+    mesh_detail: str = "medium"
+    """``"fine"``, ``"medium"`` or ``"coarse"`` STEP tessellation (``pipeline.MESH_DETAILS``)."""
 
 
 class ExportDialog(QDialog):
@@ -94,6 +108,16 @@ class ExportDialog(QDialog):
             "MJCF and collision meshes are always STL (MuJoCo reads no COLLADA)"
         )
         form.addRow("URDF visual meshes", self.urdf_mesh)
+        self.detail = QComboBox()
+        self.detail.setObjectName("export_mesh_detail")
+        for key, label in MESH_DETAIL_LABELS.items():
+            self.detail.addItem(label, key)
+        self.detail.setCurrentIndex(max(0, self.detail.findData(settings.mesh_detail)))
+        self.detail.setToolTip(
+            "Tessellation of STEP parts, for visual and collision meshes. Coarser meshes load "
+            "faster; mass properties do not change"
+        )
+        form.addRow("Mesh detail", self.detail)
 
         self.folder = QLineEdit(str(settings.out))
         self.folder.setObjectName("export_folder")
@@ -132,6 +156,7 @@ class ExportDialog(QDialog):
 
     def _update(self) -> None:
         self.urdf_mesh.setEnabled(self.urdf.isChecked() and self.meshes.isChecked())
+        self.detail.setEnabled(self.meshes.isChecked())
         ok = (
             not self._blocked
             and (self.urdf.isChecked() or self.mjcf.isChecked())
@@ -146,6 +171,7 @@ class ExportDialog(QDialog):
             formats,
             self.meshes.isChecked(),
             str(self.urdf_mesh.currentData()),
+            str(self.detail.currentData()),
         )
 
 
@@ -165,20 +191,27 @@ class Exporter(QObject):
     # -- settings ------------------------------------------------------------------------
 
     def default_settings(self) -> ExportSettings:
-        """The last settings used for this project, or an ``<name>-export`` folder beside it."""
+        """The last settings used for this project, or its ``export`` folder (an
+        ``<name>-export`` folder in the home directory while the project is untitled)."""
         ws = self.window.workspace
         doc = self.window.document
         stored = ws.export
-        name = doc.model.name or "robot"
-        base = doc.project_dir.parent if doc.project_dir is not None else Path.home()
-        settings = ExportSettings(base / f"{name}-export")
+        if doc.project_dir is not None:
+            settings = ExportSettings(doc.project_dir / EXPORT_DIR)
+        else:
+            settings = ExportSettings(Path.home() / f"{doc.model.name or 'robot'}-export")
         if isinstance(stored, dict):
             with contextlib.suppress(TypeError, ValueError):
                 settings = ExportSettings(
                     Path(str(stored.get("out", settings.out))),
                     tuple(f for f in stored.get("formats", settings.formats) if f in (URDF, MJCF)),
                     bool(stored.get("meshes", settings.meshes)),
-                    "dae" if stored.get("urdf_visual_format") == "dae" else "stl",
+                    str(stored["urdf_visual_format"])
+                    if stored.get("urdf_visual_format") in MESH_FORMATS
+                    else "dae_link",
+                    str(stored.get("mesh_detail", "medium"))
+                    if stored.get("mesh_detail") in MESH_DETAIL_LABELS
+                    else "medium",
                 )
         return settings
 
@@ -188,6 +221,7 @@ class Exporter(QObject):
             "formats": list(settings.formats),
             "meshes": settings.meshes,
             "urdf_visual_format": settings.urdf_visual_format,
+            "mesh_detail": settings.mesh_detail,
         }
         self.window.workspace = self.window.workspace.model_copy(update={"export": stored})
 
@@ -248,6 +282,7 @@ class Exporter(QObject):
             list(settings.formats),
             settings.meshes,
             settings.urdf_visual_format,
+            settings.mesh_detail,
         )
         self.window.log(
             f"Exporting {' and '.join(f.upper() for f in settings.formats)} to {out}..."

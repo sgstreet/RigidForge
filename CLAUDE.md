@@ -45,7 +45,7 @@ Planned layout: `core/` (model, validation), `importers/` (STEP, mesh, URDF/xacr
 
 ## Persistence
 
-A project is a `*.rforge/` directory: `project.json` (canonical model), `assets/` (copied, content-hashed CAD and meshes), and `cache/` and `workspace.json` (both gitignored). Full rules are in design doc section 7. The ones to keep in mind:
+A project is a `*.rforge/` directory: `project.json` (canonical model), `assets/` (copied, content-hashed CAD and meshes), and `cache/`, `workspace.json` and `export/` (the GUI's default export folder; all gitignored). Full rules are in design doc section 7. The ones to keep in mind:
 
 - Persist inputs, not derived data. Caches are keyed by a hash of geometry, scale, density, method and calc-code version.
 - Every link, joint and part is referenced by a stable UUID. Names are not keys.

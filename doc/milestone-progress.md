@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-25: uncommitted task 14 follow-ups (shared copy meshes, per-link COLLADA default, mesh detail, export folder and file names, polish split into tasks 15 to 24): commit first? Answer (user, in chat): commit, then task 15.
 - 2026-11-24: user asked for link "joint origins" (named frames on a link, shown as spheres, a joint built by selecting two of them), modelled on Fusion 360. Proposal given (model, placement, editing, display, Ctrl+J with joint origins or faces). User: linked (a joint references its joint origins and follows edits to them); add as task 10 and renumber.
 - 2026-11-24: Task 9 (mating design and position fields): do you agree with the whole proposal in design doc section 8 ("Proposal (2026-11-24, task 9)")? Points 5a (joint types and axes) and 5b (the axis choice in the dialog and properties) were agreed in chat on 2026-11-24. Still to confirm:
     1. A joint stores both anchors: `origin` (joint frame in the parent link) and a new `child_anchor` (joint frame in the child link). The child's position is derived; its geometry is never rewritten. Exporters re-express the child for URDF/MJCF. Schema version 3.
@@ -84,7 +85,16 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 12 | Joint slider preview | DONE (needs GUI check; commit "M2 task 12: joint slider preview") |
 | 13 | Save/open/recover | DONE (needs GUI check; commit "M2 task 13: save, open and recover") |
 | 14 | Export dialog (with STL and COLLADA meshes) | DONE (needs GUI check; commit "M2 task 14: export dialog and mesh files") |
-| 15 | Polish | TODO (includes: right-click menus and shortcuts for every action; a GNOME-like look; selection highlight distinct from red/orange part colours; contrast of black parts on the dark viewport; unified orient UI; viewport axes upper right with +x to the upper right; view cube; project material density library; view and use part material; duplicate links and joints with rename) |
+| 15 | Error dialogs and empty states | TODO |
+| 16 | Viewport colours (selection highlight, black parts) | TODO |
+| 17 | Unified orient UI | TODO |
+| 18 | Viewport axes upper right, +x to the upper right | TODO |
+| 19 | View cube | TODO |
+| 20 | Project material density library | TODO |
+| 21 | View and use a part's material | TODO |
+| 22 | Duplicate links and joints with rename | TODO (open before starting: tree design for repeated assemblies) |
+| 23 | Context menus and shortcuts for every action | TODO |
+| 24 | GNOME-like look | TODO (open before starting: how far to go) |
 
 ## M1 status (done, tag `m1`)
 
@@ -156,7 +166,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] With a project directory (`uv run rforge-gui /tmp/t.rforge`): rotate the view, quit, relaunch: the camera comes back.
 - [ ] Resizing the window and dragging docks does not distort or blank the 3D view; HiDPI looks sharp.
 - [ ] No `vtkOpenGLRenderWindow ... Failed to get red color buffer size` lines in the terminal at start-up (reported by the user 2026-11-17, now hidden).
-- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 15 otherwise).
+- [ ] Known: black parts are low-contrast on the dark gradient (the file's real colour). Say if you want edges, a lighter background or a headlight (task 16 otherwise).
 
 ### M2 task 4: project tree and selection
 
@@ -170,7 +180,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] (grouping) Under "Unassigned parts" each imported file is a node with a part count; the XL330 shows its case parts, screws and LED cap, plus two connector sub-assemblies `XL330_B3B_EH:1 (4)` and `:2 (4)` (collapsed).
 - [ ] Click the `xl330-Body.step (16)` node: all 16 parts turn orange and their rows are selected. Click a connector node: only its shell and 3 pins.
 - [ ] Click a pin in the 3D view: its connector expands in the tree to show the selected row.
-- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for polish (now task 15).
+- [ ] Known: the orange selection colour is close to red parts' own colour (the coxa frame is red in its STEP file). User decided 2026-11-17: leave it for polish (now task 16).
 
 ### M2 task 5: face picking
 
@@ -287,6 +297,10 @@ Task 14 (export dialog), 2026-11-25:
 - [ ] Export: the status bar shows "Export: n%" and the window stays usable; then a box says which files were written, how many mesh files, and "MuJoCo compiles the MJCF". The folder holds `<name>.urdf`, `<name>.xml` and `meshes/*.stl`.
 - [ ] `uv run python -m mujoco.viewer --mjcf=<folder>/<name>.xml` (or `simulate`) shows the robot with its parts in place and coloured as in RigidForge.
 - [ ] Export again with URDF visual meshes set to COLLADA: `meshes/` now also holds `.dae` files; the URDF's visuals use them, its collisions and the MJCF still use STL. Open the URDF in a viewer you use (RViz, or `yourdfpy <file>.urdf`): the parts show their colours.
+- [ ] Export with URDF visual meshes "COLLADA, one file per link": `meshes/` has one `.dae` per link (plus STL for collisions and MJCF); each URDF link has one `<visual>`. In a URDF viewer the parts sit where they do in RigidForge, with their colours.
+- [ ] Export dialog on a saved project that has never been exported suggests `<project>.rforge/export`, and the exported URDF and MJCF are named `<project>.urdf` and `<project>.xml`. A project already exported keeps its remembered folder.
+- [ ] On a project with no remembered export settings, "URDF visual meshes" defaults to "COLLADA, one file per link".
+- [ ] Export dialog "Mesh detail" defaults to Medium, is greyed out when meshes are off, and is remembered on the next export. Coarse gives visibly smaller STL files that still look right in a viewer; screw heads and holes look faceted only up close.
 - [ ] Untick "Write visual and collision meshes": the URDF/MJCF have no mesh geometry. Untick both formats: Export is disabled.
 - [ ] Clear a part's mass source (or add a second root link), Ctrl+E: the dialog lists the error and Export is disabled.
 - [ ] Reopen the dialog: it remembers the last folder and choices (also after closing and reopening the project).
@@ -392,4 +406,10 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-24: user question: a 9 g measured mass on the servo's 16 parts gave each part 9 g (144 g total; the action log confirmed it). User decision: measured mass for several parts is their total, shared either by one density for all (default) or by scaling their own densities. Schema version 5 (`MeasuredGroup`, `RobotModel.mass_groups`; migration; golden v5); `physics.mass.group_densities` used by the live panel and the export pipeline; `bad_mass_group` validation; `edits.set_mass_group`/`leave_mass_groups`; property panel "Measured mass, all together" / "each part", share choice and an explanation with the numbers; member view with its share and Leave the group. Tests: 4 new, project goldens updated. Wayland grab: XL330 at 9 g, 615.6 kg/m³ for every part. All checks pass (522 passed, 1 skipped).
 - 2026-11-24: task 12 (joint slider preview) done, needs GUI check: `ProjectDocument.joint_positions` and `world()` (all GUI forward kinematics now at the preview pose, so view, picking, snapping, origins and mass marks agree), `pose_changed`; Joints dock (`ui.joint_sliders`: slider and degrees/mm field per moving joint over its limits, Zero All), `LAYOUT_VERSION` 2; positions saved in `workspace.json` `joint_sliders`. Not an edit: no undo step, no dirty mark. Tests: 4 new. Wayland grab: coxa turned 45 degrees on its joint. All checks pass (526 passed, 1 skipped). Next: task 13 (save/open/recover).
 - 2026-11-25: task 13 (save/open/recover) done, needs GUI check: File > New, Open Project, Save, Save As (`ui.project_files.ProjectFiles`; dialogs through `MainWindow.ask`/`choose_*`, replaced in tests); headless `core.recovery` (lock file `rforge.lock` with PID/host/user, stale after the process dies, read-only or open-anyway otherwise; recovery file `project.recovery.json` written by a 30 s autosave while dirty, offered on open as one undoable step, removed on save, discard or a clean close; outside-edit check against the hash read; `stale_sources` hint, no re-import). Opening loads geometry from `assets/` in worker processes; Save As copies assets from pending imports or the old directory (`core.project.copy_asset`); unused assets are removed on save except those the undo history still uses. The command line still opens a directory without `project.json` as a new project. Also: two items added to task 15 at the user's request (duplicate links and joints with rename; discuss the tree for repeated assemblies such as six legs). Not done: recovery for untitled projects (no directory to write it to), an on-disk unit-mass cache (recomputed in the worker on open). Tests: 22 new (10 headless, 12 GUI); `tests/ui/conftest.py` answers dialogs so none blocks a headless run. All checks pass (548 passed, 1 skipped). Next: task 14 (export dialog).
-- 2026-11-25: task 14 (export dialog) done, needs GUI check. File > Export (Ctrl+E, `ui.export_dialog`): URDF and/or MJCF, meshes on/off, URDF visual meshes STL or COLLADA (COLLADA added at the user's request mid-task; MuJoCo reads no COLLADA, so MJCF and collisions stay STL), output folder; validation and live mass errors block it; runs `jobs.export_model` in the worker, then compiles the MJCF in MuJoCo and reports. Headless: `pipeline.link_meshes` (one file per part geometry, B-Rep tessellation, mirror baked, visual/collision flags), `exporters.mesh_files` (deterministic binary STL and COLLADA), sRGB colours via `core.colour` (moved from the viewport), unsaved imports readable through `asset_files`, CLI `--meshes` and `--urdf-meshes`. Before it, today's task 13 follow-ups were committed separately (46893f5) with the user's OK. Tests: 12 new (7 headless mesh/export, 1 CLI, 4 GUI). All checks pass (563 passed, 1 skipped). Not done: removing stale mesh files from an earlier export; sharing one file between separate leaves of the same STEP product. Next: task 15 (polish).
+- 2026-11-25: task 14 (export dialog) done, needs GUI check. File > Export (Ctrl+E, `ui.export_dialog`): URDF and/or MJCF, meshes on/off, URDF visual meshes STL or COLLADA (COLLADA added at the user's request mid-task; MuJoCo reads no COLLADA, so MJCF and collisions stay STL), output folder; validation and live mass errors block it; runs `jobs.export_model` in the worker, then compiles the MJCF in MuJoCo and reports. Headless: `pipeline.link_meshes` (one file per part geometry, B-Rep tessellation, mirror baked, visual/collision flags), `exporters.mesh_files` (deterministic binary STL and COLLADA), sRGB colours via `core.colour` (moved from the viewport), unsaved imports readable through `asset_files`, CLI `--meshes` and `--urdf-meshes`. Before it, today's task 13 follow-ups were committed separately (46893f5) with the user's OK. Tests: 12 new (7 headless mesh/export, 1 CLI, 4 GUI). All checks pass (563 passed, 1 skipped). Not done: removing stale mesh files from an earlier export. Next: task 15 (polish).
+- 2026-11-25: follow-up at the user's request: placed copies of one STEP product share one mesh file (key: file, scale, product, mirror), so `coxa-link.step`'s 39 parts export 14 meshes instead of 39.
+- 2026-11-25: follow-up at the user's request: URDF visual meshes can be one COLLADA file per link (`dae_link`: each geometry once, one node per part with its placement and colour; one `<visual>` per link). MJCF and collisions unchanged (STL per part). pytest now filters pycollada's NumPy 2.5 deprecation warning.
+- 2026-11-25: follow-up at the user's request: export mesh detail (fine, medium, coarse; medium the default) in the Export dialog, the CLI (`--mesh-detail`) and `export_project`, for faster simulator loading. About half the triangles at medium on the hexapod links; masses unchanged. Hidden-face ray casting filed as an enhancement issue.
+- 2026-11-25: follow-up at the user's request: the default export folder is `export/` inside the project directory, and exported URDF and MJCF files are named after the project (`pipeline.export_name`).
+- 2026-11-25: follow-up at the user's request: URDF visual meshes default to one COLLADA file per link (`dae_link`) in the dialog, the CLI and `export_project`.
+- 2026-11-25: user request: task 15 (polish) split into numbered tasks 15 to 24, one per item, with dependencies; the viewport colour items from the GUI checks became task 16. Doc-only change.

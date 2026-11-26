@@ -92,3 +92,7 @@ markers = [
     "gazebo: needs the gz CLI (gz sdf -k)",
     "isaac: needs Isaac Sim",
 ]
+filterwarnings = [
+    # pycollada (DAE reading) sets ndarray.shape, deprecated in NumPy 2.5; not our code.
+    "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:collada",
+]

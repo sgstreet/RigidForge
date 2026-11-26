@@ -244,3 +244,13 @@ def test_export_with_meshes(step_file: Path, spec_file: Path, tmp_path: Path):
     assert ".dae" in (out / "arm.urdf").read_text()
     assert ".dae" not in (out / "arm.xml").read_text()
     assert "meshes/" in (out / "arm.xml").read_text()
+    linked = tmp_path / "linked"
+    args = ["export", str(first / "arm.rforge"), "--out", str(linked), "--meshes"]
+    assert main([*args, "--urdf-meshes", "dae_link"]) == 0
+    assert (out / "arm.xml").read_bytes() == (linked / "arm.xml").read_bytes()
+    coarse = tmp_path / "coarse"
+    args = ["export", str(first / "arm.rforge"), "--out", str(coarse), "--meshes"]
+    assert main([*args, "--mesh-detail", "coarse"]) == 0
+    assert any((coarse / "meshes").glob("*.stl"))
+    with pytest.raises(SystemExit):
+        main([*args, "--mesh-detail", "bogus"])

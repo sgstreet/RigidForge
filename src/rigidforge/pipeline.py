@@ -18,6 +18,8 @@ import frame; every other link's frame is its joint frame at zero position.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +46,7 @@ from rigidforge.core.model import (
     SourceKind,
 )
 from rigidforge.core.project import (
+    PROJECT_SUFFIX,
     ProjectError,
     add_asset,
     asset_path,
@@ -53,7 +56,15 @@ from rigidforge.core.project import (
 from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 from rigidforge.core.validation import Severity, validate
 from rigidforge.exporters.common import MeshRef
-from rigidforge.exporters.mesh_files import MESH_SUFFIX, MeshFormat, dae_bytes, stl_bytes
+from rigidforge.exporters.mesh_files import (
+    MESH_SUFFIX,
+    DaeGeometry,
+    DaeNode,
+    MeshFormat,
+    dae_bytes,
+    dae_scene_bytes,
+    stl_bytes,
+)
 from rigidforge.exporters.mjcf import export_mjcf
 from rigidforge.exporters.urdf import export_urdf
 from rigidforge.importers import mesh as mesh_importer
@@ -388,6 +399,29 @@ class _Assets:
 
         return self._read(part, read)
 
+    def geometry_key(self, part: Part) -> str:
+        """A hex sha256 naming a part's exported mesh: the same for every part whose mesh
+        file is the same. For STEP that is the product (so separate placed copies of one
+        product, such as the same screw used four times, share a file), its file, scale and
+        mirror; for a mesh file, the object (``physics.live.unit_key``)."""
+        src = part.source
+        if src.kind is not SourceKind.STEP:
+            return unit_key(part)
+        key = (src.asset, src.scale_to_si)
+
+        def read(file: Path) -> str:
+            if key not in self._steps:
+                self._steps[key] = step_importer.read_step(file, scale_to_si=src.scale_to_si)
+            return self._steps[key].leaf_at(src.assembly_path).product
+
+        payload = {
+            "sha256": src.sha256,
+            "scale_to_si": src.scale_to_si,
+            "product": self._read(part, read),
+            "mirror": None if part.mirror is None else part.mirror.model_dump(mode="json"),
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
     def mesh_triangles(self, part: Part) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
         """The part's mesh object (metres, mirror baked in) as vertices and faces."""
         src = part.source
@@ -478,28 +512,28 @@ def link_meshes(
     project: Path | None,
     asset_files: Mapping[str, Path] | None = None,
     formats: Sequence[Format] = ("urdf", "mjcf"),
-    urdf_visual_format: MeshFormat = "stl",
-    linear_deflection: float = DEFAULT_LINEAR_DEFLECTION,
-    angular_deflection: float = DEFAULT_ANGULAR_DEFLECTION,
+    urdf_visual_format: UrdfVisualFormat = "dae_link",
+    detail: MeshDetail = "medium",
 ) -> LinkMeshes:
     """Mesh files for each distinct part geometry, and each link's mesh references.
 
     A STEP part is tessellated from its B-Rep, a mesh part is written from its own triangles
-    (both in metres, in the part's own frame, mirror baked in). Parts that share geometry
-    share one file, named after the first such part in model order plus a short geometry
-    hash. A part's ``visual`` and ``collision`` flags choose where its reference goes; the
-    collision mesh is the visual mesh (convex decomposition comes in M3). STL is written for
-    collision meshes and MJCF visuals (MuJoCo reads no COLLADA); URDF visuals are STL or,
-    with ``urdf_visual_format="dae"``, COLLADA files carrying the part's STEP colour. Only
+    (both in metres, in the part's own frame, mirror baked in). Parts with the same geometry
+    (``_Assets.geometry_key``: for STEP, the same product of the same file, wherever it is
+    placed) share one file, named after the first such part in model order plus a short
+    hash of that key. A part's ``visual`` and ``collision`` flags choose where its
+    reference goes; the collision mesh is the visual mesh (convex decomposition comes in
+    M3). STL is written for collision meshes and MJCF visuals (MuJoCo reads no COLLADA).
+    URDF visuals are STL, COLLADA files carrying the part's STEP colour
+    (``urdf_visual_format="dae"``), or one COLLADA file per link holding all its visual
+    parts, each placed and coloured, copies sharing one geometry (``"dae_link"``). Only
     files some reference uses are written. Parts without a link are not exported.
+    ``detail`` picks the STEP tessellation tolerances (``MESH_DETAILS``); mesh-file parts
+    keep their own triangles.
     """
+    linear, angular = MESH_DETAILS[detail]
     return _link_meshes(
-        model,
-        _Assets(project, asset_files),
-        formats,
-        urdf_visual_format,
-        linear_deflection,
-        angular_deflection,
+        model, _Assets(project, asset_files), formats, urdf_visual_format, linear, angular
     )
 
 
@@ -507,7 +541,7 @@ def _link_meshes(
     model: RobotModel,
     assets: _Assets,
     formats: Sequence[Format],
-    urdf_visual_format: MeshFormat,
+    urdf_visual_format: UrdfVisualFormat,
     linear: float,
     angular: float,
 ) -> LinkMeshes:
@@ -519,6 +553,8 @@ def _link_meshes(
     mjcf = "mjcf" in formats
     urdf = "urdf" in formats
     dae = urdf and urdf_visual_format == "dae"
+    per_link = urdf and urdf_visual_format == "dae_link"
+    link_parts: dict[UUID, list[tuple[Part, str]]] = {}
 
     def geometry(part: Part, key: str) -> tuple[Any, Any, tuple[float, float, float] | None]:
         if key not in triangles:
@@ -550,20 +586,42 @@ def _link_meshes(
     for part in model.parts:
         if part.link is None or not (part.visual or part.collision):
             continue
-        key = unit_key(part)
+        key = assets.geometry_key(part)
         first = names.setdefault(key, part)  # files are named after the first user
-        if part.collision or (part.visual and (mjcf or (urdf and not dae))):
+        if part.visual and per_link:
+            link_parts.setdefault(part.link, []).append((part, key))
+        stl_urdf = urdf and urdf_visual_format == "stl"
+        if part.collision or (part.visual and (mjcf or stl_urdf)):
             uri, rgba = file(first, key, "stl")
             ref = MeshRef(uri, part.placement, rgba)
             if part.visual:
                 visuals.setdefault(part.link, []).append(ref)
-                if urdf and not dae:
+                if stl_urdf:
                     urdf_visuals.setdefault(part.link, []).append(ref)
             if part.collision:
                 collisions.setdefault(part.link, []).append(ref)
         if part.visual and dae:
             uri, rgba = file(first, key, "dae")
             urdf_visuals.setdefault(part.link, []).append(MeshRef(uri, part.placement, rgba))
+    for link in model.links:
+        members = link_parts.get(link.id)
+        if not members:
+            continue
+        geometries: list[DaeGeometry] = []
+        index: dict[str, int] = {}
+        nodes: list[DaeNode] = []
+        for part, key in members:
+            vertices, faces, colour = geometry(names[key], key)
+            if key not in index:
+                index[key] = len(geometries)
+                geometries.append(DaeGeometry(_safe_name(names[key].name), vertices, faces))
+            rgba: Rgba | None = None if colour is None else (*linear_to_srgb(colour), 1.0)
+            nodes.append(
+                DaeNode(_safe_name(part.name), index[key], matrix_from_pose(part.placement), rgba)
+            )
+        uri = f"{MESH_DIR}/{_safe_name(link.name)}-{link.id.hex[:8]}.dae"
+        files[uri] = dae_scene_bytes(geometries, nodes)
+        urdf_visuals[link.id] = [MeshRef(uri)]
     return LinkMeshes(files, visuals, collisions, urdf_visuals)
 
 
@@ -571,6 +629,39 @@ def _link_meshes(
 
 FORMATS = ("urdf", "mjcf")
 type Format = Literal["urdf", "mjcf"]
+type UrdfVisualFormat = Literal["stl", "dae", "dae_link"]
+URDF_VISUAL_FORMATS: tuple[UrdfVisualFormat, ...] = ("stl", "dae", "dae_link")
+DEFAULT_URDF_VISUAL_FORMAT: UrdfVisualFormat = "dae_link"
+"""One COLLADA file per link (the user's choice, 2026-11-25): one visual per link to load,
+with the parts' colours."""
+type MeshDetail = Literal["fine", "medium", "coarse"]
+MESH_DETAILS: dict[MeshDetail, tuple[float, float]] = {
+    "fine": (DEFAULT_LINEAR_DEFLECTION, DEFAULT_ANGULAR_DEFLECTION),
+    "medium": (2.5e-4, 0.5),
+    "coarse": (1e-3, 0.8),
+}
+"""Exported mesh detail: STEP tessellation (linear deflection in metres, angular in radians).
+
+The angle bounds the facets on curved surfaces, which hold most triangles on CAD parts:
+on the hexapod links, medium has about half the triangles of fine and coarse about a
+quarter. Fine is the viewport's tessellation. Mass properties come from the B-Rep, so
+they do not depend on this."""
+
+
+def parse_mesh_detail(name: str) -> MeshDetail:
+    """A mesh detail level by name; unknown names give ``"medium"``."""
+    for known in MESH_DETAILS:
+        if known == name:
+            return known
+    return "medium"
+
+
+def parse_urdf_visual_format(name: str) -> UrdfVisualFormat:
+    """A URDF visual mesh format by name; unknown names give the default."""
+    for known in URDF_VISUAL_FORMATS:
+        if known == name:
+            return known
+    return DEFAULT_URDF_VISUAL_FORMAT
 
 
 @dataclass(frozen=True)
@@ -586,20 +677,28 @@ def export_project(
     formats: Sequence[Format],
     meshes: bool = False,
     asset_files: Mapping[str, Path] | None = None,
-    urdf_visual_format: MeshFormat = "stl",
+    urdf_visual_format: UrdfVisualFormat = "dae_link",
     progress: Callable[[str, float], None] | None = None,
+    mesh_detail: MeshDetail = "medium",
+    name: str | None = None,
 ) -> ExportResult:
     """Write the chosen formats into ``out`` and return the files and warnings.
 
     Only the model and the project's assets (plus ``asset_files``) are read. With
     ``meshes``, visual and collision STL files are written to ``out/meshes/`` and referenced
-    from both formats. Raises :class:`BuildError` when the masses or meshes cannot be
-    computed or an exporter rejects the model.
+    from both formats, tessellated at ``mesh_detail`` (``MESH_DETAILS``). Raises
+    :class:`BuildError` when the masses or meshes cannot be computed or an exporter rejects
+    the model.
+
+    The URDF and MJCF files are named ``<name>.urdf`` and ``<name>.xml``: by default the
+    project's name (its directory without ``.rforge``), or the model's name without a
+    project. The robot name inside the files is always the model's.
     """
     from rigidforge.exporters.mjcf import MjcfExportError
     from rigidforge.exporters.urdf import UrdfExportError
 
     report = progress or (lambda phase, fraction: None)
+    stem = export_name(model, project) if name is None else _safe_name(name)
     assets = _Assets(project, asset_files)
     report("mass properties", 0.0)
     masses = _link_masses(model, assets)
@@ -609,14 +708,8 @@ def export_project(
     urdf_visuals: dict[UUID, list[MeshRef]] = {}
     if meshes:
         report("meshes", 0.3)
-        built = _link_meshes(
-            model,
-            assets,
-            formats,
-            urdf_visual_format,
-            DEFAULT_LINEAR_DEFLECTION,
-            DEFAULT_ANGULAR_DEFLECTION,
-        )
+        linear, angular = MESH_DETAILS[mesh_detail]
+        built = _link_meshes(model, assets, formats, urdf_visual_format, linear, angular)
         files.update(built.files)
         visuals, collisions, urdf_visuals = built.visuals, built.collisions, built.urdf_visuals
     report("writing", 0.8)
@@ -624,11 +717,11 @@ def export_project(
     try:
         if "urdf" in formats:
             urdf = export_urdf(model, masses, urdf_visuals, collisions)
-            files.update(urdf.files)
+            files.update(_renamed(urdf.files, stem))
             warnings.extend(urdf.warnings)
         if "mjcf" in formats:
             mjcf = export_mjcf(model, masses, visuals, collisions)
-            files.update(mjcf.files)
+            files.update(_renamed(mjcf.files, stem))
             warnings.extend(mjcf.warnings)
     except (UrdfExportError, MjcfExportError) as exc:
         raise BuildError(str(exc)) from exc
@@ -640,6 +733,18 @@ def export_project(
         atomic_write_bytes(target, files[name])
         written.append(target)
     return ExportResult(tuple(written), tuple(warnings))
+
+
+def export_name(model: RobotModel, project: Path | None) -> str:
+    """The stem of exported URDF and MJCF files: the project's name, else the model's."""
+    if project is None:
+        return _safe_name(model.name)
+    return _safe_name(project.name.removesuffix(PROJECT_SUFFIX))
+
+
+def _renamed(files: Mapping[str, bytes], stem: str) -> dict[str, bytes]:
+    """Top-level files renamed to ``<stem><suffix>``; files in subdirectories unchanged."""
+    return {(n if "/" in n else stem + Path(n).suffix): data for n, data in files.items()}
 
 
 def check_mjcf(path: Path) -> str | None:

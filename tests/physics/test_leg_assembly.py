@@ -236,9 +236,9 @@ def test_exports_compile_and_agree_at_random_poses(leg: LegBuild, tmp_path: Path
     assert result.warnings == ()
     files = {p.name: p.read_bytes() for p in result.written}
     robot = URDF.load(
-        io.BytesIO(files["hexapod_leg.urdf"]), load_meshes=False, build_collision_scene_graph=False
+        io.BytesIO(files["hexapod-leg.urdf"]), load_meshes=False, build_collision_scene_graph=False
     )
-    m = mujoco.MjModel.from_xml_string(files["hexapod_leg.xml"].decode())
+    m = mujoco.MjModel.from_xml_string(files["hexapod-leg.xml"].decode())
     d = mujoco.MjData(m)
     assert m.nbody == 5 and m.njnt == 3 and m.nu == 3  # world + 4 links
     for j, limits in enumerate(LIMITS.values()):

@@ -7,6 +7,7 @@ Layout::
       assets/        copied source files, named ``<stem>-<sha256[:12]><suffix>``
       cache/         derived data (gitignored, never read here)
       workspace.json user-local UI state (gitignored, never read here)
+      export/        the GUI's default export folder (regenerable, never read here)
 
 Only inputs are stored. ``schema_version`` drives dict-to-dict migrations that run before
 pydantic validation. A file newer than this code understands loads read-only when it still
@@ -33,6 +34,8 @@ from rigidforge.core.model import SCHEMA_VERSION, PartSource, RobotModel
 PROJECT_FILE = "project.json"
 BACKUP_FILE = "project.json.bak"
 ASSETS_DIR = "assets"
+PROJECT_SUFFIX = ".rforge"
+"""A project directory is named ``<project name>.rforge``."""
 
 type Migration = Callable[[dict[str, Any]], dict[str, Any]]
 """Takes a project dict at version ``n`` and returns it at version ``n + 1``."""

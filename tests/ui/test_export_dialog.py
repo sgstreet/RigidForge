@@ -49,7 +49,9 @@ def test_export_runs_in_the_worker_and_reports(qtbot: QtBot, tmp_path: Path) -> 
     window, asked = _window_with_link(qtbot)  # untitled: the asset is still pending
     out = tmp_path / "out"
     window.choose_export_settings = (  # type: ignore[method-assign]
-        lambda settings, issues, blocked: ExportSettings(out, ("urdf", "mjcf"), True, "dae")
+        lambda settings, issues, blocked: ExportSettings(
+            out, ("urdf", "mjcf"), True, "dae", "coarse"
+        )
     )
     assert window.exporter.open_dialog() is not None
     qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
@@ -60,7 +62,7 @@ def test_export_runs_in_the_worker_and_reports(qtbot: QtBot, tmp_path: Path) -> 
     assert title == "Export Finished", text
     assert "MuJoCo compiles the MJCF" in text
     assert window.exporter.default_settings() == ExportSettings(
-        out.resolve(), ("urdf", "mjcf"), True, "dae"
+        out.resolve(), ("urdf", "mjcf"), True, "dae", "coarse"
     )
     window.close()
 
@@ -98,11 +100,34 @@ def test_dialog_collects_settings(qtbot: QtBot, tmp_path: Path) -> None:
     dialog.mjcf.setChecked(False)
     dialog.urdf_mesh.setCurrentIndex(dialog.urdf_mesh.findData("dae"))
     assert dialog.settings() == ExportSettings(tmp_path, ("urdf",), True, "dae")
+    dialog.urdf_mesh.setCurrentIndex(dialog.urdf_mesh.findData("dae_link"))
+    assert dialog.settings().urdf_visual_format == "dae_link"
+    assert dialog.settings().mesh_detail == "medium"  # the default
+    assert ExportDialog(ExportSettings(tmp_path), [], False).settings().urdf_visual_format == (
+        "dae_link"
+    )  # one COLLADA file per link by default
+    dialog.detail.setCurrentIndex(dialog.detail.findData("coarse"))
+    assert dialog.settings().mesh_detail == "coarse"
     dialog.urdf.setChecked(False)
     assert not dialog.export_button.isEnabled()  # nothing to export
     dialog.urdf.setChecked(True)
     dialog.meshes.setChecked(False)
-    assert not dialog.urdf_mesh.isEnabled()
+    assert not dialog.urdf_mesh.isEnabled() and not dialog.detail.isEnabled()
     blocked = ExportDialog(ExportSettings(tmp_path), ["Error: bad"], blocked=True)
     qtbot.addWidget(blocked)
     assert not blocked.export_button.isEnabled()
+
+
+def test_default_folder_is_inside_the_project(qtbot: QtBot, tmp_path: Path) -> None:
+    window, _ = _window_with_link(qtbot)
+    name = window.document.model.name
+    assert window.exporter.default_settings().out == Path.home() / f"{name}-export"  # untitled
+    assert window.files.save_as(tmp_path / "walker")
+    project = tmp_path / "walker.rforge"
+    assert window.document.project_dir == project
+    assert window.exporter.default_settings() == ExportSettings(project / "export")
+    assert window.exporter.run(window.exporter.default_settings()) is not None
+    qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
+    names = sorted(p.name for p in (project / "export").iterdir() if p.is_file())
+    assert names == ["walker.urdf", "walker.xml"]  # named after the project
+    window.close()

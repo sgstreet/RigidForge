@@ -38,7 +38,7 @@ from rigidforge.core.joint_origins import joint_origin_frame
 from rigidforge.core.mating import face_to_face, joint_axis, joint_frame, mate_motion
 from rigidforge.core.model import RobotModel, SnapHint
 from rigidforge.core.model_diff import format_pose
-from rigidforge.core.project import ProjectError, asset_path
+from rigidforge.core.project import PROJECT_SUFFIX, ProjectError, asset_path
 from rigidforge.core.transforms import frame_from_axis, pose_from_matrix
 from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
@@ -476,7 +476,7 @@ class MainWindow(QMainWindow):
         return dialog.settings() if dialog.exec() == ExportDialog.DialogCode.Accepted else None
 
     def choose_save_path(self, title: str) -> Path | None:
-        start = self._dialog_start() / (self.document.model.name + ".rforge")
+        start = self._dialog_start() / (self.document.model.name + PROJECT_SUFFIX)
         path, _ = QFileDialog.getSaveFileName(
             self, title, str(start), "RigidForge project (*.rforge)"
         )

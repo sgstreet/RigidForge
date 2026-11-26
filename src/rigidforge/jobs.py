@@ -180,12 +180,18 @@ def export_model(
     out: str,
     formats: list[str],
     meshes: bool,
-    urdf_visual_format: str = "stl",
+    urdf_visual_format: str = "dae_link",
+    mesh_detail: str = "medium",
 ) -> ExportOutcome:
     """Export a model (as JSON) with ``pipeline.export_project``, then compile the MJCF in
     MuJoCo. Raises ``pipeline.BuildError`` when the export cannot be made."""
     from rigidforge.core.model import RobotModel
-    from rigidforge.pipeline import check_mjcf, export_project
+    from rigidforge.pipeline import (
+        check_mjcf,
+        export_project,
+        parse_mesh_detail,
+        parse_urdf_visual_format,
+    )
 
     model = RobotModel.model_validate_json(model_json)
     result = export_project(
@@ -195,8 +201,9 @@ def export_model(
         [f for f in ("urdf", "mjcf") if f in formats],
         meshes=meshes,
         asset_files={name: Path(path) for name, path in asset_files.items()},
-        urdf_visual_format="dae" if urdf_visual_format == "dae" else "stl",
+        urdf_visual_format=parse_urdf_visual_format(urdf_visual_format),
         progress=report_progress,
+        mesh_detail=parse_mesh_detail(mesh_detail),
     )
     report_progress("checking", 0.9)
     xml = [p for p in result.written if p.suffix == ".xml" and p.parent == Path(out)]
