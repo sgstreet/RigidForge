@@ -85,7 +85,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 12 | Joint slider preview | DONE (needs GUI check; commit "M2 task 12: joint slider preview") |
 | 13 | Save/open/recover | DONE (needs GUI check; commit "M2 task 13: save, open and recover") |
 | 14 | Export dialog (with STL and COLLADA meshes) | DONE (needs GUI check; commit "M2 task 14: export dialog and mesh files") |
-| 15 | Error dialogs and empty states | TODO |
+| 15 | Error dialogs and empty states | DONE (needs GUI check; commit "M2 task 15: import error dialogs and empty states") |
 | 16 | Viewport colours (selection highlight, black parts) | TODO |
 | 17 | Unified orient UI | TODO |
 | 18 | Viewport axes upper right, +x to the upper right | TODO |
@@ -308,6 +308,13 @@ Task 14 (export dialog), 2026-11-25:
 
 Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still", plus repeated `qt.qpa.wayland.textinput ... disableSurface` warnings. Restyled and the warning silenced (see the run log); the look is open to the user's direction, and further polish is task 13.
 
+### M2 task 15: import error dialogs and empty states
+
+- [ ] New Project: the Project dock shows "Nothing here yet." with how to import or open, in placeholder grey, wrapped to the dock width; the viewport's top line reads "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start".
+- [ ] Import STEP on an STL or text file renamed to anything: an "Import Failed" dialog says it is not a STEP file RigidForge can read, adds the extension hint for a non-.step name, and shows the details without the full path. The tree and viewport go back to the empty state.
+- [ ] While an import runs on an empty project, the viewport says "Loading..."; when it finishes, the tree lists Links, Joints and Unassigned parts as before.
+- [ ] Open a project after corrupting or emptying one file in its `assets/` folder (a copy of a project, not your real one): one "Some Geometry Is Missing" dialog lists that file after loading; the other parts draw; if no part draws, the viewport says the geometry could not be loaded.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -413,3 +420,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-25: follow-up at the user's request: the default export folder is `export/` inside the project directory, and exported URDF and MJCF files are named after the project (`pipeline.export_name`).
 - 2026-11-25: follow-up at the user's request: URDF visual meshes default to one COLLADA file per link (`dae_link`) in the dialog, the CLI and `export_project`.
 - 2026-11-25: user request: task 15 (polish) split into numbered tasks 15 to 24, one per item, with dependencies; the viewport colour items from the GUI checks became task 16. Doc-only change.
+- 2026-11-25: task 14 follow-ups committed (e8fa24b) at the user's request. Task 15 done: Import Failed dialog with plain-words reasons and an extension hint (`ui.text.import_failure`), one Some Geometry Is Missing dialog after a project's loads (`geometry_failures`), the tree's empty state, and the viewport hint for start, loading and missing geometry (`Viewport.set_hint`). Tests: 7 new. All checks pass (576 passed, 1 skipped). Next: task 16 (viewport colours).

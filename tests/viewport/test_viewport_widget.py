@@ -448,3 +448,20 @@ def test_hovering_emits_and_draws_the_outline_and_snap_points(
     assert big[1] - big[0] > small[1] - small[0]
     viewport.set_hover_enabled(False)
     assert viewport.hover_edges is None and viewport.snap_actors == []
+
+
+def test_hint_text_is_settable_and_hidden_while_parts_show(
+    viewport: Viewport, servo: LoadedStep
+) -> None:
+    from rigidforge.viewport.widget import EMPTY_HINT
+
+    assert viewport.hint == EMPTY_HINT and _hint_shown(viewport)
+    viewport.set_hint("Loading...")
+    assert viewport.hint == "Loading..." and _hint_shown(viewport)
+    viewport.set_hint(None)
+    assert not _hint_shown(viewport)
+    viewport.set_hint("Loading...")
+    viewport.sync(displays(servo))
+    assert not _hint_shown(viewport)  # parts are drawn
+    viewport.clear()
+    assert _hint_shown(viewport)

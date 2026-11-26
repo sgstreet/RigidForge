@@ -63,7 +63,8 @@ from rigidforge.viewport.theme import (
     VIEWPORT_TOP,
 )
 
-EMPTY_HINT = "Import a STEP file to start (File > Import STEP)"
+EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
+"""The default hint while nothing is drawn; the window may set another (``set_hint``)."""
 _HINT_NAME = "empty_hint"
 _CAMERA_KEYS = ("position", "focal_point", "view_up")
 CLICK_SLOP_PX = 3
@@ -241,6 +242,8 @@ class Viewport(QWidget):
         """Inertia ellipsoids (main layer, translucent) and CoM markers (overlay)."""
         self.snap_actors: list[vtkActor] = []
         """Snap point dots (overlay layer); the active one larger, in its own colour."""
+        self.hint = EMPTY_HINT
+        """The line shown at the top while no part is drawn, or ``None`` for none."""
         self._show_hint(True)
 
     # -- scene ---------------------------------------------------------------------------
@@ -393,17 +396,24 @@ class Viewport(QWidget):
             ]
         )
 
+    def set_hint(self, text: str | None) -> None:
+        """Set the line shown while no part is drawn (for example while loading)."""
+        if text == self.hint:
+            return
+        self.hint = text
+        self._show_hint(not self.parts)
+        self.plotter.render()
+
     def _show_hint(self, show: bool) -> None:
-        if show:
+        self.plotter.remove_actor(_HINT_NAME, render=False)
+        if show and self.hint:
             self.plotter.add_text(
-                EMPTY_HINT,
+                self.hint,
                 position="upper_edge",
                 font_size=11,
                 color=HINT_TEXT_COLOUR,
                 name=_HINT_NAME,
             )
-        else:
-            self.plotter.remove_actor(_HINT_NAME, render=False)
 
     # -- joints --------------------------------------------------------------------------
 

@@ -57,7 +57,7 @@ from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import ProjectTree
 from rigidforge.ui.property_panel import PropertyPanel
 from rigidforge.ui.selection import SelectionModel
-from rigidforge.ui.text import describe_face
+from rigidforge.ui.text import describe_face, geometry_failures, import_failure
 from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
 from rigidforge.ui.worker import WorkerService
@@ -69,6 +69,7 @@ from rigidforge.ui.workspace import (
     save_workspace,
 )
 from rigidforge.viewport.widget import (
+    EMPTY_HINT,
     SNAP_PICK_PX,
     Hover,
     MassMark,
@@ -189,6 +190,8 @@ class MainWindow(QMainWindow):
         self.selection = SelectionModel(self)
         self._imports: dict[int, tuple[Path, float]] = {}
         self._geometry_jobs: dict[int, tuple[str, str]] = {}
+        self._geometry_failures: list[tuple[str, str]] = []
+        """Source files of an opened project that would not load, reported together."""
         """Job id to (sha256, asset name) while an opened project's geometry loads."""
 
         self.worker = WorkerService(parent=self)
@@ -518,6 +521,7 @@ class MainWindow(QMainWindow):
         self.log(f"Importing {path.name}...")
         self.progress_bar.setFormat(f"{path.name}: %p%")
         self._show_busy(True)
+        self._update_empty_state()
         return job_id
 
     def cancel_jobs(self) -> None:
@@ -554,6 +558,7 @@ class MainWindow(QMainWindow):
             self.log(f"Loading geometry for {count} file{'s' * (count != 1)}...")
             self.progress_bar.setFormat("Loading geometry: %p%")
             self._show_busy(True)
+        self._update_empty_state()
         return count
 
     def _finish_import(self, job_id: int) -> tuple[Path, float] | None:
@@ -573,11 +578,16 @@ class MainWindow(QMainWindow):
                 self.viewport.reset_camera()
         elif isinstance(result, str):
             self.log(f"Could not load {asset}: {result}")
+            self._geometry_failures.append((asset, result))
         if not self._geometry_jobs:
             if not self._imports:
                 self._show_busy(False)
             if isinstance(result, LoadedStep):
                 self.log("Geometry loaded")
+            failures, self._geometry_failures = self._geometry_failures, []
+            if failures:
+                self.ask("Some Geometry Is Missing", geometry_failures(failures), ["OK"])
+            self._update_empty_state()
 
     def _on_job_progress(self, job_id: int, phase: str, fraction: float) -> None:
         if job_id in self._geometry_jobs and not self._imports:
@@ -613,6 +623,8 @@ class MainWindow(QMainWindow):
         entry = self._finish_import(job_id)
         if entry is not None:
             self.log(f"Import of {entry[0].name} failed: {message}")
+            self.ask("Import Failed", import_failure(str(entry[0]), message), ["OK"])
+            self._update_empty_state()
 
     def _on_job_cancelled(self, job_id: int) -> None:
         if job_id in self._geometry_jobs:
@@ -621,10 +633,23 @@ class MainWindow(QMainWindow):
         entry = self._finish_import(job_id)
         if entry is not None:
             self.log(f"Import of {entry[0].name} cancelled")
+            self._update_empty_state()
 
     # -- model, selection and viewport ----------------------------------------------------
 
+    def _update_empty_state(self) -> None:
+        """The viewport's hint while nothing is drawn: how to start, loading, or that the
+        project's geometry is missing (the tree shows its own empty state)."""
+        if self._imports or self._geometry_jobs:
+            hint = "Loading..."
+        elif not self.document.model.parts:
+            hint = EMPTY_HINT
+        else:
+            hint = "The project's geometry could not be loaded (see the Log)"
+        self.viewport.set_hint(hint)
+
     def _on_document_changed(self) -> None:
+        self._update_empty_state()
         self.add_joint_action.setEnabled(len(self.document.model.links) >= 2)
         self.viewport.sync(self.document.part_displays())
         self.selection.prune(self.document.all_ids())
