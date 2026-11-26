@@ -79,6 +79,11 @@ EMPTY_HINT = "Import a STEP file (Ctrl+I) or open a project (Ctrl+O) to start"
 """The default hint while nothing is drawn; the window may set another (``set_hint``)."""
 _HINT_NAME = "empty_hint"
 _CAMERA_KEYS = ("position", "focal_point", "view_up")
+AXES_VIEWPORT = (0.84, 0.78, 1.0, 1.0)
+"""The orientation axes, in the upper right corner (normalised viewport coordinates)."""
+DEFAULT_VIEW = (-1.0, -1.0, 1.0)
+"""From the camera toward the scene's centre it looks along (1, 1, -1): isometric from the
+-x, -y side, so +x points to the upper right, +y to the upper left and +z up (M2 task 18)."""
 CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
 PICK_TOLERANCE = 0.0005
@@ -225,7 +230,8 @@ class Viewport(QWidget):
         self.plotter = _Interactor(self)
         layout.addWidget(self.plotter)
         self.plotter.set_background(VIEWPORT_BOTTOM, top=VIEWPORT_TOP)
-        self.plotter.add_axes(interactive=False)
+        self.plotter.add_axes(interactive=False, viewport=AXES_VIEWPORT)
+        self.plotter.view_vector(DEFAULT_VIEW, viewup=(0.0, 0.0, 1.0), render=False)
         self.options = ViewOptions()
         self.headlight = pv.Light(
             light_type="headlight", intensity=self.options.headlight_intensity
@@ -971,8 +977,9 @@ class Viewport(QWidget):
     # -- camera --------------------------------------------------------------------------
 
     def reset_camera(self) -> None:
-        """Isometric view (z up) fitted to all parts."""
-        self.plotter.view_isometric(render=False)
+        """The default view (``DEFAULT_VIEW``: isometric, z up, +x to the upper right)
+        fitted to all parts."""
+        self.plotter.view_vector(DEFAULT_VIEW, viewup=(0.0, 0.0, 1.0), render=False)
         bounds = self.scene_bounds()
         if bounds is not None:
             self.plotter.reset_camera(bounds=bounds.tolist(), render=False)

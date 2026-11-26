@@ -89,7 +89,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 15 | Error dialogs and empty states | DONE (needs GUI check; commit "M2 task 15: import error dialogs and empty states") |
 | 16 | Viewport colours (selection highlight, black parts) | DONE (needs GUI check; commit "M2 task 16: viewport colours") |
 | 17 | Unified orient UI | DONE (needs GUI check; commit "M2 task 17: unified orient UI") |
-| 18 | Viewport axes upper right, +x to the upper right | TODO |
+| 18 | Viewport axes upper right, +x to the upper right | DONE (needs GUI check; commit "M2 task 18: viewport axes upper right") |
 | 19 | View cube | TODO |
 | 20 | Project material density library | TODO |
 | 21 | View and use a part's material | TODO |
@@ -348,6 +348,12 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] A part of a multi-part assembly, and a joint whose origin follows a joint origin, show the same fields greyed out and no buttons.
 - [ ] The groups fit the dock without sideways scrolling.
 
+### M2 task 18: viewport axes upper right
+
+- [ ] The x/y/z orientation axes draw in the upper right corner, not the lower left, and stay readable at small and large window sizes; they do not overlap the start hint at the top.
+- [ ] New Project, then import a STEP file: the view shows +x toward the upper right, +y toward the upper left and +z straight up (check against the corner axes).
+- [ ] View > Reset Camera (Home) on the hexapod project gives the same view. (The project first opens with its own saved camera.)
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -459,3 +465,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user request: Edit > Settings (Ctrl+,), kept per user in `QSettings`: viewport edges, edge width, headlight and its strength, selection style, colour and tint (`ViewOptions`, `Viewport.set_options`), recovery autosave interval, and export defaults for never-exported projects. Further preferences go there as they come up (CLAUDE.md). Tests: 7 new. All checks pass (588 passed, 1 skipped).
 - 2026-11-26: user request after a review of fixed values: Settings gained the camera projection and rotate style, joint limit defaults, the default density and the background worker count, in three tabs. Tests: 6 new. All checks pass (594 passed, 1 skipped). Committed with the Settings dialog at the user's request.
 - 2026-11-26: task 17 done: one frame editor (`_frame_editor`) for Orient geometry, joint origin Orient, placements, joint Origin and Child anchor and the read-only joint origin Frame; placements and joint frames gained turn buttons and Reset; turns and resets are their own undo steps. Tests: 3 new. All checks pass (597 passed, 1 skipped). Next: task 18 (viewport axes upper right).
+- 2026-11-26: task 18 done: orientation axes in the upper right (`AXES_VIEWPORT`), default view from the -x, -y side so +x points to the upper right (`DEFAULT_VIEW`). Tests: 1 new, 1 updated. All checks pass (598 passed, 1 skipped). Next: task 19 (view cube).

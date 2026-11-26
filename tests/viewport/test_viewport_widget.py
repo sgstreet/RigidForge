@@ -260,7 +260,8 @@ def test_reset_camera_frames_everything(viewport: Viewport, servo: LoadedStep) -
     centre = (bounds[0::2] + bounds[1::2]) / 2
     assert np.allclose(camera.focal_point, centre, atol=1e-9)
     direction = np.subtract(camera.position, camera.focal_point)
-    assert np.allclose(direction / np.linalg.norm(direction), np.ones(3) / math.sqrt(3), atol=1e-6)
+    expected = np.array([-1.0, -1.0, 1.0]) / math.sqrt(3)
+    assert np.allclose(direction / np.linalg.norm(direction), expected, atol=1e-6)
     radius = np.linalg.norm(bounds[1::2] - bounds[0::2]) / 2
     half_angle = math.radians(camera.view_angle) / 2
     assert np.linalg.norm(direction) * math.sin(half_angle) >= radius * 0.99
@@ -573,3 +574,34 @@ def test_camera_options_set_projection_and_rotate_style(
     assert camera.parallel_projection
     viewport.set_options(ViewOptions())
     assert not camera.parallel_projection and viewport.rotate_style == "trackball"
+
+
+def test_default_view_points_x_to_the_upper_right_with_axes_up_there(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    from vtkmodules.vtkRenderingCore import vtkCoordinate
+
+    from rigidforge.viewport.widget import AXES_VIEWPORT
+
+    _shown(viewport, qtbot)
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    renderer = viewport.plotter.renderer
+
+    def screen(point: tuple[float, float, float]) -> np.ndarray:
+        coordinate = vtkCoordinate()
+        coordinate.SetCoordinateSystemToWorld()
+        coordinate.SetValue(*point)
+        return np.array(coordinate.GetComputedDoubleDisplayValue(renderer))
+
+    centre = np.asarray(viewport.plotter.camera.focal_point)
+    origin = screen(tuple(centre))
+    x = screen(tuple(np.add(centre, (0.01, 0.0, 0.0)))) - origin
+    y = screen(tuple(np.add(centre, (0.0, 0.01, 0.0)))) - origin
+    z = screen(tuple(np.add(centre, (0.0, 0.0, 0.01)))) - origin
+    assert x[0] > 0 and x[1] > 0  # display y grows upward: upper right
+    assert y[0] < 0 and y[1] > 0  # upper left
+    assert abs(z[0]) < 1e-6 and z[1] > 0  # straight up
+    x0, y0, x1, y1 = AXES_VIEWPORT
+    assert x1 == 1.0 and y1 == 1.0 and x0 > 0.5 and y0 > 0.5
+    assert viewport.plotter.renderer.axes_widget.GetViewport() == pytest.approx(AXES_VIEWPORT)
