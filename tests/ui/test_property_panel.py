@@ -84,7 +84,7 @@ def test_part_name_mass_source_and_density(qtbot: QtBot) -> None:
     assert doc.part(part.id).name == "bracket"  # type: ignore[union-attr]
     combo = panel.fields["mass_source"]
     assert isinstance(combo, QComboBox)
-    combo.setCurrentText("Density")
+    combo.setCurrentText("Density (typed)")
     assert doc.part(part.id).mass == Density(density=1000.0)  # type: ignore[union-attr]
     count = doc.undo_stack.count()
     for value in (300.0, 310.0, 318.0):
@@ -107,7 +107,7 @@ def test_density_for_several_parts_at_once(qtbot: QtBot) -> None:
     assert "all 3 parts" in _texts(panel)
     combo = panel.fields["mass_source"]
     assert isinstance(combo, QComboBox)
-    combo.setCurrentText("Density")
+    combo.setCurrentText("Density (typed)")
     _spin(panel, "density").setValue(1240.0)
     assert all(p.mass == Density(density=1240.0) for p in doc.model.parts)
 
@@ -236,7 +236,7 @@ def test_link_form_edits_the_mass_of_all_its_parts(qtbot: QtBot) -> None:
     )
     combo = panel.fields["mass_source"]
     assert isinstance(combo, QComboBox)
-    combo.setCurrentText("Density")
+    combo.setCurrentText("Density (typed)")
     _spin(panel, "density").setValue(318.0)
     assert all(p.mass == Density(density=318.0) for p in doc.parts_of_link(link.id))
     assert doc.model.parts[1].mass is None  # the other link's part is untouched
@@ -417,7 +417,7 @@ def test_density_shows_the_mass_and_measured_mass_the_density(qtbot: QtBot) -> N
     selection.set({part.id})
     combo = panel.fields["mass_source"]
     assert isinstance(combo, QComboBox)
-    combo.setCurrentText("Density")
+    combo.setCurrentText("Density (typed)")
     label = panel.fields["computed_mass"]
     assert isinstance(label, QLabel) and label.text() == "unknown (geometry not loaded)"
     volume = 2e-6  # 2 cm³
@@ -483,7 +483,7 @@ def test_parts_weighed_together_and_how_the_mass_is_shared(qtbot: QtBot) -> None
     selection.set(ids)
     combo = panel.fields["mass_source"]
     assert isinstance(combo, QComboBox)
-    combo.setCurrentText("Density")
+    combo.setCurrentText("Density (typed)")
     assert doc.model.mass_groups == []
 
 

@@ -56,6 +56,7 @@ from rigidforge.core.model import (
     Massless,
     MassShare,
     MassSource,
+    Material,
     MeasuredGroup,
     MeasuredMass,
     Part,
@@ -67,6 +68,7 @@ from rigidforge.core.transforms import (
     rotation_from_rpy,
     rpy_from_rotation,
 )
+from rigidforge.importers.step import CadMaterial
 from rigidforge.physics.mass import MassPropertiesError, group_densities, own_density
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.joint_dialog import AXIS_LABELS, JointDefaults
@@ -81,7 +83,11 @@ DEFAULT_DENSITY = 1000.0
 """kg/m³ when switching a part to density (water; set the real material), unless Edit >
 Settings gives another (``PropertyPanel.default_density``)."""
 
-MASS_SOURCES = ("Not set", "Density", "Measured mass", "Massless")
+MATERIAL = "Material"
+"""Mass source: a density from the library, followed when the material changes."""
+DENSITY = "Density (typed)"
+"""Mass source: a density typed for these parts only."""
+MASS_SOURCES = ("Not set", MATERIAL, DENSITY, "Measured mass", "Massless")
 TOGETHER = "Measured mass, all together"
 """Several parts weighed together: one ``MeasuredGroup``."""
 EACH = "Measured mass, each part"
@@ -90,14 +96,13 @@ SHARE_LABELS = {
     MassShare.SAME_DENSITY: "One density for all parts",
     MassShare.SCALE_DENSITIES: "Scaling their own densities",
 }
-CUSTOM_MATERIAL = "Custom (typed density)"
 DEFAULT_GROUP_MASS = 0.01
 """kg, when the parts' own sources give no total to start from."""
 
 
 def mass_source_label(source: MassSource | None) -> str:
     if isinstance(source, Density):
-        return "Density"
+        return MATERIAL if source.material is not None else DENSITY
     if isinstance(source, MeasuredMass):
         return "Measured mass"
     if isinstance(source, Massless):
@@ -353,8 +358,6 @@ class PropertyPanel(QScrollArea):
                 else "Part of a multi-part STEP assembly: its position comes from CAD. "
                 "Move its link instead.",
             )
-        if not many:
-            self._cad_material_group(layout, first)
         self._mass_group(layout, parts, "Mass")
         self._export_group(layout, parts, "Export")
         if not many:
@@ -384,7 +387,7 @@ class PropertyPanel(QScrollArea):
             self._group_member_rows(mass, first, group)
         combo = QComboBox()
         if many:
-            combo.addItems(["Not set", "Density", TOGETHER, EACH, "Massless"])
+            combo.addItems(["Not set", MATERIAL, DENSITY, TOGETHER, EACH, "Massless"])
             if together:
                 combo.setCurrentText(TOGETHER)
             elif isinstance(first.mass, MeasuredMass):
@@ -428,8 +431,19 @@ class PropertyPanel(QScrollArea):
                     lambda m: edits.set_mass_group(m, selected, total),
                 )
                 return
+            if label == MATERIAL:
+                material = self._default_material(parts)
+                if material is not None:
+                    self._apply(
+                        f"Set material of {what}",
+                        None,
+                        lambda m: edits.use_material(m, ids, material),
+                    )
+                    return
+                label = DENSITY  # an empty library: a typed density
+            current = first.mass.density if isinstance(first.mass, Density) else None
             source: MassSource | None = {
-                "Density": Density(density=self.default_density),
+                DENSITY: Density(density=current or self.default_density),
                 "Measured mass": MeasuredMass(mass=0.001),
                 EACH: MeasuredMass(mass=0.001),
                 "Massless": Massless(),
@@ -440,10 +454,14 @@ class PropertyPanel(QScrollArea):
         if together and group is not None:
             self._together_rows(mass, parts, group)
             return
-        if isinstance(first.mass, Density):
+        if isinstance(first.mass, Density) and first.mass.material is not None:
             self._material_row(mass, parts, ids, what)
+            mass.addRow(
+                "Density:",
+                _wrapped(f"{first.mass.density:g} kg/m³, from the material (Edit > Materials)"),
+            )
+        elif isinstance(first.mass, Density):
             spin = _spin(first.mass.density, 0.0, 1e6, 2, 10.0)
-            spin.setToolTip("Typing a density unlinks the parts from their material")
             self.fields["density"] = spin
             spin.valueChanged.connect(lambda v: set_mass(Density(density=v), "density"))
             mass.addRow("Density (kg/m³):", spin)
@@ -452,89 +470,116 @@ class PropertyPanel(QScrollArea):
             self.fields["measured_mass"] = spin
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
             mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
+        self._cad_hint(mass, parts, ids, what)
         self._derived_mass_row(mass, parts)
 
-    def _cad_material_group(self, layout: QVBoxLayout, part: Part) -> None:
-        """The material the part's STEP file names (M2 task 21), and buttons to take its
-        density: typed, from the library material of the same name, or by adding it to the
-        library. Like other mass edits they reach the parts with the same name."""
-        doc = self.document
-        material = doc.cad_material(part.id)
-        if material is None and part.material is None:
+    def _default_material(self, parts: list[Part]) -> UUID | None:
+        """The material to start from when the source becomes Material: the library
+        material named like the parts' CAD material, else the first in the library."""
+        materials = self.document.model.materials
+        cad = self._shared_cad_material(parts)
+        if cad is not None:
+            match = _library_match(materials, cad.name)
+            if match is not None:
+                return match.id
+        return materials[0].id if materials else None
+
+    def _shared_cad_material(self, parts: list[Part]) -> CadMaterial | None:
+        """The CAD material all these parts share, if they share one."""
+        found = {self.document.cad_material(p.id) for p in parts}
+        return found.pop() if len(found) == 1 else None
+
+    def _cad_hint(self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str) -> None:
+        """What the STEP file says the parts are made of (M2 task 21), and buttons to use it.
+
+        No library material of that name: "Use it" adds one from the file and links to it.
+        One with the same density: "Use it" links to it. One with a different density (the
+        brass insert says 8490, the Brass preset is 8500; user report): the hint says so and
+        offers both, linking to the library material or typing the file's density, so
+        neither value is lost and the library is never changed behind the user's back.
+        Buttons that would change nothing are left out.
+        """
+        cad = self._shared_cad_material(parts)
+        if cad is None:
             return
-        form = self._group(layout, "Material")
-        if part.material is not None:
-            form.addRow("Material:", _wrapped(part.material))
-        if material is None:
-            loaded = doc.geometry_loaded(part.id)
-            form.addRow(
-                "From CAD:", _wrapped("none in the file" if loaded else "geometry not loaded")
-            )
-            return
-        label = _wrapped(cad_material_text(material))
-        label.setToolTip("As the STEP file gives it: CAD defaults, not checked values")
-        form.addRow("From CAD:", label)
-        density = material.density
+        materials = self.document.model.materials
+        match = _library_match(materials, cad.name)
+        sources = {repr(p.mass) for p in parts}
+        linked = match is not None and sources == {
+            repr(Density(density=match.density, material=match.id))
+        }
+        text = f"The CAD file says {cad_material_text(cad)}."
+        density = cad.density
+        differs = match is not None and density is not None and match.density != density
+        if differs and match is not None:
+            text += f" The library's {match.name} is {match.density:g} kg/m³."
+        hint = _wrapped(text)
+        hint.setToolTip("As the STEP file gives it: CAD defaults, not checked values")
+        # The hint on a row of its own: a wrapped label beside a button in one row was cut
+        # short, since the panel sizes the form by height-for-width (user report).
+        form.addRow(hint)
         if density is None:
             return
-        ids = edits.same_name_parts(doc.model, [part.id])
-        what = f"{len(ids)} parts" if len(ids) > 1 else part.name
-        match = next(
-            (m for m in doc.model.materials if m.name.casefold() == material.name.casefold()),
-            None,
-        )
-        row = QHBoxLayout()
-        typed = QPushButton(f"Use {density:g} kg/m³")
-        typed.setToolTip("Set the density to the CAD value, typed (not linked)")
-        self.fields["cad.use_density"] = typed
-
-        def use_density() -> None:
-            def edit(m: RobotModel) -> None:
-                edits.leave_mass_groups(m, ids)
-                for part_id in ids:
-                    edits.set_fields(m, part_id, mass=Density(density=density))
-
-            self._apply(f"Use CAD density for {what}", None, edit)
-
-        typed.clicked.connect(lambda _c=False: use_density())
-        row.addWidget(typed)
-        if match is not None:
-            library = QPushButton(f"Use {match.name} ({match.density:g})")
-            library.setToolTip("Link to the library material of the same name")
-            self.fields["cad.use_library"] = library
-            library.clicked.connect(
-                lambda _c=False, mid=match.id: self._apply(
-                    f"Set material of {what}", None, lambda m: edits.use_material(m, ids, mid)
+        buttons: list[QPushButton] = []
+        if not linked:
+            if match is None:
+                label, tip = (
+                    "Use it",
+                    f"Add {cad.name} ({density:g} kg/m³) to the library and set it as the material",
                 )
-            )
-        else:
-            library = QPushButton("Add to library")
-            library.setToolTip(
-                f"Add {material.name} ({density:g} kg/m³) to the library and link to it"
-            )
-            self.fields["cad.add_library"] = library
+            elif differs:
+                label = f"Use library {match.name} ({match.density:g})"
+                tip = f"Set the material to {match.name} from the library, followed when it changes"
+            else:
+                label, tip = "Use it", f"Set the material to {match.name} from the library"
+            link = QPushButton(label)
+            link.setToolTip(tip)
+            self.fields["cad.use"] = link
 
-            def add_and_use() -> None:
+            def use() -> None:
                 def edit(m: RobotModel) -> None:
-                    added = edits.add_material(m, material.name, density, "From the CAD file")
-                    edits.use_material(m, ids, added.id)
+                    found = _library_match(m.materials, cad.name)
+                    material = found or edits.add_material(
+                        m, cad.name, density, "From the CAD file"
+                    )
+                    edits.use_material(m, ids, material.id)
 
-                self._apply(f"Add material {material.name}", None, edit)
+                self._apply(f"Use CAD material for {what}", None, edit)
 
-            library.clicked.connect(lambda _c=False: add_and_use())
-        row.addWidget(library)
-        form.addRow(row)
+            link.clicked.connect(lambda _c=False: use())
+            buttons.append(link)
+        if differs and sources != {repr(Density(density=density))}:
+            typed = QPushButton(f"Use {density:g} kg/m³")
+            typed.setToolTip(
+                "Type the CAD file's density for these parts (not linked to the library)"
+            )
+            self.fields["cad.use_density"] = typed
+
+            def use_density() -> None:
+                def edit(m: RobotModel) -> None:
+                    edits.leave_mass_groups(m, ids)
+                    for part_id in ids:
+                        edits.set_fields(m, part_id, mass=Density(density=density))
+
+                self._apply(f"Use CAD density for {what}", None, edit)
+
+            typed.clicked.connect(lambda _c=False: use_density())
+            buttons.append(typed)
+        for button in buttons:  # one per row: two long buttons would not fit a narrow dock
+            row = QHBoxLayout()
+            row.addWidget(button)
+            row.addStretch(1)
+            form.addRow(row)
 
     def _material_row(
         self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str
     ) -> None:
-        """Material: a typed density ("Custom") or a library material, which the parts then
-        follow when its density changes (Edit > Materials; M2 task 20)."""
+        """With the Material source: which library material, followed when its density
+        changes (Edit > Materials; M2 task 20)."""
         model = self.document.model
         linked = {p.mass.material for p in parts if isinstance(p.mass, Density)}
         combo = QComboBox()
         # Item data are id strings: Qt cannot match UUID objects in findData.
-        combo.addItem(CUSTOM_MATERIAL, "")
         for material in model.materials:
             combo.addItem(f"{material.name} ({material.density:g} kg/m³)", str(material.id))
             if material.note:
@@ -544,25 +589,17 @@ class PropertyPanel(QScrollArea):
             combo.setCurrentIndex(0)
         else:
             (current,) = linked or {None}
-            combo.setCurrentIndex(max(0, combo.findData(str(current) if current else "")))
+            index = combo.findData(str(current) if current else "")
+            if index < 0:  # linked to a material that is gone: say so
+                combo.insertItem(0, "(not in the library)", "missing")
+                index = 0
+            combo.setCurrentIndex(index)
         combo.setToolTip("A library material: these parts follow its density (Edit > Materials)")
         self.fields["material"] = combo
 
         def chosen(_index: int) -> None:
             data = combo.currentData()
-            if data == "mixed":
-                return
-            if not data:  # Custom: keep the value, drop the link
-                density = next(
-                    (p.mass.density for p in parts if isinstance(p.mass, Density)),
-                    self.default_density,
-                )
-
-                def unlink(m: RobotModel) -> None:
-                    for part_id in ids:
-                        edits.set_fields(m, part_id, mass=Density(density=density))
-
-                self._apply(f"Set mass of {what}", None, unlink)
+            if data in ("mixed", "missing"):
                 return
             material_id = UUID(str(data))
             self._apply(
@@ -1361,3 +1398,9 @@ class PropertyPanel(QScrollArea):
             self.fields[f"dynamics.{field}"] = spin
             spin.valueChanged.connect(lambda v, f=field: set_dynamics(f, v))
             form.addRow(f"{field.capitalize()}:", spin)
+
+
+def _library_match(materials: list[Material], name: str) -> Material | None:
+    """The library material with this name, ignoring case."""
+    key = name.casefold()
+    return next((m for m in materials if m.name.casefold() == key), None)

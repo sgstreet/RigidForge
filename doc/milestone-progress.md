@@ -372,17 +372,18 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 
 - [ ] Edit > Materials opens a Materials window listing PLA, PETG, ABS, Nylon PA12, Aluminium 6061, Steel, Stainless steel 304, Brass and Carbon fibre (CFRP) with densities and notes; it stays open beside the main window.
 - [ ] Open the hexapod project (an older file): it gains the same presets (save, reopen: still there, once).
-- [ ] Select a frame part, set its mass source to Density: a Material row appears (Custom by default). Choose PETG: the density shows 1270 and the Physics dock mass changes; parts with the same name follow.
+- [ ] Select a frame part: the mass Source list reads Not set, Material, Density (typed), Measured mass, Massless. Choose Material: a material picker appears with the density it gives (read-only); choose PETG: 1270 kg/m³ and the Physics dock mass changes; parts with the same name follow.
 - [ ] In the Materials window change PETG to 1000: the part's density and the Physics mass follow; "Used by" counts the parts. Ctrl+Z in the main window puts it back and the table follows.
-- [ ] Type a density on the part: Material goes back to Custom (unlinked); later PETG changes no longer reach it.
+- [ ] Switch the source to Density (typed): the value stays (1270), now editable; later PETG changes no longer reach it.
 - [ ] Add a material, type its name and density; try a duplicate name or a word as density: a message explains and the table resets. Remove a material in use: its parts keep the density, as Custom.
 
 ### M2 task 21: a part's CAD material
 
-- [ ] Select the coxa frame: a Material group shows "From CAD: PET Plastic, 1541 kg/m³"; a servo case part shows Steel, 7850 kg/m³; a McMaster screw shows "none in the file". The tree tooltip of each part adds "Material (CAD): ..." where there is one.
-- [ ] "Use 1541 kg/m³" sets the frame's density (typed, Material: Custom) and the Physics mass changes; parts with the same name follow.
-- [ ] "Add to library" adds PET Plastic to Edit > Materials and links the frame to it; the button then reads "Use PET Plastic (1541)". Ctrl+Z removes the library entry and the link again.
-- [ ] With several parts selected the Material group is not shown (single parts only).
+- [ ] Select the coxa frame: the Mass group (no separate Material group) says "The CAD file says PET Plastic, 1541 kg/m³." with a Use it button; a servo case part says Steel, 7850 kg/m³; a McMaster screw shows no hint. The tree tooltip of each part adds "Material (CAD): ..." where there is one.
+- [ ] Use it on the frame adds PET Plastic to Edit > Materials and sets the source to Material: PET Plastic; the button then disappears. Ctrl+Z removes the library entry and the link together. On a servo case part, Use it links the Steel preset (nothing added).
+- [ ] With several parts selected that share a CAD material the hint shows for all of them; with different CAD materials it does not.
+- [ ] The hint "The CAD file says ..." wraps in full in a narrow Properties dock, with the Use it button on the line below.
+- [ ] test-leg-link's brass insert: the hint reads "The CAD file says Brass, 8490 kg/m³. The library's Brass is 8500 kg/m³." with "Use library Brass (8500)" and "Use 8490 kg/m³" on separate rows. Use 8490 sets a typed 8490 (Edit > Materials still shows Brass 8500); Use library links to Brass (8500).
 
 ## Run log
 
@@ -503,3 +504,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user request: File > Open Recent added to task 23 (doc-only change).
 - 2026-11-26: task 20 done with the user's answers (linked materials, presets): schema 6 (`RobotModel.materials`, `Density.material`, migration adds presets with fixed ids, golden v6), library edits that refresh linked parts, `bad_material` validation, the Material picker in the mass editor and Edit > Materials. Tests: 11 new. All checks pass (635 passed, 1 skipped). Next: task 21 (view and use a part's material).
 - 2026-11-26: task 21 done: STEP materials read through XCAF (SetMatMode; density g/mm³ in OCCT, ×1e6 to kg/m³, verified against the hexapod files' kg/m³ units; attribute walk because FindAttribute with a tree node segfaults in OCP), shown in the Properties panel and tree tooltip, with Use density / Use library / Add to library. Not persisted (derived from the asset). Tests: 5 new. All checks pass (640 passed, 1 skipped). Next: task 22 (duplicate links and joints; open before starting).
+- 2026-11-26: user found mass and material confusing: Material is now a mass source beside Density (typed); the CAD material is a hint with one Use it button inside the Mass group; the separate Material group and the old Part.material row are gone. Then the user found the hint clipped: it now has its own row above the Use it button (a wrapped label beside a button in one row was cut short by the panel's height-for-width sizing). Then (user, brass insert): when the library material of the CAD name has a different density, the hint offers both "Use library Brass (8500)" and "Use 8490 kg/m³". Tests: 3 rewritten, 3 new. All checks pass (643 passed, 1 skipped). Committed at the user's request.
