@@ -9,6 +9,7 @@ properties and the validation report recomputed after every edit), and the log.
 """
 
 import math
+import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -21,6 +22,7 @@ from numpy.typing import NDArray
 from PySide6.QtCore import QByteArray, QItemSelectionModel, QPoint, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QCursor, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
     QDockWidget,
     QFileDialog,
     QLabel,
@@ -1723,8 +1725,22 @@ class MainWindow(QMainWindow):
             return False
         return True
 
+    def quit_quietly(self, reason: str) -> None:
+        """Close at once, without dialogs (Ctrl+C or SIGTERM in the terminal, M2 task 24):
+        unsaved edits are kept in the recovery file, the lock is released and the workers
+        are stopped. Says what happened on stderr, where the signal came from."""
+        action(f"quit: {reason}")
+        note = self.files.close_quietly()
+        self._quitting = True
+        print(f"RigidForge: {reason}, closing" + (f"; {note}" if note else ""), file=sys.stderr)
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        if not self.files.close():  # asks to save; saves workspace.json, releases the lock
+        if not getattr(self, "_quitting", False) and not self.files.close():
+            # asks to save; saves workspace.json, releases the lock
             event.ignore()
             return
         self.worker.shutdown()

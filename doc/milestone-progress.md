@@ -97,7 +97,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 21 | View and use a part's material | DONE (needs GUI check; commit "M2 task 21: CAD materials") |
 | 22 | Duplicate links and joints with rename | DONE (needs GUI check; commit "M2 task 22: duplicate links and joints") |
 | 23 | Context menus and shortcuts for every action | DONE (needs GUI check; commit "M2 task 23: context menus, shortcuts, Open Recent") |
-| 24 | Ctrl+C stops the GUI | TODO |
+| 24 | Ctrl+C stops the GUI | DONE (needs GUI check; commit "M2 task 24: Ctrl+C stops the GUI") |
 | 25 | Faster project and STEP loading | TODO |
 | 26 | Link groups in the project tree | TODO |
 | 27 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
@@ -407,6 +407,13 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] H on a selection hides it and the View menu item then reads Show Selected; H again shows it. Shift+H isolates (the View item then reads End Isolation, no checkbox); Shift+H again shows everything. Ctrl+Shift+H (Show All) shows every hidden item.
 - [ ] File > Open Recent lists projects you opened or saved, newest first, with the full path as tooltip; reopening one asks to save unsaved changes first. Rename or move a project folder: its entry shows "(not found)". Clear Recent empties the list. Edit > Settings > Projects and export > Recent projects changes how many are kept.
 
+### M2 task 24: Ctrl+C stops the GUI
+
+- [ ] Start `uv run rforge-gui` from a terminal, open a project, make an edit without saving, press Ctrl+C in the terminal: the window closes at once with no dialog, the terminal shows "RigidForge: Ctrl+C, closing; unsaved edits kept for recovery in ...", and no Python traceback appears (from the app or its worker processes).
+- [ ] Start it again and open that project: it offers to recover the unsaved edits.
+- [ ] Press Ctrl+C during a STEP import: it still closes cleanly.
+- [ ] `kill <pid>` (SIGTERM) does the same as Ctrl+C.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -537,3 +544,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user report: the Joints heading had no Add Joint, and the Links heading offered Import STEP and no Hide All. Tree headings now have their own menus (add to the group, Hide All or Show All of it). Tests: 2 new. All checks pass (668 passed, 1 skipped). Uncommitted, with the earlier task 23 follow-ups.
 - 2026-11-26: user: Isolate Selected had a checkbox. Now it has none and reads End Isolation while an isolation holds. Tests updated. All checks pass (668 passed, 1 skipped). Committed with the earlier task 23 follow-ups at the user's request.
 - 2026-11-26: user request: the GNOME look moved to the end as task 27; Ctrl+C, faster loading and link groups renumbered 24, 25 and 26 (earlier log entries keep the old numbers). Doc-only change.
+- 2026-11-26: task 24 done: Ctrl+C and SIGTERM close the GUI quietly (`SignalBridge`: wakeup fd and socket notifier; `quit_quietly`: recovery file, workspace, lock, workers; a second signal exits at once); workers ignore SIGINT. Tests: 4 new, one end to end with a real process group. All checks pass (672 passed, 1 skipped). Next: task 25 (faster loading).

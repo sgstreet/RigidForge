@@ -11,6 +11,7 @@ OCCT calls cannot report progress from inside, so jobs report per phase.
 """
 
 import contextlib
+import signal
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,9 +42,13 @@ _current_job: int | None = None
 
 
 def init_worker(progress_queue: Any) -> None:
-    """Pool initializer: keep the queue that ``report_progress`` writes to."""
+    """Pool initializer: keep the queue that ``report_progress`` writes to, and ignore
+    Ctrl+C. Workers share the terminal's process group, so a Ctrl+C reaches them too; the
+    GUI stops them itself when it closes (M2 task 24), instead of each printing a
+    ``KeyboardInterrupt`` traceback."""
     global _progress_queue
     _progress_queue = progress_queue
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def run_job(job_id: int, function: Callable[..., Any], *args: Any) -> Any:

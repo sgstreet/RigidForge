@@ -1,11 +1,15 @@
 """``rforge-gui`` entry point."""
 
 import argparse
+import contextlib
 import os
+import signal
+import socket
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from PySide6.QtCore import QObject, QSocketNotifier, QTimer
 from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
@@ -29,6 +33,59 @@ arrows and breadcrumbs did not work; user report 2026-11-25). ``QT_QPA_PLATFORMT
 the environment still wins."""
 
 
+class SignalBridge(QObject):
+    """Ctrl+C (SIGINT) and SIGTERM close the window quietly (M2 task 24).
+
+    Qt's event loop runs in C++, so Python only runs a signal handler when Python code
+    next runs. ``signal.set_wakeup_fd`` makes the interpreter write a byte to a socket
+    when a signal arrives, and a ``QSocketNotifier`` on the other end wakes the event loop,
+    which lets the handler run at once. The first signal asks ``on_signal`` to close
+    (``MainWindow.quit_quietly``); a second one, if closing hangs, calls ``force_exit``.
+    """
+
+    def __init__(
+        self,
+        on_signal: Callable[[str], object],
+        force_exit: Callable[[int], object] = os._exit,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.on_signal = on_signal
+        self.force_exit = force_exit
+        self.received = 0
+        self._reader, self._writer = socket.socketpair()
+        self._reader.setblocking(False)
+        self._writer.setblocking(False)
+        self._previous_fd = signal.set_wakeup_fd(self._writer.fileno())
+        self._notifier = QSocketNotifier(self._reader.fileno(), QSocketNotifier.Type.Read, self)
+        self._notifier.activated.connect(self._drain)
+        self._previous = {
+            sig: signal.signal(sig, self._handle) for sig in (signal.SIGINT, signal.SIGTERM)
+        }
+
+    def _drain(self) -> None:
+        with contextlib.suppress(OSError):
+            while self._reader.recv(64):
+                pass
+
+    def _handle(self, signum: int, _frame: object) -> None:
+        self.received += 1
+        if self.received > 1:
+            self.force_exit(128 + signum)
+            return
+        name = "Ctrl+C" if signum == signal.SIGINT else signal.Signals(signum).name
+        QTimer.singleShot(0, lambda: self.on_signal(name))
+
+    def restore(self) -> None:
+        """Put back the previous handlers and wakeup fd (tests)."""
+        for sig, handler in self._previous.items():
+            signal.signal(sig, handler)
+        signal.set_wakeup_fd(self._previous_fd)
+        self._notifier.setEnabled(False)
+        self._reader.close()
+        self._writer.close()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     project: Path | None = args.project
@@ -45,7 +102,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     window = MainWindow(project.resolve() if project is not None else None)
     window.log(f"Action log: {log_path}")
     window.show()
-    return app.exec()
+    bridge = SignalBridge(window.quit_quietly, parent=window)
+    try:
+        return app.exec()
+    finally:
+        bridge.received = 1  # a late signal while tearing down exits at once
 
 
 if __name__ == "__main__":

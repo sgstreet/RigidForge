@@ -148,6 +148,23 @@ class ProjectFiles(QObject):
             release_lock(directory)
         self._autosaved = None
 
+    def close_quietly(self) -> str:
+        """Let go of the project without asking (Ctrl+C or SIGTERM, M2 task 24): unsaved
+        edits go to the recovery file (offered when the project is next opened), the
+        workspace is saved and the lock released. Returns a line for the terminal."""
+        self.window.cancel_imports()
+        doc = self.document
+        directory = doc.project_dir
+        if directory is None or doc.read_only or not directory.is_dir():
+            self._autosaved = None
+            lost = self.model_dirty and directory is None
+            return "unsaved edits to the untitled project were lost" if lost else ""
+        self.window.save_workspace()
+        kept = self.autosave() or self._autosaved is not None
+        release_lock(directory)
+        self._autosaved = None
+        return f"unsaved edits kept for recovery in {directory}" if kept else ""
+
     def close(self) -> bool:
         """For the window's close: returns False if the user cancelled."""
         if not self.maybe_save():
