@@ -117,7 +117,7 @@ def test_names_are_not_keys() -> None:
 
 def test_mass_source_discriminator() -> None:
     data = json.loads(two_link_robot().model_dump_json())
-    assert data["parts"][0]["mass"] == {"kind": "density", "density": 1270.0}
+    assert data["parts"][0]["mass"] == {"kind": "density", "density": 1270.0, "material": None}
     assert data["parts"][1]["mass"] == {"kind": "measured_mass", "mass": 0.012}
     loaded = RobotModel.model_validate(data)
     assert isinstance(loaded.parts[0].mass, Density)

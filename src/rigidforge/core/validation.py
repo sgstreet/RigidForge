@@ -88,6 +88,9 @@ class IssueCode(StrEnum):
     INERTIA_EXTREME_RATIO = "inertia_extreme_ratio"
     LINK_WITHOUT_MASS = "link_without_mass"
     BAD_JOINT_ORIGIN_REFERENCE = "bad_joint_origin_reference"
+    BAD_MATERIAL = "bad_material"
+    """A library material with an empty or repeated name or a bad density, or a part's
+    density linked to a material that is not in the library (schema 6)."""
     BAD_MASS_GROUP = "bad_mass_group"
     """A measured group with a bad mass, an unknown or shared part, or under two parts."""
     MASS_PROPERTIES_FAILED = "mass_properties_failed"
@@ -141,6 +144,7 @@ def validate(model: RobotModel) -> ValidationReport:
     issues.extend(_check_joint_origin_references(model))
     issues.extend(_check_loop_constraints(model))
     issues.extend(_check_mass_groups(model))
+    issues.extend(_check_materials(model))
     return ValidationReport(tuple(issues))
 
 
@@ -549,3 +553,38 @@ def _check_mass_groups(model: RobotModel) -> Iterator[Issue]:
                     pid,
                 )
             seen[pid] = group.name
+
+
+def _check_materials(model: RobotModel) -> Iterator[Issue]:
+    """The material library (schema 6): names non-empty and unique, densities positive,
+    and links from parts to materials that exist (a hand-edited file might break them)."""
+    names: set[str] = set()
+    for material in model.materials:
+        if not material.name.strip():
+            yield _err(IssueCode.BAD_MATERIAL, "a material has an empty name", material.id)
+        elif material.name in names:
+            yield _err(
+                IssueCode.BAD_MATERIAL, f"material {material.name!r} is listed twice", material.id
+            )
+        names.add(material.name)
+        if not (math.isfinite(material.density) and material.density > 0.0):
+            yield _err(
+                IssueCode.BAD_MATERIAL,
+                f"material {material.name!r} has density {material.density} kg/m³, "
+                "not a positive number",
+                material.id,
+            )
+    known = {m.id for m in model.materials}
+    for part in model.parts:
+        source = part.mass
+        if (
+            isinstance(source, Density)
+            and source.material is not None
+            and source.material not in known
+        ):
+            yield _warn(
+                IssueCode.BAD_MATERIAL,
+                f"part {part.name!r} uses a material that is not in the library; "
+                "its density is kept",
+                part.id,
+            )

@@ -34,12 +34,14 @@ from rigidforge.core.joint_origins import (
 )
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.model import (
+    Density,
     Joint,
     JointLimits,
     JointOrigin,
     JointType,
     Link,
     MassShare,
+    Material,
     MeasuredGroup,
     Part,
     RobotModel,
@@ -499,3 +501,89 @@ def set_fields(model: RobotModel, item_id: UUID, **changes: Any) -> None:
         for key in type(item).model_fields:
             object.__setattr__(item, key, getattr(original, key))
         raise EditError(str(exc)) from exc
+
+
+# --- Material library (M2 task 20) --------------------------------------------------------
+
+
+def _material(model: RobotModel, material_id: UUID) -> Material:
+    found = next((m for m in model.materials if m.id == material_id), None)
+    if found is None:
+        raise EditError(f"no material {material_id}")
+    return found
+
+
+def _check_material(model: RobotModel, name: str, density: float, skip: UUID | None) -> None:
+    if not name.strip():
+        raise EditError("material names cannot be empty")
+    if any(m.name == name for m in model.materials if m.id != skip):
+        raise EditError(f"material {name!r} already exists")
+    if not (math.isfinite(density) and density > 0.0):
+        raise EditError(f"a density must be a positive number, not {density}")
+
+
+def refresh_material_users(model: RobotModel) -> None:
+    """Give every part whose density comes from a library material that material's density
+    (a reference to a material no longer in the library is dropped, keeping the value)."""
+    by_id = {m.id: m for m in model.materials}
+    for part in model.parts:
+        source = part.mass
+        if isinstance(source, Density) and source.material is not None:
+            material = by_id.get(source.material)
+            if material is None:
+                part.mass = Density(density=source.density)
+            elif source.density != material.density:
+                part.mass = Density(density=material.density, material=material.id)
+
+
+def add_material(model: RobotModel, name: str, density: float, note: str = "") -> Material:
+    """Add a material to the library (names unique, density positive, kg/m³)."""
+    name = name.strip()
+    _check_material(model, name, density, None)
+    material = Material(name=name, density=density, note=note)
+    model.materials.append(material)
+    return material
+
+
+def set_material(
+    model: RobotModel,
+    material_id: UUID,
+    *,
+    name: str | None = None,
+    density: float | None = None,
+    note: str | None = None,
+) -> None:
+    """Change a material; parts using it follow its density."""
+    material = _material(model, material_id)
+    new_name = material.name if name is None else name.strip()
+    new_density = material.density if density is None else density
+    _check_material(model, new_name, new_density, material_id)
+    material.name = new_name
+    material.density = new_density
+    if note is not None:
+        material.note = note
+    refresh_material_users(model)
+
+
+def remove_material(model: RobotModel, material_id: UUID) -> None:
+    """Remove a material. Parts using it keep its density as a typed value."""
+    _material(model, material_id)
+    model.materials = [m for m in model.materials if m.id != material_id]
+    refresh_material_users(model)
+
+
+def material_users(model: RobotModel, material_id: UUID) -> list[UUID]:
+    """The parts whose density comes from this material."""
+    return [
+        p.id for p in model.parts if isinstance(p.mass, Density) and p.mass.material == material_id
+    ]
+
+
+def use_material(model: RobotModel, part_ids: Iterable[UUID], material_id: UUID) -> None:
+    """Give these parts the material's density, linked to it (they leave measured groups,
+    as any other mass source change does in the panel)."""
+    material = _material(model, material_id)
+    ids = list(part_ids)
+    leave_mass_groups(model, ids)
+    for part_id in ids:
+        _part(model, part_id).mass = Density(density=material.density, material=material.id)

@@ -29,6 +29,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from rigidforge.core.materials import preset_materials
 from rigidforge.core.model import SCHEMA_VERSION, PartSource, RobotModel
 
 PROJECT_FILE = "project.json"
@@ -89,7 +90,21 @@ def _v4_to_v5(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4, 4: _v4_to_v5}
+def _v5_to_v6(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 6 adds the material library, started with the presets (fixed ids), and a
+    ``material`` reference on densities (none)."""
+    if "materials" not in data:
+        data["materials"] = [m.model_dump(mode="json") for m in preset_materials()]
+    return data
+
+
+MIGRATIONS: dict[int, Migration] = {
+    1: _v1_to_v2,
+    2: _v2_to_v3,
+    3: _v3_to_v4,
+    4: _v4_to_v5,
+    5: _v5_to_v6,
+}
 """Migrations keyed by the version they upgrade from."""
 
 

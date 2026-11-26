@@ -29,6 +29,7 @@ from PySide6.QtGui import QUndoStack
 
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
+from rigidforge.core.materials import preset_materials
 from rigidforge.core.model import Joint, JointOrigin, JointType, Link, Part, RobotModel
 from rigidforge.core.model_diff import describe_changes
 from rigidforge.core.project import (
@@ -70,7 +71,7 @@ class ProjectDocument(QObject):
         super().__init__(parent)
         self.project_dir = project_dir
         name = project_dir.stem if project_dir is not None else "robot"
-        self.model = RobotModel(name=name or "robot")
+        self.model = RobotModel(name=name or "robot", materials=preset_materials())
         self.geometry: dict[str, LoadedStep] = {}
         self.pending_assets: dict[str, Path] = {}
         """Asset name to source file, for files imported before the project had a directory."""
@@ -118,7 +119,11 @@ class ProjectDocument(QObject):
         joints at zero."""
         self.project_dir = project_dir
         name = project_dir.stem if project_dir is not None else "robot"
-        self.model = model if model is not None else RobotModel(name=name or "robot")
+        self.model = (
+            model
+            if model is not None
+            else RobotModel(name=name or "robot", materials=preset_materials())
+        )
         self.disk_hash = disk_hash
         self.read_only = read_only
         self.geometry.clear()

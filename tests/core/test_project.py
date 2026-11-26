@@ -30,6 +30,7 @@ from rigidforge.core import (
     SourceKind,
 )
 from rigidforge.core import project as proj
+from rigidforge.core.materials import preset_materials
 from rigidforge.core.project import (
     ProjectError,
     UnsupportedSchemaError,
@@ -47,6 +48,7 @@ GOLDEN_V2 = Path(__file__).parent.parent / "data" / "golden" / "project-v2"
 GOLDEN_V3 = Path(__file__).parent.parent / "data" / "golden" / "project-v3"
 GOLDEN_V4 = Path(__file__).parent.parent / "data" / "golden" / "project-v4"
 GOLDEN_V5 = Path(__file__).parent.parent / "data" / "golden" / "project-v5"
+GOLDEN_V6 = Path(__file__).parent.parent / "data" / "golden" / "project-v6"
 
 
 def _uuid(n: int) -> UUID:
@@ -54,7 +56,7 @@ def _uuid(n: int) -> UUID:
 
 
 def golden_model() -> RobotModel:
-    """A fixed model (fixed IDs): every golden fixture (versions 1 to 4) loads to it."""
+    """A fixed model (fixed IDs): every golden fixture (versions 1 to 6) loads to it."""
     base = Link(id=_uuid(1), name="base")
     arm = Link(
         id=_uuid(2),
@@ -99,7 +101,13 @@ def golden_model() -> RobotModel:
             mjcf=MjcfExtension(position_actuator=MjcfPositionActuator(kp=5.0)),
         ),
     )
-    model = RobotModel(name="golden", links=[base, arm], joints=[joint], parts=parts)
+    model = RobotModel(
+        name="golden",
+        links=[base, arm],
+        joints=[joint],
+        parts=parts,
+        materials=preset_materials(),  # v6: the presets every migrated file gets
+    )
     model.extensions = Extensions.model_validate({"isaac": {"solver": {"iterations": 50}}})
     return model
 
@@ -198,7 +206,8 @@ def test_failed_save_keeps_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize(
-    ("golden", "version"), [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4)]
+    ("golden", "version"),
+    [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4), (GOLDEN_V5, 5)],
 )
 def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int) -> None:
     loaded = load_project(golden)
@@ -210,23 +219,31 @@ def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int)
     assert all(lk.joint_origins == [] for lk in loaded.model.links)  # v4, none
     assert all(j.parent_origin is None and j.child_origin is None for j in loaded.model.joints)
     assert loaded.model.mass_groups == []  # v5, none
+    assert [m.name for m in loaded.model.materials][:2] == ["PLA", "PETG"]  # v6, presets
 
 
-@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4])
-def test_older_goldens_resave_as_golden_v5(golden: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4, GOLDEN_V5])
+def test_older_goldens_resave_as_golden_v6(golden: Path, tmp_path: Path) -> None:
     save_project(load_project(golden).model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V5 / "project.json"
+        GOLDEN_V6 / "project.json"
     ).read_bytes()
 
 
-def test_golden_v5_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
-    loaded = load_project(GOLDEN_V5)
+def test_golden_v6_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
+    loaded = load_project(GOLDEN_V6)
     assert loaded.model == golden_model() and loaded.migrated_from is None
     save_project(loaded.model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V5 / "project.json"
+        GOLDEN_V6 / "project.json"
     ).read_bytes()
+
+
+def test_migrating_a_file_with_a_library_keeps_it() -> None:
+    from rigidforge.core.project import MIGRATIONS
+
+    data = {"materials": [{"id": str(_uuid(9)), "name": "mine", "density": 900.0}]}
+    assert MIGRATIONS[5](data)["materials"][0]["name"] == "mine"
 
 
 def test_export_flags_round_trip(tmp_path: Path) -> None:

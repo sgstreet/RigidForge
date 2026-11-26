@@ -52,6 +52,7 @@ from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.export_dialog import ExportDialog, Exporter, ExportSettings
 from rigidforge.ui.joint_dialog import JointDialog, JointSpec
 from rigidforge.ui.joint_sliders import JointSliders
+from rigidforge.ui.materials_dialog import MaterialsDialog
 from rigidforge.ui.physics_panel import PhysicsPanel
 from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import ProjectTree
@@ -195,6 +196,7 @@ class MainWindow(QMainWindow):
         """Source files of an opened project that would not load, reported together."""
         """Job id to (sha256, asset name) while an opened project's geometry loads."""
 
+        self.materials_dialog: MaterialsDialog | None = None
         self.settings = load_settings()
         """The user's settings (Edit > Settings), shared by every project."""
         self.worker = WorkerService(self.settings.workers or None, parent=self)
@@ -353,6 +355,11 @@ class MainWindow(QMainWindow):
         self.add_origin_between_action.triggered.connect(lambda: self.start_joint_origin("between"))
         edit_menu.addAction(self.add_origin_between_action)
         edit_menu.addSeparator()
+        materials_action = QAction("&Materials...", self)
+        materials_action.setObjectName("action_materials")
+        materials_action.setToolTip("The project's material library: names and densities")
+        materials_action.triggered.connect(lambda _=False: self.open_materials())
+        edit_menu.addAction(materials_action)
         settings_action = QAction("Se&ttings...", self)
         settings_action.setObjectName("action_settings")
         settings_action.setShortcut(QKeySequence("Ctrl+,"))
@@ -483,6 +490,16 @@ class MainWindow(QMainWindow):
     def choose_directory(self, title: str) -> Path | None:
         path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
         return Path(path) if path else None
+
+    def open_materials(self) -> MaterialsDialog:
+        """Edit > Materials: one library dialog, raised if already open (not modal, so the
+        Properties panel and undo stay usable beside it)."""
+        if self.materials_dialog is None:
+            self.materials_dialog = MaterialsDialog(self.document, self)
+        self.materials_dialog.show()
+        self.materials_dialog.raise_()
+        self.materials_dialog.activateWindow()
+        return self.materials_dialog
 
     def choose_settings(self, settings: Settings) -> Settings | None:
         dialog = SettingsDialog(settings, self)

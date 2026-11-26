@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-26: task 20 (material library): should parts follow a material when its density changes in the library, and what does a new library start with? Answer (user, in chat): linked (parts follow; typing a density unlinks), and common presets (PLA, PETG, ABS, PA12, aluminium, steel, stainless, brass, CFRP), added to existing projects too.
 - 2026-11-26: uncommitted task 15 follow-up (project tree empty-state message reverted at the user's request): commit first? Answer (user, in chat): commit, then task 16. Task 16 choices (user, in chat): selection shown as an outline plus tint (the part's own colour lightened toward cyan, with a cyan silhouette); black parts made readable with feature edges and a camera headlight.
 - 2026-11-25: uncommitted task 14 follow-ups (shared copy meshes, per-link COLLADA default, mesh detail, export folder and file names, polish split into tasks 15 to 24): commit first? Answer (user, in chat): commit, then task 15.
 - 2026-11-24: user asked for link "joint origins" (named frames on a link, shown as spheres, a joint built by selecting two of them), modelled on Fusion 360. Proposal given (model, placement, editing, display, Ctrl+J with joint origins or faces). User: linked (a joint references its joint origins and follows edits to them); add as task 10 and renumber.
@@ -367,6 +368,15 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Follow-up (ortho faces, the new default camera): on test-leg-link, click FRONT: the screw holes facing you show as plain circles with no inner walls visible, and the model stays the same size. Drag to orbit: perspective returns without a jump in size. Click a corner, or press Home: perspective. Zoom while in the FRONT view, then orbit: the size carries over.
 - [ ] Settings > Viewport > Camera lists "Perspective, orthographic on cube faces", "Perspective" and "Orthographic"; Perspective keeps perspective on face clicks, Orthographic stays orthographic while orbiting.
 
+### M2 task 20: material library
+
+- [ ] Edit > Materials opens a Materials window listing PLA, PETG, ABS, Nylon PA12, Aluminium 6061, Steel, Stainless steel 304, Brass and Carbon fibre (CFRP) with densities and notes; it stays open beside the main window.
+- [ ] Open the hexapod project (an older file): it gains the same presets (save, reopen: still there, once).
+- [ ] Select a frame part, set its mass source to Density: a Material row appears (Custom by default). Choose PETG: the density shows 1270 and the Physics dock mass changes; parts with the same name follow.
+- [ ] In the Materials window change PETG to 1000: the part's density and the Physics mass follow; "Used by" counts the parts. Ctrl+Z in the main window puts it back and the table follows.
+- [ ] Type a density on the part: Material goes back to Custom (unlinked); later PETG changes no longer reach it.
+- [ ] Add a material, type its name and density; try a duplicate name or a word as density: a message explains and the table resets. Remove a material in use: its parts keep the density, as Custom.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -484,3 +494,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user: the cube was too big and ugly; restyled after Fusion 360's ViewCube and OpenCASCADE's AIS_ViewCube (Mayo): fixed 130 px corner, chamfered box with white sides and grey bevels as their own pick pieces, FreeType labels, translucent at rest, far-side labels hidden, axes padded off the corner. Tests: 2 new, 1 replaced. All checks pass (617 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user question: why a FRONT view still showed perspective in the screw holes. Added Fusion 360's "Perspective with Ortho Faces" as a third camera projection and the default: cube faces switch to orthographic until the next orbit, Home or edge/corner click. Old orthographic tick migrates. Tests: 5 new. All checks pass (622 passed, 1 skipped). Committed at the user's request.
 - 2026-11-26: user request: File > Open Recent added to task 23 (doc-only change).
+- 2026-11-26: task 20 done with the user's answers (linked materials, presets): schema 6 (`RobotModel.materials`, `Density.material`, migration adds presets with fixed ids, golden v6), library edits that refresh linked parts, `bad_material` validation, the Material picker in the mass editor and Edit > Materials. Tests: 11 new. All checks pass (635 passed, 1 skipped). Next: task 21 (view and use a part's material).

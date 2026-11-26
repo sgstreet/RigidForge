@@ -89,6 +89,7 @@ SHARE_LABELS = {
     MassShare.SAME_DENSITY: "One density for all parts",
     MassShare.SCALE_DENSITIES: "Scaling their own densities",
 }
+CUSTOM_MATERIAL = "Custom (typed density)"
 DEFAULT_GROUP_MASS = 0.01
 """kg, when the parts' own sources give no total to start from."""
 
@@ -437,7 +438,9 @@ class PropertyPanel(QScrollArea):
             self._together_rows(mass, parts, group)
             return
         if isinstance(first.mass, Density):
+            self._material_row(mass, parts, ids, what)
             spin = _spin(first.mass.density, 0.0, 1e6, 2, 10.0)
+            spin.setToolTip("Typing a density unlinks the parts from their material")
             self.fields["density"] = spin
             spin.valueChanged.connect(lambda v: set_mass(Density(density=v), "density"))
             mass.addRow("Density (kg/m³):", spin)
@@ -447,6 +450,55 @@ class PropertyPanel(QScrollArea):
             spin.valueChanged.connect(lambda v: set_mass(MeasuredMass(mass=v / G), "measured"))
             mass.addRow("Measured mass per part (g):" if many else "Measured mass (g):", spin)
         self._derived_mass_row(mass, parts)
+
+    def _material_row(
+        self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str
+    ) -> None:
+        """Material: a typed density ("Custom") or a library material, which the parts then
+        follow when its density changes (Edit > Materials; M2 task 20)."""
+        model = self.document.model
+        linked = {p.mass.material for p in parts if isinstance(p.mass, Density)}
+        combo = QComboBox()
+        # Item data are id strings: Qt cannot match UUID objects in findData.
+        combo.addItem(CUSTOM_MATERIAL, "")
+        for material in model.materials:
+            combo.addItem(f"{material.name} ({material.density:g} kg/m³)", str(material.id))
+            if material.note:
+                combo.setItemData(combo.count() - 1, material.note, Qt.ItemDataRole.ToolTipRole)
+        if len(linked) > 1:
+            combo.insertItem(0, "(mixed)", "mixed")
+            combo.setCurrentIndex(0)
+        else:
+            (current,) = linked or {None}
+            combo.setCurrentIndex(max(0, combo.findData(str(current) if current else "")))
+        combo.setToolTip("A library material: these parts follow its density (Edit > Materials)")
+        self.fields["material"] = combo
+
+        def chosen(_index: int) -> None:
+            data = combo.currentData()
+            if data == "mixed":
+                return
+            if not data:  # Custom: keep the value, drop the link
+                density = next(
+                    (p.mass.density for p in parts if isinstance(p.mass, Density)),
+                    self.default_density,
+                )
+
+                def unlink(m: RobotModel) -> None:
+                    for part_id in ids:
+                        edits.set_fields(m, part_id, mass=Density(density=density))
+
+                self._apply(f"Set mass of {what}", None, unlink)
+                return
+            material_id = UUID(str(data))
+            self._apply(
+                f"Set material of {what}",
+                None,
+                lambda m: edits.use_material(m, ids, material_id),
+            )
+
+        combo.currentIndexChanged.connect(chosen)
+        form.addRow("Material:", combo)
 
     # -- measured groups -----------------------------------------------------------------
 

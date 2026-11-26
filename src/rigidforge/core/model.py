@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -79,6 +79,10 @@ class Density(_Model):
 
     kind: Literal["density"] = "density"
     density: float
+    material: UUID | None = None
+    """The library material this density comes from (schema 6), or ``None`` for a typed
+    value. ``density`` stays authoritative; it is refreshed whenever the material changes
+    (``core.edits.set_material``)."""
 
 
 class MeasuredMass(_Model):
@@ -287,6 +291,16 @@ class MassShare(StrEnum):
     scaled by one factor so the parts add up to the measured mass."""
 
 
+class Material(_Model):
+    """A named density in the project's material library (schema 6, M2 task 20)."""
+
+    id: UUID = Field(default_factory=_new_id)
+    name: str
+    density: float
+    """kg/m³."""
+    note: str = ""
+
+
 class MeasuredGroup(_Model):
     """Parts weighed together on a scale, for example a servo's 16 sub-parts (schema 5).
 
@@ -315,6 +329,9 @@ class RobotModel(_Model):
     parts: list[Part] = Field(default_factory=list[Part])
     loop_constraints: list[LoopConstraint] = Field(default_factory=list[LoopConstraint])
     mass_groups: list[MeasuredGroup] = Field(default_factory=list[MeasuredGroup])
+    materials: list[Material] = Field(default_factory=list[Material])
+    """The project's material library (schema 6); new GUI projects and migrated files
+    start with ``core.materials.preset_materials``."""
     extensions: Extensions = Field(default_factory=Extensions)
 
     def mass_group_of(self, part_id: UUID) -> "MeasuredGroup | None":
