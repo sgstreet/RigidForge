@@ -25,7 +25,7 @@ from pathlib import Path
 from uuid import UUID
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
-from PySide6.QtGui import QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QIcon, QPalette, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyle, QTreeView, QWidget
 
 from rigidforge.app.text import cad_material_text
@@ -105,7 +105,11 @@ class ProjectTree(QTreeView):
                 members = [known[i] for i in group.links if i in known and i not in grouped]
                 grouped.update(lk.id for lk in members)
                 row = self._item(f"{group.name} ({len(members)})", group.id, ItemKind.LINK_GROUP)
-                row.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
+                row.setIcon(
+                    QIcon.fromTheme(
+                        "folder", self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+                    )
+                )
                 row.setToolTip(
                     f"Link group {group.name}: " + (", ".join(lk.name for lk in members) or "empty")
                 )

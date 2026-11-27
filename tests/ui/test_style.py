@@ -1,0 +1,67 @@
+"""The GNOME-like look (M2 task 28): a stylesheet over Fusion, built from the palette."""
+
+import re
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QMessageBox
+from pytestqt.qtbot import QtBot
+
+from rigidforge.ui.main_window import ask_roles
+from rigidforge.ui.style import (
+    ARROWS,
+    LOOK_PROPERTY,
+    PANELS,
+    gnome_stylesheet,
+    set_look,
+    stylesheet,
+)
+
+pytestmark = pytest.mark.gui
+
+
+def _palette(window: str, text: str, accent: str) -> QPalette:
+    palette = QPalette(QColor(window))
+    palette.setColor(QPalette.ColorRole.Window, QColor(window))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(accent))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    return palette
+
+
+def test_the_gnome_sheet_is_filled_from_the_palette(qtbot: QtBot) -> None:
+    light = gnome_stylesheet(_palette("#fafafa", "#000000", "#e95420"))
+    dark = gnome_stylesheet(_palette("#242424", "#ffffff", "#3584e4"))
+    for sheet in (light, dark):
+        assert sheet.startswith(PANELS)
+        assert not re.search(r"\{[a-z_0-9]+\}", sheet)  # every placeholder filled
+        for image in re.findall(r'url\("([^"]+)"\)', sheet):
+            assert (ARROWS / image.rsplit("/", 1)[-1]).is_file()
+    assert "#e95420" in light and "rgba(0, 0, 0, 0.1)" in light and "down-light.svg" in light
+    assert "#3584e4" in dark and "rgba(255, 255, 255, 0.1)" in dark and "down-dark.svg" in dark
+    palette = _palette("#fafafa", "#000000", "#e95420")
+    assert stylesheet("fusion", palette) == PANELS
+    assert stylesheet("gnome", palette) == gnome_stylesheet(palette)
+
+
+def test_set_look_switches_the_application_sheet(qtbot: QtBot) -> None:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    before = app.property(LOOK_PROPERTY)
+    try:
+        set_look(app, "fusion")
+        assert app.styleSheet() == PANELS and app.property(LOOK_PROPERTY) == "fusion"
+        set_look(app, "gnome")
+        assert app.styleSheet() == gnome_stylesheet(app.palette())
+    finally:
+        set_look(app, before if isinstance(before, str) else "gnome")
+
+
+def test_question_buttons_get_roles_for_the_desktop_order() -> None:
+    role = QMessageBox.ButtonRole
+    assert ask_roles(1) == [role.AcceptRole]
+    assert ask_roles(2) == [role.AcceptRole, role.RejectRole]
+    assert ask_roles(3) == [role.AcceptRole, role.DestructiveRole, role.RejectRole]

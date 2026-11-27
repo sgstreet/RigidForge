@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-27: task 28 (GNOME-like look): how far should it go (a stylesheet and palette over Fusion, an Adwaita Qt theme package, or minimal)? Answer (user, in chat): stylesheet over Fusion.
 - 2026-11-26: task 22 (duplicate links and joints): tree design for repeated assemblies, where the copy attaches, and mirroring? Answer (user, in chat): plain independent copies for now, with an enhancement issue for one definition placed several times (sgstreet/RigidForge#3); the copy keeps the joint to the same parent, then is re-pointed with a new Parent origin choice on the joint; no mirroring now, with an enhancement issue for it (sgstreet/RigidForge#4).
 - 2026-11-26: task 20 (material library): should parts follow a material when its density changes in the library, and what does a new library start with? Answer (user, in chat): linked (parts follow; typing a density unlinks), and common presets (PLA, PETG, ABS, PA12, aluminium, steel, stainless, brass, CFRP), added to existing projects too.
 - 2026-11-26: uncommitted task 15 follow-up (project tree empty-state message reverted at the user's request): commit first? Answer (user, in chat): commit, then task 16. Task 16 choices (user, in chat): selection shown as an outline plus tint (the part's own colour lightened toward cyan, with a cyan silhouette); black parts made readable with feature edges and a camera headlight.
@@ -101,7 +102,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 25 | Faster project and STEP loading | DONE (needs GUI check; commit "M2 task 25: geometry cache and faster loading") |
 | 26 | Link groups in the project tree | DONE (needs GUI check; commit "M2 task 26: link groups") |
 | 27 | Headless app layer (`rigidforge.app`) | DONE (needs GUI check; commit "M2 task 27: headless app layer") |
-| 28 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
+| 28 | GNOME-like look (moved last) | DONE (needs GUI check; commit "M2 task 28: GNOME-like look") |
 
 ## M1 status (done, tag `m1`)
 
@@ -444,6 +445,23 @@ Nothing should look or behave differently: this moved logic out of the Qt layer.
 - [ ] Edit > Settings: change the selection colour and autosave interval, close and reopen RigidForge: both are kept (the colour matches what you picked).
 - [ ] Quit with unsaved edits and reopen: recovery is offered as before.
 
+### M2 task 28: GNOME-like look
+
+Compare side by side with a GNOME app such as Files, in light and dark mode (Edit > Settings > Appearance > Look).
+
+- [ ] Buttons, combo boxes, text fields and spin boxes are rounded and borderless on a faint grey; the default button (OK, Export, Save) is in the desktop accent colour (orange on Yaru).
+- [ ] Tabbing through a dialog shows a soft accent-coloured focus ring; hover darkens buttons slightly.
+- [ ] Combo boxes show a down chevron; spin boxes show small up and down chevrons that still step the value when clicked.
+- [ ] Menus and the menu bar have rounded hover highlights in grey, not orange; separators are thin.
+- [ ] Settings tabs show the selected tab with an accent underline; group boxes in Properties and Physics are rounded.
+- [ ] Joint sliders have a round handle and an accent-coloured track; the import progress bar is thin and accent-coloured.
+- [ ] Scroll bars are thin with no arrows (the Properties panel at its narrowest still has no horizontal scroll bar).
+- [ ] Question boxes (close with unsaved edits, recover changes) put Cancel on the left and the default (Save, Recover) on the right; Esc still cancels and Enter still picks the default.
+- [ ] Link group folders in the tree use the desktop's folder icon.
+- [ ] Switch the desktop between light and dark while the app is open: the controls follow, and the chevrons stay visible.
+- [ ] Edit > Settings > Appearance > Look > Plain Qt (Fusion) switches at once to the old look, and back; the choice is kept after a restart.
+- [ ] Anything that looks wrong or worse than before (clipped text, oversized rows, a control that lost its arrow): say which and where.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -579,3 +597,5 @@ Nothing should look or behave differently: this moved logic out of the Qt layer.
 - 2026-11-26: task 26 done: link groups (schema 7, `RobotModel.link_groups`, migration and golden project-v7, `bad_link_group` warnings), edits to group, move, ungroup, delete and rename, duplicated with a counted-up name; tree folders whose selection stands for their links in Duplicate, Hide, Isolate, highlight and mass; Edit > Group Links (Ctrl+G) and Ungroup (Ctrl+Shift+G); group properties with the shared mass editor. Exports unchanged. Tests: 19 new, 2 files updated. All checks pass (701 passed, 1 skipped). Next: task 27 (GNOME look), which needs your decision on how far to go.
 - 2026-11-27: user request: after a layering review (for a possible web UI), a headless app layer was added as task 27 (move the document, undo, selection, mating, commands, files, workers and settings out of `ui/` into `rigidforge.app`); the GNOME look is now task 28. Doc-only change.
 - 2026-11-27: task 27 done: new headless package `rigidforge.app` (document with a snapshot undo stack replacing QUndoStack, selection, visibility, scene data, joints, mating from MainWindow, edit command list and handlers, panel mass values, open/save/recovery flow through a host protocol, worker pool polled by the front end, settings over a store protocol with a JSON store, plus the Qt-free action log, text, workspace and theme modules); `ui/` now wraps them with Qt signals, actions, timers and dialogs. Same bans, layering test and pyright strict as the core. The plan change that added this task is in the same commit. Tests: 14 new headless tests in tests/app (and the two Qt-free test files moved there), 2 test edits for moved internals; behaviour unchanged. All checks pass (717 passed, 1 skipped). Next: task 28 (GNOME look), which needs your decision on how far to go.
+- 2026-11-27: task 28 (GNOME look) has its open item "how far to go": asked under Pending question (recommended: a stylesheet and palette over Fusion, no new dependency). Status BLOCKED; nothing started.
+- 2026-11-27: answer "stylesheet over Fusion" applied. Task 28 done: GNOME-like stylesheet over Fusion built from the desktop palette (the portal already gives accent, font, icons and GNOME button order), arrow SVGs for combo and spin boxes, question-box buttons placed by role, themed folder icon, Settings > Appearance > Look to switch back to plain Fusion. Tests: 3 new (test_style), 3 updated. All checks pass (720 passed, 1 skipped). Every M2 task is now done: next run checks the M2 done definition and asks about merging.

@@ -145,16 +145,20 @@ def test_settings_in_a_json_store(tmp_path: Path) -> None:
     store = JsonSettingsStore(path)
     assert load_settings(store) == Settings()
     changed = Settings(
-        view=ViewOptions(show_edges=False, selection_colour=(1.0, 0.5, 0.0)), recent_count=3
+        view=ViewOptions(show_edges=False, selection_colour=(1.0, 0.5, 0.0)),
+        recent_count=3,
+        look="fusion",
     )
     save_settings(changed, store)
     back = load_settings(JsonSettingsStore(path))
-    assert back.view.show_edges is False and back.recent_count == 3
+    assert back.view.show_edges is False and (back.recent_count, back.look) == (3, "fusion")
     assert colour_name(back.view.selection_colour) == colour_name((1.0, 0.5, 0.0)) == "#ff8000"
     assert colour_name((0.1, 0.85, 1.0)) == "#1ad9ff"  # as QColor.fromRgbF(...).name()
     store = JsonSettingsStore(path)
     for name in ("a", "b", "a", "c", "d"):
         add_recent(tmp_path / name, 3, store)
     assert [p.name for p in recent_projects(store)] == ["d", "c", "a"]
+    path.write_text('{"look": "aqua"}')
+    assert load_settings(JsonSettingsStore(path)).look == "gnome"  # unknown look: default
     path.write_text("not json")
     assert load_settings(JsonSettingsStore(path)) == Settings()  # unreadable: defaults

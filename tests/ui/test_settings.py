@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from rigidforge.app.theme import ViewOptions
@@ -19,6 +20,7 @@ from rigidforge.ui.settings import (
     save_settings,
     settings_store,
 )
+from rigidforge.ui.style import PANELS, gnome_stylesheet
 
 pytestmark = pytest.mark.gui
 
@@ -42,6 +44,7 @@ CHANGED = Settings(
     ),
     density=1270.0,
     workers=1,
+    look="fusion",
 )
 
 
@@ -107,10 +110,13 @@ def test_settings_action_applies_and_keeps_the_choice(
     assert window.properties.joint_defaults == CHANGED.joints
     assert window.properties.default_density == 1270.0
     assert window.worker.max_workers == 1
+    app = QApplication.instance()
+    assert isinstance(app, QApplication) and app.styleSheet() == PANELS  # plain Fusion look
     assert load_settings() == CHANGED
     defaults = window.exporter.default_settings()
     assert (defaults.mesh_detail, defaults.urdf_visual_format) == ("coarse", "stl")
     window.apply_settings(Settings())
+    assert app.styleSheet() == gnome_stylesheet(app.palette())
     assert window.files.timer.isActive() and window.files.timer.interval() == 30_000
 
 

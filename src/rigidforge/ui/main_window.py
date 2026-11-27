@@ -104,6 +104,7 @@ from rigidforge.ui.settings import (
     save_settings,
 )
 from rigidforge.ui.shortcuts_dialog import ShortcutsDialog, menu_actions
+from rigidforge.ui.style import set_look
 from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
 from rigidforge.ui.worker import WorkerService
@@ -171,6 +172,15 @@ DOCKS: tuple[DockSpec, ...] = (
 
 SIDE_DOCK_WIDTH = 300
 BOTTOM_DOCK_HEIGHT = 160
+
+
+def ask_roles(count: int) -> list[QMessageBox.ButtonRole]:
+    """Roles for ``MainWindow.ask``'s buttons: the first choice accepts, the last rejects
+    (Cancel), and those between are destructive (Don't Save, Discard, Open Anyway)."""
+    if count == 1:
+        return [QMessageBox.ButtonRole.AcceptRole]
+    middle = [QMessageBox.ButtonRole.DestructiveRole] * (count - 2)
+    return [QMessageBox.ButtonRole.AcceptRole, *middle, QMessageBox.ButtonRole.RejectRole]
 
 
 def dock_object_name(key: str) -> str:
@@ -513,11 +523,15 @@ class MainWindow(QMainWindow):
 
     def ask(self, title: str, text: str, choices: Sequence[str]) -> str:
         """Ask a question with one button per choice; returns the chosen label. The first
-        choice is the default; closing the box picks the last (Cancel or OK)."""
+        choice is the default; closing the box picks the last (Cancel or OK).
+
+        Each button gets a role (``ask_roles``), so the style places them in the desktop's
+        order: on GNOME, Cancel left of the default, which sits on the right (M2 task 28)."""
         box = QMessageBox(self)
         box.setWindowTitle(title)
         box.setText(text)
-        buttons = [box.addButton(c, QMessageBox.ButtonRole.ActionRole) for c in choices]
+        roles = ask_roles(len(choices))
+        buttons = [box.addButton(c, r) for c, r in zip(choices, roles, strict=True)]
         box.setDefaultButton(buttons[0])
         box.setEscapeButton(buttons[-1])
         box.exec()
@@ -557,6 +571,9 @@ class MainWindow(QMainWindow):
         self.properties.joint_defaults = settings.joints
         self.properties.default_density = settings.density
         self.worker.set_max_workers(settings.workers)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            set_look(app, settings.look)
 
     def choose_export_settings(
         self, settings: ExportSettings, issues: list[str], blocked: bool

@@ -99,6 +99,12 @@ ROTATE_STYLE_LABELS = {
     "trackball": "Trackball (tumble freely)",
     "turntable": "Turntable (keep the vertical upright)",
 }
+LOOK_LABELS = {
+    "gnome": "GNOME-like (rounded, flat, desktop accent)",
+    "fusion": "Plain Qt (Fusion)",
+}
+"""The application look (M2 task 28); both follow the desktop's light/dark mode, accent
+colour, font and icon theme."""
 SELECTION_STYLE_LABELS = {
     "tint_outline": "Tint and outline",
     "outline": "Outline only",
@@ -123,6 +129,8 @@ class Settings:
     """Background worker processes (0: automatic, ``default_worker_count``)."""
     recent_count: int = RECENT_COUNT
     """How many projects File > Open Recent keeps (M2 task 23)."""
+    look: str = "gnome"
+    """The application look, a key of ``LOOK_LABELS`` (M2 task 28)."""
 
 
 def _bool(value: object, default: bool) -> bool:
@@ -212,6 +220,7 @@ def load_settings(store: SettingsStore) -> Settings:
         density=_float(store.value("density"), d.density, 1.0, 30_000.0),
         workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
         recent_count=int(_float(store.value("recent_count"), d.recent_count, 1, MAX_RECENT)),
+        look=_choice(store.value("look"), LOOK_LABELS, d.look),
     )
 
 
@@ -255,6 +264,7 @@ def save_settings(settings: Settings, store: SettingsStore) -> None:
     store.setValue("density", settings.density)
     store.setValue("workers", settings.workers)
     store.setValue("recent_count", settings.recent_count)
+    store.setValue("look", settings.look)
     store.sync()
 
 

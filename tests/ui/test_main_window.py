@@ -116,7 +116,7 @@ def test_style_and_logging_rules(qtbot: QtBot) -> None:
     from PySide6.QtCore import QLoggingCategory
     from PySide6.QtWidgets import QApplication
 
-    from rigidforge.ui.style import STYLESHEET, apply_style, install_logging_rules
+    from rigidforge.ui.style import apply_style, gnome_stylesheet, install_logging_rules
 
     install_logging_rules()
     # The PySide6 stub says bytes, but the runtime only accepts str.
@@ -125,7 +125,7 @@ def test_style_and_logging_rules(qtbot: QtBot) -> None:
     app = QApplication.instance()
     assert isinstance(app, QApplication)
     apply_style(app)
-    assert app.styleSheet() == STYLESHEET
+    assert app.styleSheet() == gnome_stylesheet(app.palette())  # the default look
     window = _window(qtbot)
     for spec in DOCKS:
         if spec.key not in ("log", "project"):

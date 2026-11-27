@@ -32,6 +32,7 @@ from rigidforge.app import settings as app_settings
 from rigidforge.app.joints import JointDefaults
 from rigidforge.app.settings import (
     APPLICATION,
+    LOOK_LABELS,
     MAX_AUTOSAVE_SECONDS,
     MAX_RECENT,
     MAX_WORKERS,
@@ -228,6 +229,18 @@ class SettingsDialog(QDialog):
         form.addRow("Recent projects", self.recent)
         self.tabs.addTab(projects, "Projects and export")
 
+        appearance = QWidget()
+        form = QFormLayout(appearance)
+        self.look = QComboBox()
+        self.look.setObjectName("settings_look")
+        for key, label in LOOK_LABELS.items():
+            self.look.addItem(label, key)
+        self.look.setToolTip(
+            "Both follow the desktop's light or dark mode, accent colour, font and icons"
+        )
+        form.addRow("Look", self.look)
+        self.tabs.addTab(appearance, "Appearance")
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel
             | QDialogButtonBox.StandardButton.Ok
@@ -269,6 +282,7 @@ class SettingsDialog(QDialog):
         self.density.setValue(settings.density)
         self.workers.setValue(settings.workers)
         self.recent.setValue(settings.recent_count)
+        self.look.setCurrentIndex(max(0, self.look.findData(settings.look)))
         self.autosave.setValue(settings.autosave_seconds)
         self.detail.setCurrentIndex(max(0, self.detail.findData(settings.export_mesh_detail)))
         self.urdf_mesh.setCurrentIndex(
@@ -303,6 +317,7 @@ class SettingsDialog(QDialog):
             density=self.density.value(),
             workers=self.workers.value(),
             recent_count=self.recent.value(),
+            look=self.look.currentData(),
         )
 
     @staticmethod
