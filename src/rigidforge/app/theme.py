@@ -1,4 +1,4 @@
-"""Viewport colours, shared with the UI stylesheet (no Qt or VTK import)."""
+"""Viewport colours and view options, shared by every front end (no Qt or VTK import)."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -84,7 +84,7 @@ SELECTION_STYLES: tuple[SelectionStyle, ...] = ("tint_outline", "outline", "soli
 
 @dataclass(frozen=True)
 class ViewOptions:
-    """The viewport's user settings (Edit > Settings; ``rigidforge.ui.settings``)."""
+    """The viewport's user settings (Edit > Settings; ``rigidforge.app.settings``)."""
 
     show_edges: bool = True
     """Draw every part's face edges (a selected part's edges show either way, except with

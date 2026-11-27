@@ -1,18 +1,20 @@
 """Turn tessellations into pyvista meshes (M2 task 3).
 
+The display dataclasses live in ``rigidforge.app.scene`` (no pyvista) and are re-exported
+here.
+
 Each triangle keeps its ``face_id`` cell array, so a pick maps back to a B-Rep face
 (task 5). Vertices are not shared between B-Rep faces, so point normals come out smooth
 across a curved face and sharp at the edges between faces.
 """
 
-from dataclasses import dataclass
 from typing import cast
-from uuid import UUID
 
 import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 
+from rigidforge.app.scene import JointDisplay, PartDisplay
 from rigidforge.importers.tessellation import FaceMesh, face_edge_lines
 
 __all__ = [
@@ -25,23 +27,6 @@ __all__ = [
 ]
 
 FACE_ID = "face_id"
-
-
-@dataclass(frozen=True)
-class PartDisplay:
-    """What the viewport needs to draw one part."""
-
-    part_id: UUID
-    name: str
-    mesh_key: str
-    """Shared by every part with the same geometry (file sha256 plus product)."""
-    mesh: FaceMesh
-    colour: tuple[float, float, float] | None
-    """Linear RGB from the file, or ``None``."""
-    transform: NDArray[np.float64]
-    """Part frame to world, 4x4."""
-    edges: NDArray[np.int64] | None = None
-    """``face_edge_lines`` of the mesh, when the worker computed it (M2 task 25)."""
 
 
 def face_mesh_polydata(mesh: FaceMesh) -> pv.PolyData:
@@ -72,14 +57,3 @@ def edge_polydata(points: NDArray[np.float64], lines: NDArray[np.int64]) -> pv.P
     cells[:, 0] = 2
     cells[:, 1:] = lines
     return pv.PolyData(np.asarray(points, dtype=np.float64), lines=cells.ravel())
-
-
-@dataclass(frozen=True)
-class JointDisplay:
-    """What the viewport needs to draw one joint frame."""
-
-    joint_id: UUID
-    frame: NDArray[np.float64]
-    """Joint frame to world, 4x4 (joints at zero)."""
-    axis: tuple[float, float, float]
-    """Motion axis in world coordinates (unit), or zero for fixed joints."""

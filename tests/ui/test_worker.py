@@ -157,7 +157,7 @@ def test_worker_count_changes_once_the_running_job_finishes(
     assert service.max_workers == 1
     rec.wait(qtbot, job)
     assert rec.final(job) == ("finished", "slept 0.4")  # not restarted by the resize
-    assert service._executor._max_workers == 1  # type: ignore[attr-defined]
+    assert service.pool._executor._max_workers == 1  # type: ignore[attr-defined]
     after = service.submit(sleep_job, 0.1, 1)
     rec.wait(qtbot, after)
     assert rec.final(after) == ("finished", "slept 0.1")

@@ -84,7 +84,7 @@ def test_save_as_writes_the_project_and_its_assets(qtbot: QtBot, tmp_path: Path)
     assert asset.name == window.document.model.parts[0].source.asset
     assert read_lock(project).pid == os.getpid()  # type: ignore[union-attr]
     assert window.windowTitle() == "robot.rforge - RigidForge"
-    assert window.document.undo_stack.isClean()
+    assert window.document.undo_stack.is_clean()
     window.close()
     assert not (project / LOCK_FILE).exists()
     assert (project / "workspace.json").exists()
@@ -96,7 +96,7 @@ def test_reopen_loads_model_and_geometry(qtbot: QtBot, tmp_path: Path) -> None:
     assert window.files.open(project)
     assert len(window.document.model.parts) == 1
     qtbot.waitUntil(lambda: bool(window.viewport.parts), timeout=60_000)
-    assert window.document.undo_stack.isClean()
+    assert window.document.undo_stack.is_clean()
     assert window.mass.parts or window.document.units  # unit results came with the geometry
 
 
@@ -127,7 +127,7 @@ def test_unsaved_changes_are_asked_about(qtbot: QtBot, tmp_path: Path) -> None:
     assert window.document.model.links
     answers.by_title["Unsaved Changes"] = DONT_SAVE
     assert window.files.new()
-    assert not window.document.model.links and window.document.undo_stack.isClean()
+    assert not window.document.model.links and window.document.undo_stack.is_clean()
 
 
 def test_autosave_then_recover_after_a_crash(qtbot: QtBot, tmp_path: Path) -> None:
@@ -152,7 +152,7 @@ def test_autosave_then_recover_after_a_crash(qtbot: QtBot, tmp_path: Path) -> No
     assert again.files.open(project)
     assert answers.titles() == ["Recover Unsaved Changes"]
     assert again.document.model.name == "edited"
-    assert not again.document.undo_stack.isClean()
+    assert not again.document.undo_stack.is_clean()
     again.document.undo_stack.undo()
     assert again.document.model.name == "robot"
     assert read_lock(project).pid == os.getpid()  # type: ignore[union-attr]

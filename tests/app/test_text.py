@@ -2,8 +2,8 @@
 
 import math
 
+from rigidforge.app.text import describe_face, mm
 from rigidforge.importers.faces import FaceInfo, SurfaceKind
-from rigidforge.ui.text import describe_face, mm
 
 
 def test_describe_faces() -> None:
@@ -28,7 +28,7 @@ def test_describe_faces() -> None:
 
 
 def test_import_failure_explains_common_step_errors() -> None:
-    from rigidforge.ui.text import import_failure
+    from rigidforge.app.text import import_failure
 
     path = "/cad/leg.step"
     unreadable = import_failure(path, f"StepImportError: could not read STEP file: {path}")
@@ -50,7 +50,7 @@ def test_import_failure_explains_common_step_errors() -> None:
 
 
 def test_import_failure_hints_at_the_extension() -> None:
-    from rigidforge.ui.text import import_failure
+    from rigidforge.app.text import import_failure
 
     text = import_failure("/m/part.STL", "StepImportError: could not read STEP file: /m/part.STL")
     assert "RigidForge imports STEP files (.step or .stp); this file ends in .stl." in text
@@ -59,7 +59,7 @@ def test_import_failure_hints_at_the_extension() -> None:
 
 
 def test_geometry_failures_lists_each_file() -> None:
-    from rigidforge.ui.text import geometry_failures
+    from rigidforge.app.text import geometry_failures
 
     one = geometry_failures([("leg-1a2b.step", "StepImportError: could not read STEP file")])
     assert one.startswith("The geometry of this file could not be loaded:")
@@ -69,8 +69,8 @@ def test_geometry_failures_lists_each_file() -> None:
 
 
 def test_cad_material_text() -> None:
+    from rigidforge.app.text import cad_material_text
     from rigidforge.importers.step import CadMaterial
-    from rigidforge.ui.text import cad_material_text
 
     assert cad_material_text(CadMaterial("PET Plastic", 1541.0)) == "PET Plastic, 1541 kg/m³"
     assert cad_material_text(CadMaterial("Mystery", None)) == "Mystery (no density)"

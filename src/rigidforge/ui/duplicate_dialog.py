@@ -9,7 +9,6 @@ too, so the copy hangs off the same parent, ready to be moved with the joint's P
 origin choice. The window's ``choose_duplicate`` shows the dialog; tests replace it.
 """
 
-from dataclasses import dataclass
 from uuid import UUID
 
 from PySide6.QtWidgets import (
@@ -25,37 +24,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.app.commands import DuplicateRequest, suggested_rule
 from rigidforge.core.duplicate import RenameRule, plan_duplicate, with_subtrees
 from rigidforge.core.model import RobotModel
-
-
-@dataclass(frozen=True)
-class DuplicateRequest:
-    links: tuple[UUID, ...]
-    rule: RenameRule
-
-
-def suggested_rule(names: list[str]) -> RenameRule:
-    """A first guess: find the names' shared prefix up to its last ``_`` (``l1_`` in
-    ``l1_coxa``, ``l1_femur``) and replace it with ``l1_copy_``, ready to be edited to
-    ``r1_``; without one, add a ``_copy`` suffix."""
-    shared = _common_prefix(names)
-    cut = shared.rfind("_")
-    if cut > 0:
-        prefix = shared[: cut + 1]
-        return RenameRule(find=prefix, replace=prefix[:-1] + "_copy_")
-    return RenameRule(suffix="_copy")
-
-
-def _common_prefix(names: list[str]) -> str:
-    """The characters all ``names`` start with (empty for none)."""
-    if not names:
-        return ""
-    first, last = min(names), max(names)
-    n = 0
-    while n < min(len(first), len(last)) and first[n] == last[n]:
-        n += 1
-    return first[:n]
 
 
 class DuplicateDialog(QDialog):

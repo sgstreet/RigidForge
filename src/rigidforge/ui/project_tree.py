@@ -28,10 +28,10 @@ from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QPalette, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyle, QTreeView, QWidget
 
+from rigidforge.app.text import cad_material_text
 from rigidforge.core.model import Link, Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
-from rigidforge.ui.text import cad_material_text
 from rigidforge.ui.view_state import ViewState
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1

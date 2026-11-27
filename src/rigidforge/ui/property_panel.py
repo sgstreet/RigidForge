@@ -40,6 +40,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.app.joints import JointDefaults, limits_for_type
+from rigidforge.app.mass_view import (
+    DEFAULT_DENSITY,
+    DENSITY,
+    MASS_SOURCES,
+    MATERIAL,
+    group_shares,
+    mass_source_label,
+    own_total,
+)
+from rigidforge.app.text import cad_material_text
 from rigidforge.core import edits
 from rigidforge.core.geometry import InertiaTensor, Pose
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
@@ -70,25 +81,15 @@ from rigidforge.core.transforms import (
     rpy_from_rotation,
 )
 from rigidforge.importers.step import CadMaterial
-from rigidforge.physics.mass import MassPropertiesError, group_densities, own_density
+from rigidforge.physics.mass import own_density
 from rigidforge.ui.document import ItemKind, ProjectDocument
-from rigidforge.ui.joint_dialog import AXIS_LABELS, JointDefaults
+from rigidforge.ui.joint_dialog import AXIS_LABELS
 from rigidforge.ui.selection import SelectionModel
-from rigidforge.ui.text import cad_material_text
 
 MM = 1000.0
 G = 1000.0
 G_MM2 = 1e9
 """kg·m² to g·mm²."""
-DEFAULT_DENSITY = 1000.0
-"""kg/m³ when switching a part to density (water; set the real material), unless Edit >
-Settings gives another (``PropertyPanel.default_density``)."""
-
-MATERIAL = "Material"
-"""Mass source: a density from the library, followed when the material changes."""
-DENSITY = "Density (typed)"
-"""Mass source: a density typed for these parts only."""
-MASS_SOURCES = ("Not set", MATERIAL, DENSITY, "Measured mass", "Massless")
 TOGETHER = "Measured mass, all together"
 """Several parts weighed together: one ``MeasuredGroup``."""
 EACH = "Measured mass, each part"
@@ -100,29 +101,6 @@ SHARE_LABELS = {
 NO_PARENT_ORIGIN = "(none: the numeric origin below)"
 DEFAULT_GROUP_MASS = 0.01
 """kg, when the parts' own sources give no total to start from."""
-
-
-def mass_source_label(source: MassSource | None) -> str:
-    if isinstance(source, Density):
-        return MATERIAL if source.material is not None else DENSITY
-    if isinstance(source, MeasuredMass):
-        return "Measured mass"
-    if isinstance(source, Massless):
-        return "Massless"
-    return "Not set"
-
-
-def limits_for_type(
-    joint_type: JointType, current: JointLimits | None, defaults: JointDefaults | None = None
-) -> JointLimits | None:
-    """Limits after a type change: the default range for the new type, keeping the current
-    effort and velocity limits when there are any."""
-    limits = (JointDefaults() if defaults is None else defaults).limits(joint_type)
-    if limits is None:
-        return None
-    effort = current.effort if current and current.effort is not None else limits.effort
-    velocity = current.velocity if current and current.velocity is not None else limits.velocity
-    return limits.model_copy(update={"effort": effort, "velocity": velocity})
 
 
 def _spin(
@@ -617,42 +595,11 @@ class PropertyPanel(QScrollArea):
 
     # -- measured groups -----------------------------------------------------------------
 
-    def _volumes(self, parts: list[Part]) -> dict[UUID, float] | None:
-        """Each part's volume (m³), or ``None`` if any is unknown."""
-        volumes: dict[UUID, float] = {}
-        for part in parts:
-            volume = self.document.part_volume(part.id)
-            if volume is None:
-                return None
-            volumes[part.id] = volume
-        return volumes
-
     def _own_total(self, parts: list[Part]) -> float | None:
-        """What these parts weigh by their own sources (kg), if all are known."""
-        volumes = self._volumes(parts)
-        if volumes is None:
-            return None
-        total = 0.0
-        for part in parts:
-            density = own_density(part, volumes[part.id])
-            if density is None:
-                return None
-            total += density * volumes[part.id]
-        return total if total > 0.0 else None
+        return own_total(self.document, parts)
 
     def _shares(self, group: MeasuredGroup) -> tuple[dict[UUID, float], dict[UUID, float]] | str:
-        """(density, volume) per sharing member, or a sentence saying why not."""
-        members = [p for pid in group.parts if (p := self.document.part(pid)) is not None]
-        sharing = [p for p in members if p.inertial_override is None]
-        volumes = self._volumes(sharing)
-        if volumes is None:
-            return "The parts' geometry is not loaded yet, so their shares are not known."
-        try:
-            densities = group_densities(group, {p.id: p for p in sharing}, volumes)
-        except MassPropertiesError as exc:
-            text = str(exc).split(": ", 1)[-1]
-            return text[:1].upper() + text[1:] + "."
-        return densities, volumes
+        return group_shares(self.document, group)
 
     def _together_rows(self, form: QFormLayout, parts: list[Part], group: MeasuredGroup) -> None:
         selected = [p.id for p in parts]

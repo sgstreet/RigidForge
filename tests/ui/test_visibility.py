@@ -11,10 +11,10 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
+from rigidforge.app.workspace import WORKSPACE_FILE
 from rigidforge.core import edits
 from rigidforge.core.model import Part, PartSource, RobotModel, SourceKind
 from rigidforge.ui.view_state import ViewState
-from rigidforge.ui.workspace import WORKSPACE_FILE
 from rigidforge.viewport.scene import PartDisplay
 from rigidforge.viewport.widget import Viewport
 

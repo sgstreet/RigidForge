@@ -7,6 +7,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QSettings
 from pytestqt.qtbot import QtBot
 
+from rigidforge.app.theme import ViewOptions
 from rigidforge.core.model import JointType
 from rigidforge.ui.joint_dialog import JointDefaults, JointDialog
 from rigidforge.ui.main_window import MainWindow
@@ -18,7 +19,6 @@ from rigidforge.ui.settings import (
     save_settings,
     settings_store,
 )
-from rigidforge.viewport.theme import ViewOptions
 
 pytestmark = pytest.mark.gui
 

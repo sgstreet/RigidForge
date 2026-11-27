@@ -1,20 +1,13 @@
-"""Edit > Settings: the user's application settings, kept between sessions.
+"""Edit > Settings for the Qt GUI: the settings kept in ``QSettings``, and their dialog.
 
-``Settings`` holds them, ``load_settings`` and ``save_settings`` read and write them through
-``QSettings`` (an INI file in the user's config directory,
-``~/.config/RigidForge/rigidforge.ini`` on Linux), and ``SettingsDialog`` edits them. They
-belong to the user, not to a project: nothing here goes to ``project.json`` or
-``workspace.json``.
-
-Unknown or bad stored values fall back to the defaults, so a hand-edited or older file
-never stops the GUI from starting. The window's ``choose_settings`` shows the dialog; tests
-replace it.
+The settings themselves (``Settings``, their defaults and how stored values are read) are
+in ``rigidforge.app.settings``. Here they are read and written through ``QSettings``, an
+INI file in the user's config directory (``~/.config/RigidForge/rigidforge.ini`` on
+Linux), and ``SettingsDialog`` edits them. The window's ``choose_settings`` shows the
+dialog; tests replace it.
 """
 
-import os
-from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, cast
 
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor
@@ -35,61 +28,37 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rigidforge.ui.export_dialog import MESH_DETAIL_LABELS, MESH_FORMATS
-from rigidforge.ui.joint_dialog import JointDefaults
-from rigidforge.ui.property_panel import DEFAULT_DENSITY
-from rigidforge.ui.worker import default_worker_count
-from rigidforge.viewport.theme import (
-    PROJECTIONS,
-    ROTATE_STYLES,
-    SELECTION_STYLES,
-    Rgb,
-    ViewOptions,
+from rigidforge.app import settings as app_settings
+from rigidforge.app.joints import JointDefaults
+from rigidforge.app.settings import (
+    APPLICATION,
+    MAX_AUTOSAVE_SECONDS,
+    MAX_RECENT,
+    MAX_WORKERS,
+    MESH_DETAIL_LABELS,
+    MESH_FORMATS,
+    ORGANISATION,
+    PROJECTION_LABELS,
+    ROTATE_STYLE_LABELS,
+    SELECTION_STYLE_LABELS,
+    Settings,
+    SettingsStore,
+    colour_name,
 )
+from rigidforge.app.theme import Rgb, ViewOptions
+from rigidforge.app.workers import default_worker_count
 
-ORGANISATION = "RigidForge"
-APPLICATION = "rigidforge"
-AUTOSAVE_SECONDS = 30
-"""The default recovery autosave interval."""
-MAX_AUTOSAVE_SECONDS = 600
-
-MAX_WORKERS = max(os.cpu_count() or 1, 1)
-RECENT_COUNT = 10
-MAX_RECENT = 30
-RECENT_KEY = "recent/projects"
-PROJECTION_LABELS = {
-    "ortho_faces": "Perspective, orthographic on cube faces",
-    "perspective": "Perspective",
-    "orthographic": "Orthographic",
-}
-ROTATE_STYLE_LABELS = {
-    "trackball": "Trackball (tumble freely)",
-    "turntable": "Turntable (keep the vertical upright)",
-}
-SELECTION_STYLE_LABELS = {
-    "tint_outline": "Tint and outline",
-    "outline": "Outline only",
-    "solid": "Solid colour",
-}
-
-
-@dataclass(frozen=True)
-class Settings:
-    view: ViewOptions = field(default_factory=ViewOptions)
-    autosave_seconds: int = AUTOSAVE_SECONDS
-    """How often unsaved edits go to the recovery file (0: never)."""
-    export_mesh_detail: str = "medium"
-    """The Export dialog's mesh detail for a project that has not exported yet."""
-    export_urdf_visual_format: str = "dae_link"
-    """The Export dialog's URDF visual meshes for a project that has not exported yet."""
-    joints: JointDefaults = field(default_factory=JointDefaults)
-    """Limits for a new joint, or one whose type changes."""
-    density: float = DEFAULT_DENSITY
-    """kg/m³ for a part switched to Density."""
-    workers: int = 0
-    """Background worker processes (0: automatic, ``default_worker_count``)."""
-    recent_count: int = RECENT_COUNT
-    """How many projects File > Open Recent keeps (M2 task 23)."""
+__all__ = [
+    "Settings",
+    "SettingsDialog",
+    "add_recent",
+    "clear_recent",
+    "load_settings",
+    "recent_projects",
+    "remove_recent",
+    "save_settings",
+    "settings_store",
+]
 
 
 def settings_store() -> QSettings:
@@ -98,161 +67,30 @@ def settings_store() -> QSettings:
     )
 
 
-def _bool(value: object, default: bool) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str) and value.lower() in ("true", "false"):
-        return value.lower() == "true"
-    return default
+def load_settings(store: SettingsStore | None = None) -> Settings:
+    return app_settings.load_settings(settings_store() if store is None else store)
 
 
-def _float(value: object, default: float, low: float, high: float) -> float:
-    try:
-        number = float(cast(Any, value))
-    except (TypeError, ValueError):
-        return default
-    return number if low <= number <= high else default
+def save_settings(settings: Settings, store: SettingsStore | None = None) -> None:
+    app_settings.save_settings(settings, settings_store() if store is None else store)
 
 
-def _colour(value: object, default: Rgb) -> Rgb:
-    colour = QColor(str(value)) if isinstance(value, str) else QColor()
-    if not colour.isValid():
-        return default
-    return (colour.redF(), colour.greenF(), colour.blueF())
-
-
-def colour_name(colour: Rgb) -> str:
-    """``#rrggbb`` for an sRGB 0..1 colour."""
-    return QColor.fromRgbF(*colour).name()
-
-
-def _choice(value: object, choices: object, default: str) -> str:
-    return value if isinstance(value, str) and value in cast(Any, choices) else default
-
-
-def load_settings(store: QSettings | None = None) -> Settings:
-    store = settings_store() if store is None else store
-    d = Settings()
-    v = d.view
-    view = ViewOptions(
-        show_edges=_bool(store.value("view/show_edges"), v.show_edges),
-        edge_width=_float(store.value("view/edge_width"), v.edge_width, 0.5, 5.0),
-        headlight=_bool(store.value("view/headlight"), v.headlight),
-        headlight_intensity=_float(
-            store.value("view/headlight_intensity"), v.headlight_intensity, 0.0, 1.0
-        ),
-        selection_style=cast(
-            Any, _choice(store.value("view/selection_style"), SELECTION_STYLES, "tint_outline")
-        ),
-        selection_colour=_colour(store.value("view/selection_colour"), v.selection_colour),
-        tint=_float(store.value("view/tint"), v.tint, 0.0, 1.0),
-        projection=cast(Any, _projection(store, v.projection)),
-        rotate_style=cast(
-            Any, _choice(store.value("view/rotate_style"), ROTATE_STYLES, v.rotate_style)
-        ),
-    )
-    j = d.joints
-    revolute = _range(store, "joints/revolute", j.revolute_deg, 360.0)
-    prismatic = _range(store, "joints/prismatic", j.prismatic_mm, 10_000.0)
-    joints = JointDefaults(
-        revolute_deg=revolute,
-        prismatic_mm=prismatic,
-        effort=_float(store.value("joints/effort"), j.effort, 0.0, 1e6),
-        velocity=_float(store.value("joints/velocity"), j.velocity, 0.0, 1e6),
-    )
-    autosave = _float(store.value("autosave_seconds"), d.autosave_seconds, 0, MAX_AUTOSAVE_SECONDS)
-    return Settings(
-        view=view,
-        autosave_seconds=int(autosave),
-        export_mesh_detail=_choice(
-            store.value("export/mesh_detail"), MESH_DETAIL_LABELS, d.export_mesh_detail
-        ),
-        export_urdf_visual_format=_choice(
-            store.value("export/urdf_visual_format"), MESH_FORMATS, d.export_urdf_visual_format
-        ),
-        joints=joints,
-        density=_float(store.value("density"), d.density, 1.0, 30_000.0),
-        workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
-        recent_count=int(_float(store.value("recent_count"), d.recent_count, 1, MAX_RECENT)),
-    )
-
-
-def _projection(store: QSettings, default: str) -> str:
-    """The stored projection; settings from before 2026-11-26 had only an orthographic
-    tick (``view/parallel_projection``), which still means orthographic."""
-    stored = store.value("view/projection")
-    if isinstance(stored, str) and stored in PROJECTIONS:
-        return stored
-    if _bool(store.value("view/parallel_projection"), False):
-        return "orthographic"
-    return default
-
-
-def _range(
-    store: QSettings, key: str, default: tuple[float, float], limit: float
-) -> tuple[float, float]:
-    lower = _float(store.value(f"{key}_lower"), default[0], -limit, limit)
-    upper = _float(store.value(f"{key}_upper"), default[1], -limit, limit)
-    return (lower, upper) if lower <= upper else default
-
-
-def save_settings(settings: Settings, store: QSettings | None = None) -> None:
-    store = settings_store() if store is None else store
-    for f in fields(ViewOptions):
-        value = getattr(settings.view, f.name)
-        store.setValue(
-            f"view/{f.name}", colour_name(value) if f.name == "selection_colour" else value
-        )
-    store.setValue("autosave_seconds", settings.autosave_seconds)
-    store.setValue("export/mesh_detail", settings.export_mesh_detail)
-    store.setValue("export/urdf_visual_format", settings.export_urdf_visual_format)
-    joints = settings.joints
-    for name, (lower, upper) in (
-        ("revolute", joints.revolute_deg),
-        ("prismatic", joints.prismatic_mm),
-    ):
-        store.setValue(f"joints/{name}_lower", lower)
-        store.setValue(f"joints/{name}_upper", upper)
-    store.setValue("joints/effort", joints.effort)
-    store.setValue("joints/velocity", joints.velocity)
-    store.setValue("density", settings.density)
-    store.setValue("workers", settings.workers)
-    store.setValue("recent_count", settings.recent_count)
-    store.sync()
-
-
-# -- recent projects (File > Open Recent, M2 task 23) ----------------------------------------
-
-
-def recent_projects(store: QSettings | None = None) -> list[Path]:
+def recent_projects(store: SettingsStore | None = None) -> list[Path]:
     """Projects most recently opened or saved, newest first (they may no longer exist)."""
-    store = settings_store() if store is None else store
-    value = store.value(RECENT_KEY)
-    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-    return [Path(str(item)) for item in cast(list[Any], items) if str(item)]
+    return app_settings.recent_projects(settings_store() if store is None else store)
 
 
-def add_recent(path: Path, limit: int, store: QSettings | None = None) -> list[Path]:
-    """Put ``path`` first in the list, dropping an older entry for it and anything past
-    ``limit``. Returns the new list."""
-    store = settings_store() if store is None else store
-    path = path.resolve()
-    paths = [path, *(p for p in recent_projects(store) if p != path)][: max(limit, 1)]
-    store.setValue(RECENT_KEY, [str(p) for p in paths])
-    store.sync()
-    return paths
+def add_recent(path: Path, limit: int, store: SettingsStore | None = None) -> list[Path]:
+    """Put ``path`` first in File > Open Recent. Returns the new list."""
+    return app_settings.add_recent(path, limit, settings_store() if store is None else store)
 
 
-def remove_recent(path: Path, store: QSettings | None = None) -> None:
-    store = settings_store() if store is None else store
-    store.setValue(RECENT_KEY, [str(p) for p in recent_projects(store) if p != path])
-    store.sync()
+def remove_recent(path: Path, store: SettingsStore | None = None) -> None:
+    app_settings.remove_recent(path, settings_store() if store is None else store)
 
 
-def clear_recent(store: QSettings | None = None) -> None:
-    store = settings_store() if store is None else store
-    store.remove(RECENT_KEY)
-    store.sync()
+def clear_recent(store: SettingsStore | None = None) -> None:
+    app_settings.clear_recent(settings_store() if store is None else store)
 
 
 class SettingsDialog(QDialog):

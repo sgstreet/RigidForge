@@ -43,17 +43,7 @@ from vtkmodules.vtkRenderingCore import (
     vtkRenderer,
 )
 
-from rigidforge.core.colour import linear_to_srgb
-from rigidforge.importers.faces import AXIAL, FaceInfo, SurfaceKind
-from rigidforge.viewport.scene import (
-    FACE_ID,
-    JointDisplay,
-    PartDisplay,
-    edge_polydata,
-    face_edge_lines,
-    face_mesh_polydata,
-)
-from rigidforge.viewport.theme import (
+from rigidforge.app.theme import (
     AXIS_COLOUR,
     DEFAULT_PART_COLOUR,
     FACE_COLOUR,
@@ -73,6 +63,16 @@ from rigidforge.viewport.theme import (
     ViewOptions,
     edge_colour,
     selected_tint,
+)
+from rigidforge.core.colour import linear_to_srgb
+from rigidforge.importers.faces import AXIAL, FaceInfo, SurfaceKind
+from rigidforge.viewport.scene import (
+    FACE_ID,
+    JointDisplay,
+    PartDisplay,
+    edge_polydata,
+    face_edge_lines,
+    face_mesh_polydata,
 )
 from rigidforge.viewport.view_cube import REGIONS, ViewCube, region_kind, region_view
 

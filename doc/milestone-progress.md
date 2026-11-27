@@ -100,7 +100,8 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 24 | Ctrl+C stops the GUI | DONE (needs GUI check; commit "M2 task 24: Ctrl+C stops the GUI") |
 | 25 | Faster project and STEP loading | DONE (needs GUI check; commit "M2 task 25: geometry cache and faster loading") |
 | 26 | Link groups in the project tree | DONE (needs GUI check; commit "M2 task 26: link groups") |
-| 27 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
+| 27 | Headless app layer (`rigidforge.app`) | DONE (needs GUI check; commit "M2 task 27: headless app layer") |
+| 28 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
 
 ## M1 status (done, tag `m1`)
 
@@ -431,6 +432,18 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Duplicate the group (Ctrl+D) with the rename rule for the link prefix: the preview lists "Link groups (1)" with "leg 1" to "leg 2", and after Duplicate the new group "leg 2" is selected, holding the copies.
 - [ ] Save, close and reopen: the groups come back. Exports are unchanged by grouping.
 
+### M2 task 27: headless app layer
+
+Nothing should look or behave differently: this moved logic out of the Qt layer. Check that the everyday paths still work.
+
+- [ ] Open the hexapod project: geometry loads, the progress bar runs and goes away, and the title has no unsaved mark.
+- [ ] Edit > Undo and Redo read "Undo <edit>" and "Redo <edit>" after an edit (for example "Undo Rename coxa"), are greyed out when there is nothing to undo or redo, and Ctrl+Z / Ctrl+Shift+Z work. Undoing back to the saved state clears the title's unsaved mark.
+- [ ] Typing in a property field and then undoing takes it back in one step.
+- [ ] Ctrl+J between two faces, and joint origins on a face and between two parallel faces, work as before (the joint dialog's preview moves the child; refusals such as "not in a link" appear in the log).
+- [ ] Right-click menus, Group Links / Ungroup, Duplicate and Delete work as before.
+- [ ] Edit > Settings: change the selection colour and autosave interval, close and reopen RigidForge: both are kept (the colour matches what you picked).
+- [ ] Quit with unsaved edits and reopen: recovery is offered as before.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -564,3 +577,5 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: task 24 done: Ctrl+C and SIGTERM close the GUI quietly (`SignalBridge`: wakeup fd and socket notifier; `quit_quietly`: recovery file, workspace, lock, workers; a second signal exits at once); workers ignore SIGINT. Tests: 4 new, one end to end with a real process group. All checks pass (672 passed, 1 skipped). Next: task 25 (faster loading).
 - 2026-11-26: task 25 done: measured the stages (design doc); a signed geometry cache in cache/geometry (hexapod project open 2.08 s cold, 0.59 s warm), face edges computed in the worker, part actors added without pyvista's O(n^2) naming. Tests: 8 new, 1 updated. All checks pass (680 passed, 1 skipped). Next: task 26 (link groups).
 - 2026-11-26: task 26 done: link groups (schema 7, `RobotModel.link_groups`, migration and golden project-v7, `bad_link_group` warnings), edits to group, move, ungroup, delete and rename, duplicated with a counted-up name; tree folders whose selection stands for their links in Duplicate, Hide, Isolate, highlight and mass; Edit > Group Links (Ctrl+G) and Ungroup (Ctrl+Shift+G); group properties with the shared mass editor. Exports unchanged. Tests: 19 new, 2 files updated. All checks pass (701 passed, 1 skipped). Next: task 27 (GNOME look), which needs your decision on how far to go.
+- 2026-11-27: user request: after a layering review (for a possible web UI), a headless app layer was added as task 27 (move the document, undo, selection, mating, commands, files, workers and settings out of `ui/` into `rigidforge.app`); the GNOME look is now task 28. Doc-only change.
+- 2026-11-27: task 27 done: new headless package `rigidforge.app` (document with a snapshot undo stack replacing QUndoStack, selection, visibility, scene data, joints, mating from MainWindow, edit command list and handlers, panel mass values, open/save/recovery flow through a host protocol, worker pool polled by the front end, settings over a store protocol with a JSON store, plus the Qt-free action log, text, workspace and theme modules); `ui/` now wraps them with Qt signals, actions, timers and dialogs. Same bans, layering test and pyright strict as the core. The plan change that added this task is in the same commit. Tests: 14 new headless tests in tests/app (and the two Qt-free test files moved there), 2 test edits for moved internals; behaviour unchanged. All checks pass (717 passed, 1 skipped). Next: task 28 (GNOME look), which needs your decision on how far to go.

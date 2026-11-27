@@ -69,7 +69,7 @@ def test_a_slider_poses_the_view_without_editing_the_model(qtbot: QtBot) -> None
     turned = doc.world()[shoulder.child]
     assert not np.allclose(turned, before)
     assert turned[:3, 0] == pytest.approx(before[:3, 1])  # x turned onto y about z
-    assert doc.undo_stack.count() == count and doc.undo_stack.isClean()
+    assert doc.undo_stack.count() == count and doc.undo_stack.is_clean()
     # the spin box follows, in degrees; typing moves the slider
     assert window.joint_sliders.spins[shoulder.id].value() == pytest.approx(90.0)
     window.joint_sliders.spins[shoulder.id].setValue(0.0)

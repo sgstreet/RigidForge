@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, QSocketNotifier, QTimer
 from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
-from rigidforge.ui.action_log import start_session_log
+from rigidforge.app.action_log import start_session_log
 from rigidforge.ui.main_window import APP_NAME, MainWindow
 from rigidforge.ui.style import apply_style, install_logging_rules
 

@@ -2,7 +2,7 @@
 
 Colours come from palette roles, so the same stylesheet works in light and dark mode
 (Fusion follows the desktop colour scheme through the xdg-desktop-portal theme on GNOME).
-The viewport's own colours live in ``rigidforge.viewport.theme``.
+The viewport's own colours live in ``rigidforge.app.theme``.
 """
 
 from PySide6.QtCore import QLoggingCategory

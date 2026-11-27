@@ -11,9 +11,7 @@ pytest.importorskip("pyvistaqt")
 
 from pytestqt.qtbot import QtBot
 
-from rigidforge.jobs import LoadedStep, load_step
-from rigidforge.viewport.scene import PartDisplay
-from rigidforge.viewport.theme import (
+from rigidforge.app.theme import (
     EDGE_WIDTH,
     SELECTED_COLOUR,
     SELECTED_MARKER_COLOUR,
@@ -21,6 +19,8 @@ from rigidforge.viewport.theme import (
     edge_colour,
     selected_tint,
 )
+from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.viewport.scene import PartDisplay
 from rigidforge.viewport.widget import Pick, Viewport
 
 pytestmark = pytest.mark.gui
@@ -402,8 +402,8 @@ def test_link_origin_triads_follow_the_option_and_selection(
 
 
 def test_joint_motion_axis_is_white_and_drawn_above_the_triad(viewport: Viewport) -> None:
+    from rigidforge.app.theme import JOINT_AXIS_COLOUR
     from rigidforge.viewport.scene import JointDisplay
-    from rigidforge.viewport.theme import JOINT_AXIS_COLOUR
 
     moving, fixed = uuid.uuid4(), uuid.uuid4()
     viewport.sync_joints(
@@ -430,7 +430,7 @@ def test_joint_motion_axis_is_white_and_drawn_above_the_triad(viewport: Viewport
 def test_joint_origin_spheres_follow_frames_selection_and_option(
     viewport: Viewport, servo: LoadedStep
 ) -> None:
-    from rigidforge.viewport.theme import JOINT_ORIGIN_COLOUR
+    from rigidforge.app.theme import JOINT_ORIGIN_COLOUR
 
     viewport.sync(displays(servo))
     a, b = uuid.uuid4(), uuid.uuid4()
@@ -456,7 +456,7 @@ def test_joint_origin_spheres_follow_frames_selection_and_option(
 def test_link_origin_spheres_are_picked_before_the_parts(qtbot: QtBot, viewport: Viewport) -> None:
     from vtkmodules.vtkRenderingCore import vtkCoordinate
 
-    from rigidforge.viewport.theme import LINK_ORIGIN_COLOUR
+    from rigidforge.app.theme import LINK_ORIGIN_COLOUR
     from rigidforge.viewport.widget import OriginPick
 
     _shown(viewport, qtbot)

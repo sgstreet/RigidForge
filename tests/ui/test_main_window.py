@@ -12,9 +12,9 @@ pytest.importorskip("PySide6")  # without the gui extra this module skips instea
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
+from rigidforge.app.workspace import WORKSPACE_FILE, Workspace, encode_blob, save_workspace
 from rigidforge.ui.app import main
 from rigidforge.ui.main_window import DOCKS, MainWindow, dock_object_name
-from rigidforge.ui.workspace import WORKSPACE_FILE, Workspace, encode_blob, save_workspace
 
 pytestmark = pytest.mark.gui
 

@@ -1,0 +1,178 @@
+"""Edit commands and joint making on the headless document (M2 task 27): no Qt, real STEP
+geometry from the hexapod leg."""
+
+from pathlib import Path
+from uuid import UUID
+
+import numpy as np
+import pytest
+
+from rigidforge.app.commands import (
+    EDIT_COMMANDS,
+    EDIT_MENU,
+    DuplicateRequest,
+    EditCommands,
+    plain_label,
+    suggested_rule,
+)
+from rigidforge.app.document import Document
+from rigidforge.app.joints import JointSpec, limits_for
+from rigidforge.app.mating import (
+    NOT_IN_LINK,
+    MatePick,
+    add_joint_origin,
+    between_faces_origin,
+    face_origin,
+    is_flat_face,
+    mate_edit,
+    mate_problem,
+    mate_rule,
+    pick_face,
+    pick_origin,
+)
+from rigidforge.app.selection import Selection
+from rigidforge.core.duplicate import RenameRule
+from rigidforge.core.model import JointType, RobotModel
+from rigidforge.importers.faces import SurfaceKind
+from rigidforge.jobs import LoadedStep, load_step
+
+HEXAPOD = Path(__file__).parent.parent / "data" / "hexapod-leg"
+FILES = ("xl330-Body.step", "coxa-frame.step")
+
+
+@pytest.fixture(scope="module")
+def loaded() -> dict[str, LoadedStep]:
+    return {name: load_step(HEXAPOD / name) for name in FILES}
+
+
+class Setup:
+    def __init__(self, loaded: dict[str, LoadedStep]) -> None:
+        self.doc = Document()
+        self.selection = Selection()
+        self.reports: list[str] = []
+        self.commands = EditCommands(self.doc, self.selection, self.reports.append)
+        for name in FILES:
+            self.doc.add_step(loaded[name], HEXAPOD / name)
+        self.links: list[UUID] = []
+        for stem in ("xl330", "coxa"):
+            self.selection.set({p.id for p in self.doc.model.parts if stem in p.source.asset})
+            link = self.commands.do_make_link()
+            assert link is not None
+            self.links.append(link)
+
+    def flat(self, stem: str, up: bool = True) -> tuple[UUID, int, tuple[float, float, float]]:
+        """The highest upward (or lowest downward) flat face of ``stem``'s main part."""
+        doc = self.doc
+        part = max(
+            (p for p in doc.model.parts if stem in p.source.asset),
+            key=lambda p: len(doc.faces_world(p.id)),
+        )
+        sign = 1.0 if up else -1.0
+        faces = [
+            f
+            for f in doc.faces_world(part.id)
+            if f.kind == SurfaceKind.PLANE
+            and f.direction is not None
+            and sign * f.direction[2] > 0.999
+        ]
+        face = max(faces, key=lambda f: (sign * f.centroid[2], f.area))
+        return part.id, face.index, face.centroid
+
+
+def test_command_list_is_complete_and_consistent() -> None:
+    ids = [spec.id for spec in EDIT_COMMANDS]
+    assert len(set(ids)) == len(ids)
+    assert {c for c in EDIT_MENU if c is not None} == set(ids)
+    assert all(callable(getattr(EditCommands, f"do_{i}")) for i in ids)
+    keys = [s.shortcut or s.standard_key for s in EDIT_COMMANDS]
+    assert len(set(keys)) == len(keys)
+    assert plain_label("Re&name...") == "Rename..." and plain_label("A && B") == "A & B"
+    assert suggested_rule(["l1_coxa", "l1_femur"]) == RenameRule("l1_", "l1_copy_")
+
+
+def test_commands_follow_the_selection(loaded: dict[str, LoadedStep]) -> None:
+    s = Setup(loaded)
+    doc, commands, selection = s.doc, s.commands, s.selection
+    servo, coxa = s.links
+    selection.set({servo})
+    on = commands.enabled()
+    assert on["rename"] and on["group_links"] and on["duplicate"] and not on["make_link"]
+    assert on["undo"] and not on["redo"] and not on["ungroup"]
+    commands.ask_name = lambda old: f"{old}_renamed"
+    commands.do_rename()
+    assert doc.display_name(servo).endswith("_renamed")
+    commands.do_undo()
+    assert not doc.display_name(servo).endswith("_renamed")
+    commands.do_redo()
+    selection.set({servo, coxa})
+    group = commands.do_group_links()
+    assert group is not None and selection.ids == {group}
+    assert commands.enabled()["ungroup"]
+    asked: list[list[UUID]] = []
+
+    def choose(model: RobotModel, links: list[UUID]) -> DuplicateRequest:
+        asked.append(links)
+        return DuplicateRequest(tuple(links), RenameRule(suffix="_copy"))
+
+    commands.choose_duplicate = choose
+    copies = commands.do_duplicate()
+    assert asked == [[servo, coxa]] and len(copies) == 2
+    assert len(doc.model.link_groups) == 2 and selection.ids == {doc.model.link_groups[1].id}
+    commands.do_ungroup()
+    assert len(doc.model.link_groups) == 1 and selection.ids == set(copies)
+    # one STEP file per link: mixing files is refused and reported
+    selection.set({p.id for p in doc.model.parts})
+    commands.do_make_link()
+    assert s.reports and "a link holds the parts of one STEP file" in s.reports[-1]
+
+
+def test_mate_two_flat_faces(loaded: dict[str, LoadedStep]) -> None:
+    s = Setup(loaded)
+    doc = s.doc
+    servo, coxa = s.links
+    parent = pick_face(doc, *s.flat("xl330"))
+    child = pick_face(doc, *s.flat("coxa", up=False))
+    assert isinstance(parent, MatePick) and isinstance(child, MatePick)
+    assert mate_problem(doc, parent, child) is None
+    assert mate_problem(doc, parent, parent) is not None
+    assert mate_rule(parent, child) == "face to face"
+    spec = JointSpec(
+        servo, coxa, JointType.REVOLUTE, "yaw", limits_for(JointType.REVOLUTE, -90, 90, 1, 1)
+    )
+    joint_id = doc.execute("Add joint", mate_edit(doc, parent, child, spec))
+    joint = doc.joint(joint_id)
+    assert joint is not None and joint.snap_hint is not None
+    assert "already has a parent joint" in (mate_problem(doc, parent, child) or "")
+    # the child's bottom face now sits on the servo's top face
+    top = s.flat("xl330")[2]
+    bottom = s.flat("coxa", up=False)[2]
+    assert bottom[2] == pytest.approx(top[2], abs=1e-9)
+
+
+def test_joint_origins_by_face_and_between_faces(loaded: dict[str, LoadedStep]) -> None:
+    s = Setup(loaded)
+    doc = s.doc
+    servo, coxa = s.links
+    planned = face_origin(doc, *s.flat("xl330"))
+    assert not isinstance(planned, str) and planned.link == servo
+    shaft = add_joint_origin(doc, planned)
+    world = doc.joint_origin_world(shaft.id)
+    assert world is not None and np.allclose(world[:3, 2], (0, 0, 1))
+    side = pick_origin(doc, shaft.id)
+    link_side = pick_origin(doc, coxa, link=True)
+    assert side is not None and side.origin == shaft.id
+    assert link_side is not None and link_side.is_link_origin
+    assert mate_rule(side, link_side).startswith("origins meet (axes aligned")
+
+    top, bottom = s.flat("coxa"), s.flat("coxa", up=False)
+    assert is_flat_face(doc, top[0], top[1])
+    between = between_faces_origin(doc, top, bottom[:2])
+    assert not isinstance(between, str) and between is not None
+    assert between.frame_world[2, 3] == pytest.approx((top[2][2] + bottom[2][2]) / 2, abs=1e-9)
+    assert between_faces_origin(doc, top, s.flat("xl330")[:2]) == (
+        "both faces must be on the same link"
+    )
+    s.selection.set({top[0]})
+    s.commands.do_unassign()
+    assert face_origin(doc, *top) == NOT_IN_LINK
+    assert pick_face(doc, *top) == NOT_IN_LINK

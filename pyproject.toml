@@ -81,7 +81,7 @@ venv = ".venv"
 pythonVersion = "3.12"
 typeCheckingMode = "basic"
 # Strict where stubs are good; basic elsewhere (OCP, VTK and pyvista have weak stubs).
-strict = ["src/rigidforge/core", "src/rigidforge/exporters"]
+strict = ["src/rigidforge/app", "src/rigidforge/core", "src/rigidforge/exporters"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

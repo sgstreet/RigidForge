@@ -4,7 +4,7 @@ import json
 import uuid
 from pathlib import Path
 
-from rigidforge.ui.workspace import (
+from rigidforge.app.workspace import (
     WORKSPACE_FILE,
     WORKSPACE_VERSION,
     Workspace,

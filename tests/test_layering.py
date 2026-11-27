@@ -10,7 +10,7 @@ import pytest
 
 import rigidforge
 
-HEADLESS = ("core", "importers", "physics", "exporters", "testing")
+HEADLESS = ("app", "core", "importers", "physics", "exporters", "testing")
 BLOCKED = ("PySide6", "shiboken6", "pyvista", "pyvistaqt", "vtk", "vtkmodules", "PyQt5", "PyQt6")
 SRC = Path(rigidforge.__file__).parent
 
@@ -70,6 +70,16 @@ def test_no_source_file_names_a_gui_package(package: str) -> None:
     assert files
     for path in files:
         assert not _imported_roots(path) & set(BLOCKED), path
+
+
+def test_app_layer_tests_need_no_gui() -> None:
+    """The headless app layer (M2 task 27) is tested without Qt, pyvista or VTK."""
+    files = sorted((Path(__file__).parent / "app").glob("*.py"))
+    assert files
+    for path in files:
+        assert not _imported_roots(path) & set(BLOCKED), path
+        text = path.read_text()
+        assert "rigidforge.ui" not in text and "rigidforge.viewport" not in text, path
 
 
 def test_top_level_modules_are_headless() -> None:

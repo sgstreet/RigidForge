@@ -9,7 +9,6 @@ exporters (revolute and prismatic joints need limits, effort and velocity).
 """
 
 import math
-from dataclasses import dataclass
 from uuid import UUID
 
 from PySide6.QtCore import Signal
@@ -26,7 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rigidforge.core.model import JointLimits, JointType
+from rigidforge.app.joints import JointDefaults, JointSpec, limits_for
+from rigidforge.core.model import JointType
 
 AXIS_LABELS = (
     ("Mate axis (joint z)", "mate"),
@@ -35,67 +35,6 @@ AXIS_LABELS = (
     ("Custom", "custom"),
 )
 """Axis choices shown in the dialog and the property panel (keys as in ``core.mating.AXES``)."""
-
-
-@dataclass(frozen=True)
-class JointDefaults:
-    """Limits a new joint starts with, or a joint whose type changes to another kind of
-    motion (Edit > Settings)."""
-
-    revolute_deg: tuple[float, float] = (-90.0, 90.0)
-    prismatic_mm: tuple[float, float] = (0.0, 10.0)
-    effort: float = 1.0
-    """N·m or N."""
-    velocity: float = 1.0
-    """rad/s or m/s."""
-
-    def limits(self, joint_type: JointType) -> JointLimits | None:
-        """The default limits in SI units, or ``None`` for fixed and continuous joints."""
-        if joint_type == JointType.REVOLUTE:
-            lower, upper = (math.radians(v) for v in self.revolute_deg)
-        elif joint_type == JointType.PRISMATIC:
-            lower, upper = (v / 1000.0 for v in self.prismatic_mm)
-        else:
-            return None
-        return JointLimits(lower=lower, upper=upper, effort=self.effort, velocity=self.velocity)
-
-
-@dataclass(frozen=True)
-class JointSpec:
-    parent: UUID
-    child: UUID
-    type: JointType
-    name: str
-    limits: JointLimits | None
-    reverse: bool = False
-    """Reverse the joint's motion axis (does not move the child)."""
-    axis_choice: str = "mate"
-    """``"mate"`` (the mated feature's axis, joint z), ``"x"``, ``"y"`` or ``"custom"``."""
-    custom_axis: tuple[float, float, float] = (0.0, 0.0, 1.0)
-    """The axis in the joint frame when ``axis_choice`` is ``"custom"``."""
-    flip: bool = False
-    """Mate the child the other way round."""
-    angle: float = 0.0
-    """Radians: turn the child about the joint axis."""
-    offset: float = 0.0
-    """Metres: move the child along the joint axis (a gap between mated faces)."""
-
-
-def limits_for(
-    joint_type: JointType, lower: float, upper: float, effort: float, velocity: float
-) -> JointLimits | None:
-    """Model limits from dialog units (degrees or millimetres); ``None`` where unused."""
-    if joint_type == JointType.REVOLUTE:
-        return JointLimits(
-            lower=math.radians(lower), upper=math.radians(upper), effort=effort, velocity=velocity
-        )
-    if joint_type == JointType.PRISMATIC:
-        return JointLimits(lower=lower / 1000, upper=upper / 1000, effort=effort, velocity=velocity)
-    if joint_type == JointType.CONTINUOUS:
-        # Continuous joints have no position limits; effort and velocity ride in JointLimits
-        # only when an exporter needs them, which M1's do not.
-        return None
-    return None
 
 
 class JointDialog(QDialog):

@@ -30,9 +30,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.app.action_log import action
+from rigidforge.app.settings import MESH_DETAIL_LABELS, MESH_FORMATS
 from rigidforge.core.validation import Severity, validate
 from rigidforge.jobs import ExportOutcome, export_model
-from rigidforge.ui.action_log import action
 
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
@@ -41,17 +42,6 @@ EXPORT_DIR = "export"
 """The default export folder, inside the project directory."""
 URDF = "urdf"
 MJCF = "mjcf"
-MESH_FORMATS = {
-    "stl": "STL, one file per part",
-    "dae": "COLLADA, one file per part (with colours)",
-    "dae_link": "COLLADA, one file per link (with colours)",
-}
-MESH_DETAIL_LABELS = {
-    "fine": "Fine (as in the viewport)",
-    "medium": "Medium (about half the triangles)",
-    "coarse": "Coarse (about a quarter)",
-}
-"""Labels for ``pipeline.MESH_DETAILS``; fewer triangles load faster in simulators."""
 
 
 @dataclass(frozen=True)

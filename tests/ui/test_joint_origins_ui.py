@@ -259,7 +259,7 @@ def test_a_turned_origin_keeps_its_turn_against_a_link_origin(qtbot: QtBot) -> N
 def test_the_action_log_records_the_order_of_events(
     qtbot: QtBot, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from rigidforge.ui.action_log import LOGGER_NAME
+    from rigidforge.app.action_log import LOGGER_NAME
 
     window = _window(qtbot)
     doc = window.document
@@ -298,7 +298,7 @@ def test_the_action_log_records_the_order_of_events(
 def test_session_log_file(tmp_path: Path) -> None:
     import logging
 
-    from rigidforge.ui.action_log import LOGGER_NAME, action, start_session_log
+    from rigidforge.app.action_log import LOGGER_NAME, action, start_session_log
 
     path = start_session_log(tmp_path / "state" / "actions.log")
     try:
