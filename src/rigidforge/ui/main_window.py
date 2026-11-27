@@ -647,7 +647,7 @@ class MainWindow(QMainWindow):
     def _selected_part_ids(self) -> set[UUID]:
         """Parts selected directly or through a selected link."""
         doc = self.document
-        ids = set(self.selection.ids)
+        ids = doc.expand_groups(self.selection.ids)
         return ids | {p.id for p in doc.model.parts if p.link in ids}
 
     def context_menu(self, where: str) -> QMenu:
@@ -655,7 +655,8 @@ class MainWindow(QMainWindow):
         to what is selected (user report), built from the menu bar's actions so keys and
         enabling match.
 
-        Parts: Make Link, Move to Link, Unassign; links: Duplicate; then Hide or Show,
+        Parts: Make Link, Move to Link, Unassign; links: Duplicate, Group Links, Move to
+        Group, Ungroup; link groups: Duplicate, Ungroup (task 26); then Hide or Show,
         Isolate, Rename (one item) and Delete. Joints and joint origins: Hide or Show,
         Rename, Delete. A mixed selection: Hide or Show, Isolate, Delete. Nothing
         selected: in the tree Add Link and Import STEP, in the viewport Reset Camera and a
@@ -695,11 +696,27 @@ class MainWindow(QMainWindow):
                     item.triggered.connect(lambda _=False, lid=link.id: e.do_move_to_link(lid))
             section(e.unassign)
         elif kinds == {ItemKind.LINK}:
-            section(e.duplicate)
-        visible = kinds & {ItemKind.PART, ItemKind.LINK, ItemKind.JOINT, ItemKind.JOINT_ORIGIN}
+            section(e.duplicate, e.group_links)
+            groups = doc.model.link_groups
+            if groups:
+                move = menu.addMenu("Move to Group")
+                move.setObjectName("menu_move_to_group")
+                for group in groups:
+                    item = move.addAction(group.name)
+                    item.triggered.connect(lambda _=False, gid=group.id: e.do_move_to_group(gid))
+            section(e.ungroup)
+        elif kinds == {ItemKind.LINK_GROUP}:
+            section(e.duplicate, e.ungroup)
+        visible = kinds & {
+            ItemKind.PART,
+            ItemKind.LINK,
+            ItemKind.JOINT,
+            ItemKind.JOINT_ORIGIN,
+            ItemKind.LINK_GROUP,
+        }
         if visible:
             hiding: list[QAction] = [self.hide_action]
-            if kinds <= {ItemKind.PART, ItemKind.LINK} or len(kinds) > 1:
+            if kinds <= {ItemKind.PART, ItemKind.LINK, ItemKind.LINK_GROUP} or len(kinds) > 1:
                 hiding.append(self.isolate_action)
             section(*hiding)
         section(*([e.rename] if single else []), e.remove)
@@ -1014,7 +1031,7 @@ class MainWindow(QMainWindow):
         """Links whose mass marks show: those the selection is about, else every link."""
         doc = self.document
         chosen: set[UUID] = set()
-        for item_id in self.selection.ids:
+        for item_id in doc.expand_groups(self.selection.ids):
             kind = doc.kind_of(item_id)
             if kind == ItemKind.LINK:
                 chosen.add(item_id)
@@ -1061,7 +1078,7 @@ class MainWindow(QMainWindow):
             more = " ..." if len(names) > 8 else ""
             action(f"selection: {', '.join(names[:8]) or 'none'}{more}")
         parts: set[UUID] = set()
-        for item_id in ids:
+        for item_id in self.document.expand_groups(ids):
             if self.document.part(item_id) is not None:
                 parts.add(item_id)
             elif self.document.link(item_id) is not None:
@@ -1145,7 +1162,7 @@ class MainWindow(QMainWindow):
     def _visibility_targets(self) -> set[UUID]:
         doc = self.document
         kinds = (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT, ItemKind.JOINT_ORIGIN)
-        return {i for i in self.selection.ids if doc.kind_of(i) in kinds}
+        return {i for i in doc.expand_groups(self.selection.ids) if doc.kind_of(i) in kinds}
 
     def _selection_hidden(self, targets: set[UUID]) -> bool:
         """Whether any of these items is hidden, directly or through its link."""
@@ -1224,7 +1241,7 @@ class MainWindow(QMainWindow):
             for link_id, frame in self.document.world().items()
             if link_id not in hidden
         }
-        self.viewport.set_link_origins(frames, self.selection.ids)
+        self.viewport.set_link_origins(frames, self.document.expand_groups(self.selection.ids))
 
     def _on_view_state_changed(self) -> None:
         self._update_visibility_actions()

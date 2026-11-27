@@ -142,6 +142,7 @@ class DuplicateDialog(QDialog):
             ("Links", plan.links),
             ("Joints", plan.joints),
             ("Joint origins", plan.joint_origins),
+            ("Link groups", plan.link_groups),
         ):
             if not pairs:
                 continue

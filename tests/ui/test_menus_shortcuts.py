@@ -79,6 +79,7 @@ def test_context_menus_are_short_and_specific(qtbot: QtBot) -> None:
     window.selection.set({model.links[1].id})  # a link
     assert _texts(window.context_menu("tree")) == [
         "Duplicate...",
+        "Group Links",
         "Hide Selected",
         "Isolate Selected",
         "Rename...",

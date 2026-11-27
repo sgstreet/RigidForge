@@ -1,0 +1,313 @@
+{
+  "extensions": {
+    "isaac": {
+      "solver": {
+        "iterations": 50
+      }
+    },
+    "mjcf": null,
+    "sdf": null,
+    "urdf": null,
+    "usd": null
+  },
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "child": "00000000-0000-0000-0000-000000000002",
+      "child_anchor": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "child_origin": null,
+      "child_origin_adjust": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "child_snap_hint": null,
+      "dynamics": null,
+      "extensions": {
+        "mjcf": {
+          "position_actuator": {
+            "ctrlrange": null,
+            "forcerange": null,
+            "kp": 5.0,
+            "kv": null
+          }
+        },
+        "sdf": null,
+        "urdf": null,
+        "usd": null
+      },
+      "id": "00000000-0000-0000-0000-000000000014",
+      "limits": {
+        "effort": 0.6,
+        "lower": -1.5,
+        "upper": 1.5,
+        "velocity": 8.0
+      },
+      "name": "shoulder",
+      "origin": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.1
+        ]
+      },
+      "parent": "00000000-0000-0000-0000-000000000001",
+      "parent_origin": null,
+      "snap_hint": null,
+      "type": "revolute"
+    }
+  ],
+  "link_groups": [],
+  "links": [
+    {
+      "extensions": {
+        "mjcf": null,
+        "sdf": null,
+        "urdf": null,
+        "usd": null
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "inertial_override": null,
+      "joint_origins": [],
+      "name": "base",
+      "placement": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "extensions": {
+        "mjcf": null,
+        "sdf": null,
+        "urdf": null,
+        "usd": null
+      },
+      "id": "00000000-0000-0000-0000-000000000002",
+      "inertial_override": {
+        "com": [
+          -0.007,
+          0.0,
+          0.0
+        ],
+        "inertia": {
+          "ixx": 1.2e-06,
+          "ixy": 0.0,
+          "ixz": 0.0,
+          "iyy": 2.3e-06,
+          "iyz": 0.0,
+          "izz": 2.1e-06
+        },
+        "mass": 0.018,
+        "orientation": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "source": "datasheet"
+      },
+      "joint_origins": [],
+      "name": "arm",
+      "placement": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "loop_constraints": [],
+  "mass_groups": [],
+  "materials": [
+    {
+      "density": 1240.0,
+      "id": "a783b375-01b9-5c2c-a051-83fe511df42f",
+      "name": "PLA",
+      "note": "Solid; a 3D print with partial infill is lighter"
+    },
+    {
+      "density": 1270.0,
+      "id": "7b298105-a10c-5130-8342-19ba6ca7427f",
+      "name": "PETG",
+      "note": "Solid; a 3D print with partial infill is lighter"
+    },
+    {
+      "density": 1040.0,
+      "id": "b39df6aa-8859-51fe-a2f0-518aecfcb854",
+      "name": "ABS",
+      "note": "Solid; a 3D print with partial infill is lighter"
+    },
+    {
+      "density": 1010.0,
+      "id": "e2c58174-9886-51e5-aafd-d941748afe26",
+      "name": "Nylon PA12",
+      "note": "Solid; a 3D print with partial infill is lighter"
+    },
+    {
+      "density": 2700.0,
+      "id": "abfbbf0e-bc9a-52f3-9163-db0a2c4056bd",
+      "name": "Aluminium 6061",
+      "note": ""
+    },
+    {
+      "density": 7850.0,
+      "id": "daadc5bd-4516-5041-955f-78f8f63db236",
+      "name": "Steel",
+      "note": ""
+    },
+    {
+      "density": 8000.0,
+      "id": "5bbbe3b5-0e62-50fa-86d7-246b80f83d9f",
+      "name": "Stainless steel 304",
+      "note": ""
+    },
+    {
+      "density": 8500.0,
+      "id": "8879a3da-7c64-5140-8e9e-e505019233d0",
+      "name": "Brass",
+      "note": ""
+    },
+    {
+      "density": 1600.0,
+      "id": "346c15b4-5633-5c40-a808-8b9c229094ef",
+      "name": "Carbon fibre (CFRP)",
+      "note": "Solid laminate; a tube's density over its outer volume is lower"
+    }
+  ],
+  "name": "golden",
+  "parts": [
+    {
+      "collision": true,
+      "id": "00000000-0000-0000-0000-00000000000a",
+      "inertial_override": null,
+      "link": "00000000-0000-0000-0000-000000000001",
+      "mass": {
+        "density": 1270.0,
+        "kind": "density",
+        "material": null
+      },
+      "material": null,
+      "mirror": null,
+      "name": "frame",
+      "placement": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "source": {
+        "assembly_path": [
+          "frame"
+        ],
+        "asset": "frame-0123456789ab.step",
+        "kind": "step",
+        "original_path": "/tmp/frame.step",
+        "scale_to_si": 0.001,
+        "sha256": "0123456789ab0123456789ab0123456789ab0123456789ab0123456789ab0123"
+      },
+      "visual": true
+    },
+    {
+      "collision": true,
+      "id": "00000000-0000-0000-0000-00000000000b",
+      "inertial_override": null,
+      "link": "00000000-0000-0000-0000-000000000002",
+      "mass": {
+        "kind": "measured_mass",
+        "mass": 0.012
+      },
+      "material": null,
+      "mirror": {
+        "normal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "point": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "name": "frame-mirror",
+      "placement": {
+        "quat": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "xyz": [
+          0.0,
+          0.0,
+          0.05
+        ]
+      },
+      "source": {
+        "assembly_path": [
+          "frame"
+        ],
+        "asset": "frame-0123456789ab.step",
+        "kind": "step",
+        "original_path": "/tmp/frame.step",
+        "scale_to_si": 0.001,
+        "sha256": "0123456789ab0123456789ab0123456789ab0123456789ab0123456789ab0123"
+      },
+      "visual": true
+    }
+  ],
+  "schema_version": 7
+}

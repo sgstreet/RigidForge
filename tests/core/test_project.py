@@ -49,6 +49,7 @@ GOLDEN_V3 = Path(__file__).parent.parent / "data" / "golden" / "project-v3"
 GOLDEN_V4 = Path(__file__).parent.parent / "data" / "golden" / "project-v4"
 GOLDEN_V5 = Path(__file__).parent.parent / "data" / "golden" / "project-v5"
 GOLDEN_V6 = Path(__file__).parent.parent / "data" / "golden" / "project-v6"
+GOLDEN_V7 = Path(__file__).parent.parent / "data" / "golden" / "project-v7"
 
 
 def _uuid(n: int) -> UUID:
@@ -56,7 +57,7 @@ def _uuid(n: int) -> UUID:
 
 
 def golden_model() -> RobotModel:
-    """A fixed model (fixed IDs): every golden fixture (versions 1 to 6) loads to it."""
+    """A fixed model (fixed IDs): every golden fixture (versions 1 to 7) loads to it."""
     base = Link(id=_uuid(1), name="base")
     arm = Link(
         id=_uuid(2),
@@ -207,7 +208,7 @@ def test_failed_save_keeps_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize(
     ("golden", "version"),
-    [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4), (GOLDEN_V5, 5)],
+    [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4), (GOLDEN_V5, 5), (GOLDEN_V6, 6)],
 )
 def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int) -> None:
     loaded = load_project(golden)
@@ -220,23 +221,33 @@ def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int)
     assert all(j.parent_origin is None and j.child_origin is None for j in loaded.model.joints)
     assert loaded.model.mass_groups == []  # v5, none
     assert [m.name for m in loaded.model.materials][:2] == ["PLA", "PETG"]  # v6, presets
+    assert loaded.model.link_groups == []  # v7, none
 
 
-@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4, GOLDEN_V5])
-def test_older_goldens_resave_as_golden_v6(golden: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4, GOLDEN_V5, GOLDEN_V6])
+def test_older_goldens_resave_as_golden_v7(golden: Path, tmp_path: Path) -> None:
     save_project(load_project(golden).model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V6 / "project.json"
+        GOLDEN_V7 / "project.json"
     ).read_bytes()
 
 
-def test_golden_v6_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
-    loaded = load_project(GOLDEN_V6)
+def test_golden_v7_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
+    loaded = load_project(GOLDEN_V7)
     assert loaded.model == golden_model() and loaded.migrated_from is None
     save_project(loaded.model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V6 / "project.json"
+        GOLDEN_V7 / "project.json"
     ).read_bytes()
+
+
+def test_link_groups_round_trip(tmp_path: Path) -> None:
+    from rigidforge.core.model import LinkGroup
+
+    model = golden_model()
+    model.link_groups = [LinkGroup(id=_uuid(77), name="leg 1", links=[model.links[0].id])]
+    save_project(model, tmp_path / "p.rforge")
+    assert load_project(tmp_path / "p.rforge").model == model
 
 
 def test_migrating_a_file_with_a_library_keeps_it() -> None:

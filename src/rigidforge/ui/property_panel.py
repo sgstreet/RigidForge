@@ -53,6 +53,7 @@ from rigidforge.core.model import (
     JointOrigin,
     JointType,
     Link,
+    LinkGroup,
     Massless,
     MassShare,
     MassSource,
@@ -229,6 +230,8 @@ class PropertyPanel(QScrollArea):
                 self._joint_form(layout, joint)
             elif (found := doc.joint_origin(item_id)) is not None:
                 self._joint_origin_form(layout, found[0], found[1])
+            elif (group := doc.link_group(item_id)) is not None:
+                self._link_group_form(layout, group)
         elif kinds == {ItemKind.PART}:
             parts = [p for p in doc.model.parts if p.id in ids]
             self._part_form(layout, parts)
@@ -832,6 +835,25 @@ class PropertyPanel(QScrollArea):
         form.addRow(_wrapped("Mass is set separately: a part can add mass without a mesh."))
 
     # -- links ---------------------------------------------------------------------------
+
+    def _link_group_form(self, layout: QVBoxLayout, group: LinkGroup) -> None:
+        """A link group (M2 task 26): its name and links, then the shared mass and export
+        editors for every part of its links, so a whole leg is edited at once."""
+        doc = self.document
+        form = self._group(layout, "Link group")
+        self._name_row(form, group.id, group.name)
+        names = [doc.display_name(i) for i in group.links]
+        form.addRow("Links:", _wrapped(", ".join(names) or "none"))
+        form.addRow(
+            _wrapped(
+                "A folder in the project tree. It does not change the exports; select it to "
+                "duplicate, hide or isolate its links together."
+            )
+        )
+        parts = [p for p in doc.model.parts if p.link in set(group.links)]
+        if parts:
+            self._mass_group(layout, parts, f"Mass of its {len(parts)} parts", None)
+            self._export_group(layout, parts, f"Export of its {len(parts)} parts")
 
     def _link_form(self, layout: QVBoxLayout, link: Link) -> None:
         form = self._group(layout, "Link")

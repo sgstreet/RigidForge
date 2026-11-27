@@ -17,7 +17,7 @@ project, whose geometry the window then loads from ``assets/`` in worker process
 hands back through ``add_geometry``.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from enum import StrEnum
 from pathlib import Path
 from uuid import UUID
@@ -30,7 +30,15 @@ from PySide6.QtGui import QUndoStack
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.materials import preset_materials
-from rigidforge.core.model import Joint, JointOrigin, JointType, Link, Part, RobotModel
+from rigidforge.core.model import (
+    Joint,
+    JointOrigin,
+    JointType,
+    Link,
+    LinkGroup,
+    Part,
+    RobotModel,
+)
 from rigidforge.core.model_diff import describe_changes
 from rigidforge.core.project import (
     ProjectError,
@@ -58,6 +66,7 @@ class ItemKind(StrEnum):
     JOINT = "joint"
     PART = "part"
     JOINT_ORIGIN = "joint_origin"
+    LINK_GROUP = "link_group"
 
 
 class ProjectDocument(QObject):
@@ -236,6 +245,8 @@ class ProjectDocument(QObject):
             return ItemKind.PART
         if find_joint_origin(self.model, item_id) is not None:
             return ItemKind.JOINT_ORIGIN
+        if any(group.id == item_id for group in self.model.link_groups):
+            return ItemKind.LINK_GROUP
         return None
 
     def joint_origin(self, origin_id: UUID) -> tuple[Link, JointOrigin] | None:
@@ -267,11 +278,27 @@ class ProjectDocument(QObject):
     def joint(self, joint_id: UUID) -> Joint | None:
         return next((j for j in self.model.joints if j.id == joint_id), None)
 
+    def link_group(self, group_id: UUID) -> LinkGroup | None:
+        return next((g for g in self.model.link_groups if g.id == group_id), None)
+
+    def expand_groups(self, ids: Iterable[UUID]) -> set[UUID]:
+        """``ids`` with each link group replaced by its links (M2 task 26): selecting a
+        group means its links to Duplicate, Hide, Isolate, highlighting and mass."""
+        out: set[UUID] = set()
+        for item_id in ids:
+            group = self.link_group(item_id)
+            out.update(group.links if group is not None else (item_id,))
+        return out
+
     def all_ids(self) -> set[UUID]:
         m = self.model
         origins = {o.id for link in m.links for o in link.joint_origins}
         return (
-            {x.id for x in m.links} | {x.id for x in m.joints} | {x.id for x in m.parts} | origins
+            {x.id for x in m.links}
+            | {x.id for x in m.joints}
+            | {x.id for x in m.parts}
+            | {x.id for x in m.link_groups}
+            | origins
         )
 
     def parts_of_link(self, link_id: UUID) -> list[Part]:
@@ -282,7 +309,12 @@ class ProjectDocument(QObject):
         return [p for p in self.model.parts if p.link is None or p.link not in links]
 
     def display_name(self, item_id: UUID) -> str:
-        item = self.part(item_id) or self.link(item_id) or self.joint(item_id)
+        item = (
+            self.part(item_id)
+            or self.link(item_id)
+            or self.joint(item_id)
+            or self.link_group(item_id)
+        )
         if item is None and (found := find_joint_origin(self.model, item_id)) is not None:
             return found[1].name
         return item.name if item is not None else str(item_id)

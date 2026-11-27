@@ -155,6 +155,15 @@ def describe_changes(before: RobotModel, after: RobotModel) -> list[str]:
         lines.append(f"parts moved between links: {count} from {old_link} to {new_link}")
     for link_name, count in moved.items():
         lines.append(f"part placements changed: {count} in {link_name}")
+    old_groups, new_groups = _by_id(before.link_groups), _by_id(after.link_groups)
+    for group_id in old_groups.keys() - new_groups.keys():
+        lines.append(f"link group removed: {old_groups[group_id].name}")
+    for group_id, group in new_groups.items():
+        previous = old_groups.get(group_id)
+        if previous is None or previous != group:
+            members = ", ".join(name(i) for i in group.links) or "no links"
+            verb = "added" if previous is None else "changed"
+            lines.append(f"link group {verb}: {group.name} ({members})")
     if before.name != after.name:
         lines.append(f"model name: {before.name} -> {after.name}")
     return lines

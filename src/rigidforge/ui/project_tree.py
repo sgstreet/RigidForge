@@ -11,6 +11,10 @@ keeping what the user expanded or collapsed. Selection is two-way with ``Selecti
 selecting rows sets the shared selection, and a selection made elsewhere (the viewport)
 selects the matching part rows and reveals them.
 
+Link groups (M2 task 26) are folders in the Links section, before the ungrouped links;
+selecting one selects the group (its id), which the window expands into its links where
+an action acts on links. A group's checkbox shows and sets its links' visibility.
+
 Link, part, joint and joint origin rows have a checkbox for visibility (``ViewState``);
 unticking hides the item in the viewport (a joint's triad and axis line, a joint origin's
 sphere). A link's joint origins are listed under it in a "Joint origins" group. Parts hidden
@@ -22,9 +26,9 @@ from uuid import UUID
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QPalette, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QTreeView, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyle, QTreeView, QWidget
 
-from rigidforge.core.model import Part
+from rigidforge.core.model import Link, Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.text import cad_material_text
@@ -67,6 +71,8 @@ class ProjectTree(QTreeView):
         self._items: dict[UUID, list[QStandardItem]] = {}
         self._nodes: list[QStandardItem] = []
         """File and sub-assembly rows, whose checkbox summarises their parts."""
+        self._link_groups: list[tuple[QStandardItem, list[UUID]]] = []
+        """Link group rows and their links: the checkbox summarises the links (task 26)."""
         self._groups: dict[str, QStandardItem] = {}
         self._collapsed: set[str] = set()
         self._expanded: set[str] = set()
@@ -89,35 +95,27 @@ class ProjectTree(QTreeView):
             self._model.clear()
             self._items.clear()
             self._nodes.clear()
+            self._link_groups.clear()
             self._groups.clear()
             doc = self.document
             links = self._group(GROUP_LINKS, "Links", len(doc.model.links))
-            for link in doc.model.links:
-                parts = doc.parts_of_link(link.id)
-                empty = not parts and link.inertial_override is None
-                row = self._item(
-                    f"{link.name} (empty)" if empty else link.name, link.id, ItemKind.LINK
+            known = {link.id: link for link in doc.model.links}
+            grouped: set[UUID] = set()
+            for group in doc.model.link_groups:
+                members = [known[i] for i in group.links if i in known and i not in grouped]
+                grouped.update(lk.id for lk in members)
+                row = self._item(f"{group.name} ({len(members)})", group.id, ItemKind.LINK_GROUP)
+                row.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
+                row.setToolTip(
+                    f"Link group {group.name}: " + (", ".join(lk.name for lk in members) or "empty")
                 )
-                if empty:
-                    row.setForeground(
-                        QApplication.palette().brush(QPalette.ColorRole.PlaceholderText)
-                    )
-                    row.setToolTip(
-                        "No parts and no inertial override: this link has no mass.\n"
-                        "Fine for a frame-only link; a moving link needs parts or an override."
-                    )
-                if link.joint_origins:
-                    origins = QStandardItem(f"Joint origins ({len(link.joint_origins)})")
-                    origins.setData("group", KIND_ROLE)
-                    origins.setData(f"origins:{link.id}", ID_ROLE)
-                    origins.setFlags(Qt.ItemFlag.ItemIsEnabled)
-                    for origin in link.joint_origins:
-                        origins.appendRow(self._item(origin.name, origin.id, ItemKind.JOINT_ORIGIN))
-                    row.appendRow(origins)
-                files = self._add_by_file(row, parts, scope=f"link:{link.id}:", file_rows=False)
-                if files and not empty:
-                    row.setToolTip("From " + ", ".join(files))
+                for link in members:
+                    row.appendRow(self._link_row(link))
+                self._link_groups.append((row, [lk.id for lk in members]))
                 links.appendRow(row)
+            for link in doc.model.links:
+                if link.id not in grouped:
+                    links.appendRow(self._link_row(link))
             joints = self._group(GROUP_JOINTS, "Joints", len(doc.model.joints))
             for joint in doc.model.joints:
                 parent, child = doc.display_name(joint.parent), doc.display_name(joint.child)
@@ -133,6 +131,31 @@ class ProjectTree(QTreeView):
             self._syncing = False
         self._refresh_checks()
         self._select_ids(self.selection.ids)
+
+    def _link_row(self, link: Link) -> QStandardItem:
+        """A link's row, with its joint origins and parts below it."""
+        doc = self.document
+        parts = doc.parts_of_link(link.id)
+        empty = not parts and link.inertial_override is None
+        row = self._item(f"{link.name} (empty)" if empty else link.name, link.id, ItemKind.LINK)
+        if empty:
+            row.setForeground(QApplication.palette().brush(QPalette.ColorRole.PlaceholderText))
+            row.setToolTip(
+                "No parts and no inertial override: this link has no mass.\n"
+                "Fine for a frame-only link; a moving link needs parts or an override."
+            )
+        if link.joint_origins:
+            origins = QStandardItem(f"Joint origins ({len(link.joint_origins)})")
+            origins.setData("group", KIND_ROLE)
+            origins.setData(f"origins:{link.id}", ID_ROLE)
+            origins.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            for origin in link.joint_origins:
+                origins.appendRow(self._item(origin.name, origin.id, ItemKind.JOINT_ORIGIN))
+            row.appendRow(origins)
+        files = self._add_by_file(row, parts, scope=f"link:{link.id}:", file_rows=False)
+        if files and not empty:
+            row.setToolTip("From " + ", ".join(files))
+        return row
 
     def _group(self, key: str, title: str, count: int) -> QStandardItem:
         item = QStandardItem(f"{title} ({count})")
@@ -150,7 +173,14 @@ class ProjectTree(QTreeView):
         item.setData(str(item_id), ID_ROLE)
         item.setData(kind.value, KIND_ROLE)
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-        if kind in (ItemKind.LINK, ItemKind.PART, ItemKind.JOINT, ItemKind.JOINT_ORIGIN):
+        checkable = (
+            ItemKind.LINK,
+            ItemKind.PART,
+            ItemKind.JOINT,
+            ItemKind.JOINT_ORIGIN,
+            ItemKind.LINK_GROUP,
+        )
+        if kind in checkable:
             flags |= Qt.ItemFlag.ItemIsUserCheckable
             item.setCheckState(Qt.CheckState.Checked)
         item.setFlags(flags)
@@ -245,7 +275,7 @@ class ProjectTree(QTreeView):
         try:
             for item_id, items in self._items.items():
                 for item in items:
-                    if not item.isCheckable():
+                    if not item.isCheckable() or item.data(KIND_ROLE) == ItemKind.LINK_GROUP:
                         continue
                     own = Qt.CheckState.Unchecked if item_id in hidden else Qt.CheckState.Checked
                     if item.checkState() != own:
@@ -253,8 +283,10 @@ class ProjectTree(QTreeView):
                     if item.data(KIND_ROLE) == ItemKind.PART.value:
                         shown = self.view_state.is_shown(model, item_id)
                         item.setForeground(normal if shown else grey)
-            for node in self._nodes:
-                ids = [UUID(str(v)) for v in node.data(PARTS_ROLE) or []]
+            summaries = [
+                (node, [UUID(str(v)) for v in node.data(PARTS_ROLE) or []]) for node in self._nodes
+            ]
+            for node, ids in [*summaries, *self._link_groups]:
                 hidden_count = sum(1 for i in ids if i in hidden)
                 if hidden_count == 0:
                     state = Qt.CheckState.Checked
@@ -270,8 +302,12 @@ class ProjectTree(QTreeView):
     def _on_item_changed(self, item: QStandardItem) -> None:
         if self._syncing or not item.isCheckable():
             return
-        if item.data(KIND_ROLE) == ASSEMBLY:
-            ids = {UUID(str(v)) for v in item.data(PARTS_ROLE) or []}
+        kind = item.data(KIND_ROLE)
+        if kind in (ASSEMBLY, ItemKind.LINK_GROUP.value):
+            if kind == ASSEMBLY:
+                ids = {UUID(str(v)) for v in item.data(PARTS_ROLE) or []}
+            else:
+                ids = next((set(m) for row, m in self._link_groups if row is item), set())
             if item.checkState() == Qt.CheckState.Unchecked:
                 self.view_state.hide(ids)
             else:  # ticking a partial or empty box shows them all

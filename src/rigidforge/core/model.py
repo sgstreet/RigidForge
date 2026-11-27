@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -316,6 +316,17 @@ class MeasuredGroup(_Model):
     extensions: Extensions = Field(default_factory=Extensions)
 
 
+class LinkGroup(_Model):
+    """A named folder of links in the project tree, for example "leg 1" holding a coxa,
+    femur and tibia link (schema 7, M2 task 26). Organisational only: exporters ignore it.
+    A link is in at most one group; a group need not follow the joint tree."""
+
+    id: UUID = Field(default_factory=_new_id)
+    name: str
+    links: list[UUID] = Field(default_factory=list[UUID])
+    extensions: Extensions = Field(default_factory=Extensions)
+
+
 # --- Robot -------------------------------------------------------------------------------
 
 
@@ -332,11 +343,24 @@ class RobotModel(_Model):
     materials: list[Material] = Field(default_factory=list[Material])
     """The project's material library (schema 6); new GUI projects and migrated files
     start with ``core.materials.preset_materials``."""
+    link_groups: list[LinkGroup] = Field(default_factory=list[LinkGroup])
+    """Named groups of links shown as folders in the tree (schema 7); organisational only."""
     extensions: Extensions = Field(default_factory=Extensions)
 
     def mass_group_of(self, part_id: UUID) -> "MeasuredGroup | None":
         """The measured group this part belongs to, if any."""
         return next((g for g in self.mass_groups if part_id in g.parts), None)
+
+    def link_group_of(self, link_id: UUID) -> "LinkGroup | None":
+        """The link group this link belongs to, if any."""
+        return next((g for g in self.link_groups if link_id in g.links), None)
+
+    def link_group(self, group_id: UUID) -> LinkGroup:
+        """Return the link group with this ID. Raises ``KeyError`` if there is none."""
+        for group in self.link_groups:
+            if group.id == group_id:
+                return group
+        raise KeyError(group_id)
 
     def link(self, link_id: UUID) -> Link:
         """Return the link with this ID. Raises ``KeyError`` if there is none."""

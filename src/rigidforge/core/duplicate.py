@@ -13,7 +13,10 @@ link below them with ``with_subtrees``):
 - a joint from a link outside the selection into it (a leg's coxa joint from the body),
   so the copy hangs off the same parent at the same place, still on the same parent joint
   origin; the user then moves it with the joint's Parent origin choice;
-- measured groups whose parts are all copied.
+- measured groups whose parts are all copied;
+- link groups whose links are all copied (M2 task 26): the copy is a new group of the
+  copied links, named by the rule; when that name is taken (the rule often renames only
+  link prefixes) a number at its end is counted up instead (``leg 1`` to ``leg 2``).
 
 Joints from the selection to links outside it are not copied (those links would get a
 second parent), nor are loop constraints. Every id is new, and references inside the copy
@@ -21,6 +24,7 @@ second parent), nor are loop constraints. Every id is new, and references inside
 Links, joints and joint origins are renamed by a ``RenameRule`` and must come out unique.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
@@ -57,6 +61,7 @@ class DuplicatePlan:
     joint_origins: tuple[tuple[str, str], ...]
     part_count: int
     problems: tuple[str, ...]
+    link_groups: tuple[tuple[str, str], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -95,6 +100,33 @@ def _copied_joints(model: RobotModel, selected: set[UUID]) -> list[UUID]:
     return [j.id for j in model.joints if j.child in selected]
 
 
+def _free_group_name(name: str, taken: set[str]) -> str:
+    """``name`` if free, else its trailing number counted up (``leg 1`` to ``leg 2``), or
+    `` 2``, `` 3``, ... added."""
+    if name not in taken:
+        return name
+    match = re.fullmatch(r"(.*?)(\d+)", name)
+    stem, n = (match.group(1), int(match.group(2))) if match else (f"{name} ", 1)
+    n += 1
+    while f"{stem}{n}" in taken:
+        n += 1
+    return f"{stem}{n}"
+
+
+def _group_renames(
+    model: RobotModel, selected: set[UUID], rule: RenameRule
+) -> list[tuple[UUID, str, str]]:
+    """(group id, old name, new name) for each link group whose links are all copied."""
+    taken = {g.name for g in model.link_groups}
+    out: list[tuple[UUID, str, str]] = []
+    for group in model.link_groups:
+        if group.links and all(lid in selected for lid in group.links):
+            new = _free_group_name(rule.apply(group.name).strip() or group.name, taken)
+            taken.add(new)
+            out.append((group.id, group.name, new))
+    return out
+
+
 def plan_duplicate(model: RobotModel, link_ids: Iterable[UUID], rule: RenameRule) -> DuplicatePlan:
     """The copies' names and any problem (a name that is empty, unchanged and so taken, or
     used twice), without changing the model."""
@@ -131,6 +163,7 @@ def plan_duplicate(model: RobotModel, link_ids: Iterable[UUID], rule: RenameRule
         tuple(renames["joint origin"]),
         parts,
         tuple(dict.fromkeys(problems)),
+        tuple((old, new) for _id, old, new in _group_renames(model, selected, rule)),
     )
 
 
@@ -138,7 +171,7 @@ def duplicate_links(
     model: RobotModel, link_ids: Iterable[UUID], rule: RenameRule
 ) -> dict[UUID, UUID]:
     """Copy the links (see the module docstring) and return old id to new id for every
-    link, joint, joint origin, part and measured group copied. Raises ``EditError`` (and
+    link, joint, joint origin, part, measured group and link group copied. Raises ``EditError`` (and
     changes nothing) if the plan has problems."""
     selected = _selection(model, link_ids)
     plan = plan_duplicate(model, selected, rule)
@@ -187,5 +220,12 @@ def duplicate_links(
             copy.name = rule.apply(group.name)
             copy.parts = [ids[pid] for pid in group.parts]
             model.mass_groups.append(copy)
+    for group_id, _old, new in _group_renames(model, selected, rule):
+        group = model.link_group(group_id)
+        copy = group.model_copy(deep=True)
+        copy.id = new_id(group.id)
+        copy.name = new
+        copy.links = [ids[lid] for lid in group.links]
+        model.link_groups.append(copy)
     refresh_linked_joints(model)
     return ids

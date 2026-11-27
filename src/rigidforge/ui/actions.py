@@ -59,6 +59,17 @@ class EditActions(QObject):
         self.duplicate.setToolTip(
             "Copy the selected links with their joints, joint origins and parts, renamed"
         )
+        self.group_links = self._action(
+            "&Group Links", "action_group_links", self.do_group_links, "Ctrl+G"
+        )
+        self.group_links.setToolTip(
+            "Put the selected links in a new link group, a folder in the tree (rename it with F2)"
+        )
+        self.ungroup = self._action("Ung&roup", "action_ungroup", self.do_ungroup, "Ctrl+Shift+G")
+        self.ungroup.setToolTip(
+            "Delete the selected link groups, keeping their links, or take the selected "
+            "links out of their groups"
+        )
         self.choose_duplicate: Callable[[RobotModel, list[UUID]], DuplicateRequest | None] = (
             self._ask_duplicate
         )
@@ -83,13 +94,21 @@ class EditActions(QObject):
 
     # -- selection helpers ---------------------------------------------------------------
 
-    def _of_kind(self, kind: ItemKind) -> list[UUID]:
+    def _of_kind(self, kind: ItemKind, expand: bool = False) -> list[UUID]:
+        """Selected items of one kind, in model order. With ``expand``, a selected link
+        group stands for its links (task 26)."""
         doc = self.document
-        origins = [o.id for link in doc.model.links for o in link.joint_origins]
-        ordered = [x.id for x in (*doc.model.links, *doc.model.joints, *doc.model.parts)]
+        m = doc.model
+        origins = [o.id for link in m.links for o in link.joint_origins]
+        ordered = [x.id for x in (*m.links, *m.joints, *m.parts, *m.link_groups)]
         ordered += origins
-        chosen = self.selection.ids
+        chosen = doc.expand_groups(self.selection.ids) if expand else self.selection.ids
         return [i for i in ordered if i in chosen and doc.kind_of(i) == kind]
+
+    def _grouped_links(self) -> list[UUID]:
+        """Selected links that are in a link group."""
+        model = self.document.model
+        return [i for i in self._of_kind(ItemKind.LINK) if model.link_group_of(i) is not None]
 
     def update_enabled(self, *_: object) -> None:
         parts = self._of_kind(ItemKind.PART)
@@ -98,7 +117,9 @@ class EditActions(QObject):
         self.unassign.setEnabled(bool(assigned))
         self.remove.setEnabled(bool(self.selection.ids))
         self.rename.setEnabled(len(self.selection.ids) == 1)
-        self.duplicate.setEnabled(bool(self._of_kind(ItemKind.LINK)))
+        self.duplicate.setEnabled(bool(self._of_kind(ItemKind.LINK, expand=True)))
+        self.group_links.setEnabled(bool(self._of_kind(ItemKind.LINK)))
+        self.ungroup.setEnabled(bool(self._of_kind(ItemKind.LINK_GROUP) or self._grouped_links()))
 
     def _run[T](self, text: str, edit: Callable[[RobotModel], T]) -> T | None:
         try:
@@ -161,10 +182,13 @@ class EditActions(QObject):
         links = self._of_kind(ItemKind.LINK)
         parts = self._of_kind(ItemKind.PART)
         origins = self._of_kind(ItemKind.JOINT_ORIGIN)
-        if not (joints or links or parts or origins):
+        groups = self._of_kind(ItemKind.LINK_GROUP)  # their links stay
+        if not (joints or links or parts or origins or groups):
             return
 
         def edit(model: RobotModel) -> None:
+            for group in groups:
+                edits.remove_link_group(model, group)
             for origin in origins:  # before their links, which would take them along
                 edits.remove_joint_origin(model, origin)
             for joint in joints:
@@ -173,7 +197,7 @@ class EditActions(QObject):
                 edits.remove_link(model, link)
             edits.remove_parts(model, parts)
 
-        count = len(joints) + len(links) + len(parts) + len(origins)
+        count = len(joints) + len(links) + len(parts) + len(origins) + len(groups)
         self._run(f"Delete {count} item{'s' if count != 1 else ''}", edit)
 
     def do_rename(self, new_name: str | None = None) -> None:
@@ -198,9 +222,10 @@ class EditActions(QObject):
         return dialog.request() if dialog.exec() == DuplicateDialog.DialogCode.Accepted else None
 
     def do_duplicate(self) -> list[UUID]:
-        """Edit > Duplicate: copy the selected links (and, by default, those below them) as
-        one undo step, then select the copies. Returns the new links."""
-        links = self._of_kind(ItemKind.LINK)
+        """Edit > Duplicate: copy the selected links (a selected link group stands for its
+        links; optionally those below them too) as one undo step, then select the copies (a
+        copied group rather than its links). Returns the new links."""
+        links = self._of_kind(ItemKind.LINK, expand=True)
         if not links:
             return []
         request = self.choose_duplicate(self.document.model, links)
@@ -214,8 +239,45 @@ class EditActions(QObject):
         if ids is None:
             return []
         copies = [ids[old] for old in request.links]
-        self.selection.set(set(copies))
+        model = self.document.model
+        new_groups = {g.id for g in model.link_groups if g.id in set(ids.values())}
+        in_new_group = {lid for g in model.link_groups if g.id in new_groups for lid in g.links}
+        self.selection.set(new_groups | {c for c in copies if c not in in_new_group})
         return copies
+
+    def do_group_links(self) -> UUID | None:
+        """Edit > Group Links: a new link group of the selected links, then select it."""
+        links = self._of_kind(ItemKind.LINK)
+        if not links:
+            return None
+        group = self._run("Group links", lambda m: edits.add_link_group(m, links))
+        if group is None:
+            return None
+        self.selection.set({group.id})
+        return group.id
+
+    def do_move_to_group(self, group_id: UUID) -> None:
+        links = self._of_kind(ItemKind.LINK)
+        name = self.document.display_name(group_id)
+        self._run(f"Move to {name}", lambda m: edits.move_to_link_group(m, links, group_id))
+
+    def do_ungroup(self) -> None:
+        """Edit > Ungroup: delete the selected groups (keeping their links, which become
+        the selection) and take the selected links out of their groups."""
+        groups = self._of_kind(ItemKind.LINK_GROUP)
+        links = self._grouped_links()
+        if not (groups or links):
+            return
+        doc = self.document
+        freed = doc.expand_groups(groups) | set(links)
+
+        def edit(model: RobotModel) -> None:
+            for group in groups:
+                edits.remove_link_group(model, group)
+            edits.move_to_link_group(model, links, None)
+
+        self._run("Ungroup", edit)
+        self.selection.set(freed & doc.all_ids())
 
     # -- menus ---------------------------------------------------------------------------
 
@@ -228,5 +290,7 @@ class EditActions(QObject):
         menu.addAction(self.unassign)
         menu.addSeparator()
         menu.addAction(self.duplicate)
+        menu.addAction(self.group_links)
+        menu.addAction(self.ungroup)
         menu.addAction(self.rename)
         menu.addAction(self.remove)

@@ -40,6 +40,7 @@ from rigidforge.core.model import (
     JointOrigin,
     JointType,
     Link,
+    LinkGroup,
     MassShare,
     Material,
     MeasuredGroup,
@@ -89,12 +90,12 @@ def _joint(model: RobotModel, joint_id: UUID) -> Joint:
     raise EditError(f"no joint {joint_id}")
 
 
-def find_item(model: RobotModel, item_id: UUID) -> Link | Joint | Part:
-    for items in (model.links, model.joints, model.parts):
+def find_item(model: RobotModel, item_id: UUID) -> Link | Joint | Part | LinkGroup:
+    for items in (model.links, model.joints, model.parts, model.link_groups):
         for item in items:
             if item.id == item_id:
                 return item
-    raise EditError(f"no link, joint or part {item_id}")
+    raise EditError(f"no link, joint, part or link group {item_id}")
 
 
 def _pose(matrix: NDArray[np.float64]) -> Pose:
@@ -128,6 +129,70 @@ def remove_link(model: RobotModel, link_id: UUID) -> None:
     model.loop_constraints = [
         c for c in model.loop_constraints if link_id not in (c.link_a, c.link_b)
     ]
+    for group in model.link_groups:  # the group stays, even if this empties it
+        group.links = [lid for lid in group.links if lid != link_id]
+
+
+# --- link groups (M2 task 26) --------------------------------------------------------------
+
+
+def _link_group(model: RobotModel, group_id: UUID) -> LinkGroup:
+    for group in model.link_groups:
+        if group.id == group_id:
+            return group
+    raise EditError(f"no link group {group_id}")
+
+
+def suggest_group_name(model: RobotModel, link_ids: Iterable[UUID]) -> str:
+    """A free name for a new group of these links: their names' shared start without a
+    trailing ``_``, ``-`` or space (``l1`` for ``l1_coxa`` and ``l1_femur``), else
+    ``group``."""
+    wanted = set(link_ids)
+    names = [lk.name for lk in model.links if lk.id in wanted]
+    shared = ""
+    if len(names) > 1:
+        first, last = min(names), max(names)
+        n = 0
+        while n < min(len(first), len(last)) and first[n] == last[n]:
+            n += 1
+        shared = first[:n].rstrip("_- ")
+    return unique_name((g.name for g in model.link_groups), shared or "group")
+
+
+def add_link_group(model: RobotModel, link_ids: Iterable[UUID], name: str = "") -> LinkGroup:
+    """Group these links under a new, uniquely named group (``suggest_group_name`` when
+    ``name`` is empty). A link is in at most one group, so they leave any group they were
+    in. The group lists them in model order."""
+    ids = list(dict.fromkeys(link_ids))
+    for link_id in ids:
+        _link(model, link_id)
+    name = name.strip() or suggest_group_name(model, ids)
+    if any(g.name == name for g in model.link_groups):
+        raise EditError(f"name {name!r} is already used")
+    group = LinkGroup(name=name)
+    model.link_groups.append(group)
+    move_to_link_group(model, ids, group.id)
+    return group
+
+
+def move_to_link_group(model: RobotModel, link_ids: Iterable[UUID], group_id: UUID | None) -> None:
+    """Put links in a group (out of any other), or out of every group with ``None``."""
+    ids = set(link_ids)
+    for link_id in ids:
+        _link(model, link_id)
+    target = _link_group(model, group_id) if group_id is not None else None
+    for group in model.link_groups:
+        if group is not target:
+            group.links = [lid for lid in group.links if lid not in ids]
+    if target is not None:
+        members = set(target.links) | ids
+        target.links = [lk.id for lk in model.links if lk.id in members]
+
+
+def remove_link_group(model: RobotModel, group_id: UUID) -> None:
+    """Delete a group; its links stay, ungrouped."""
+    _link_group(model, group_id)
+    model.link_groups = [g for g in model.link_groups if g.id != group_id]
 
 
 # --- parts ---------------------------------------------------------------------------------
@@ -504,6 +569,8 @@ def set_fields(model: RobotModel, item_id: UUID, **changes: Any) -> None:
             others = {lk.name for lk in model.links if lk.id != item_id}
         elif isinstance(item, Joint):
             others = {j.name for j in model.joints if j.id != item_id}
+        elif isinstance(item, LinkGroup):
+            others = {g.name for g in model.link_groups if g.id != item_id}
         if name in others:
             raise EditError(f"name {name!r} is already used")
     original = item.model_copy(deep=True)

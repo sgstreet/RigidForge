@@ -99,7 +99,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 23 | Context menus and shortcuts for every action | DONE (needs GUI check; commit "M2 task 23: context menus, shortcuts, Open Recent") |
 | 24 | Ctrl+C stops the GUI | DONE (needs GUI check; commit "M2 task 24: Ctrl+C stops the GUI") |
 | 25 | Faster project and STEP loading | DONE (needs GUI check; commit "M2 task 25: geometry cache and faster loading") |
-| 26 | Link groups in the project tree | TODO |
+| 26 | Link groups in the project tree | DONE (needs GUI check; commit "M2 task 26: link groups") |
 | 27 | GNOME-like look (moved last) | TODO (open before starting: how far to go) |
 
 ## M1 status (done, tag `m1`)
@@ -421,6 +421,16 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - [ ] Delete the project's `cache/` folder: it opens as before (at the first-open speed) and rebuilds the cache.
 - [ ] A cache copied from another user's machine is ignored (opens at the first-open speed, then rebuilt): optional.
 
+### M2 task 26: link groups
+
+- [ ] Select the coxa, femur and tibia links, press Ctrl+G (or right-click > Group Links): a folder row with a folder icon appears at the top of Links, named from the links' shared prefix (or "group"), holding the three links; it is selected, and F2 renames it (try "leg 1").
+- [ ] Click the group row: its links' parts are highlighted in the viewport, and Properties shows the group's name, its links, and one Mass editor and one Export editor for all their parts.
+- [ ] With the group selected: H hides its links, Shift+H isolates them; the group's checkbox unticks and reticks all three, and shows a partial tick when only some are hidden.
+- [ ] Right-click the group: Duplicate, Ungroup, Hide, Isolate, Rename, Delete. Delete removes only the folder (the links stay, ungrouped); Ctrl+Z brings it back.
+- [ ] Right-click a link: Group Links, Move to Group (lists the groups), and Ungroup when the link is in a group.
+- [ ] Duplicate the group (Ctrl+D) with the rename rule for the link prefix: the preview lists "Link groups (1)" with "leg 1" to "leg 2", and after Duplicate the new group "leg 2" is selected, holding the copies.
+- [ ] Save, close and reopen: the groups come back. Exports are unchanged by grouping.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -553,3 +563,4 @@ Task 1 result 2026-11-17 (user, in chat): "it appears to work, but is ugly still
 - 2026-11-26: user request: the GNOME look moved to the end as task 27; Ctrl+C, faster loading and link groups renumbered 24, 25 and 26 (earlier log entries keep the old numbers). Doc-only change.
 - 2026-11-26: task 24 done: Ctrl+C and SIGTERM close the GUI quietly (`SignalBridge`: wakeup fd and socket notifier; `quit_quietly`: recovery file, workspace, lock, workers; a second signal exits at once); workers ignore SIGINT. Tests: 4 new, one end to end with a real process group. All checks pass (672 passed, 1 skipped). Next: task 25 (faster loading).
 - 2026-11-26: task 25 done: measured the stages (design doc); a signed geometry cache in cache/geometry (hexapod project open 2.08 s cold, 0.59 s warm), face edges computed in the worker, part actors added without pyvista's O(n^2) naming. Tests: 8 new, 1 updated. All checks pass (680 passed, 1 skipped). Next: task 26 (link groups).
+- 2026-11-26: task 26 done: link groups (schema 7, `RobotModel.link_groups`, migration and golden project-v7, `bad_link_group` warnings), edits to group, move, ungroup, delete and rename, duplicated with a counted-up name; tree folders whose selection stands for their links in Duplicate, Hide, Isolate, highlight and mass; Edit > Group Links (Ctrl+G) and Ungroup (Ctrl+Shift+G); group properties with the shared mass editor. Exports unchanged. Tests: 19 new, 2 files updated. All checks pass (701 passed, 1 skipped). Next: task 27 (GNOME look), which needs your decision on how far to go.

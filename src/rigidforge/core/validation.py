@@ -93,6 +93,9 @@ class IssueCode(StrEnum):
     density linked to a material that is not in the library (schema 6)."""
     BAD_MASS_GROUP = "bad_mass_group"
     """A measured group with a bad mass, an unknown or shared part, or under two parts."""
+    BAD_LINK_GROUP = "bad_link_group"
+    """A link group with an empty or repeated name, an unknown link, or a link that is in
+    two groups (schema 7). A warning only: groups do not reach the exports."""
     MASS_PROPERTIES_FAILED = "mass_properties_failed"
     """Mass properties could not be computed (physics, not ``validate``; M2 task 11)."""
     GEOMETRY_NOT_LOADED = "geometry_not_loaded"
@@ -145,6 +148,7 @@ def validate(model: RobotModel) -> ValidationReport:
     issues.extend(_check_loop_constraints(model))
     issues.extend(_check_mass_groups(model))
     issues.extend(_check_materials(model))
+    issues.extend(_check_link_groups(model))
     return ValidationReport(tuple(issues))
 
 
@@ -245,6 +249,7 @@ def _check_ids(model: RobotModel) -> Iterator[Issue]:
         *model.loop_constraints,
         *origins,
         *model.mass_groups,
+        *model.link_groups,
     ]
     for item in items:
         if item.id in seen:
@@ -588,3 +593,34 @@ def _check_materials(model: RobotModel) -> Iterator[Issue]:
                 "its density is kept",
                 part.id,
             )
+
+
+def _check_link_groups(model: RobotModel) -> Iterator[Issue]:
+    """Link groups (schema 7): names non-empty and unique, known links, and no link in two
+    groups (the GUI never makes these; a hand-edited file might)."""
+    known = {link.id for link in model.links}
+    names: set[str] = set()
+    seen: dict[UUID, str] = {}
+    for group in model.link_groups:
+        if not group.name.strip():
+            yield _warn(IssueCode.BAD_LINK_GROUP, "a link group has an empty name", group.id)
+        elif group.name in names:
+            yield _warn(
+                IssueCode.BAD_LINK_GROUP, f"link group {group.name!r} is listed twice", group.id
+            )
+        names.add(group.name)
+        unknown = [lid for lid in group.links if lid not in known]
+        if unknown:
+            yield _warn(
+                IssueCode.BAD_LINK_GROUP,
+                f"link group {group.name!r} lists {len(unknown)} links that do not exist",
+                group.id,
+            )
+        for lid in group.links:
+            if lid in seen and seen[lid] != group.name:
+                yield _warn(
+                    IssueCode.BAD_LINK_GROUP,
+                    f"a link is in link groups {seen[lid]!r} and {group.name!r}",
+                    lid,
+                )
+            seen[lid] = group.name
