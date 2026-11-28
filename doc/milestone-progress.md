@@ -4,11 +4,13 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M2 (GUI over the M1 core)
 - **Branch:** `m2-gui`
-- **Status:** READY
+- **Status:** BLOCKED
 
 ## Pending question
 
-(none)
+2026-11-28, M2 close-out: every M2 task (1 to 28) is done and the "Done =" definition passes headless, end to end (`tests/ui/test_m2_done.py`; details in the run log). What a headless run cannot show is still your GUI check: the per-task checklists below have no boxes ticked yet. Merge `m2-gui` into `main`, tag it `m2`, and start M3 (remaining formats and CAD workflow, `doc/milestones.md`)? Recommended: tick (or skim) the checklists for tasks 27, 28 and the 2026-11-28 joint display setting, which have not been used in the GUI yet, then merge and tag yourself (the loop does not merge, tag or push), and create `m3-formats` from `main`. M3 has open items to settle first: the Isaac Sim version and its USD layer conventions, the xacro import semantics, and the CAD re-import matching rules.
+
+Answer:
 
 ## Answered questions
 
@@ -608,3 +610,5 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-27: answer "stylesheet over Fusion" applied. Task 28 done: GNOME-like stylesheet over Fusion built from the desktop palette (the portal already gives accent, font, icons and GNOME button order), arrow SVGs for combo and spin boxes, question-box buttons placed by role, themed folder icon, Settings > Appearance > Look to switch back to plain Fusion. Tests: 3 new (test_style), 3 updated. All checks pass (720 passed, 1 skipped). Every M2 task is now done: next run checks the M2 done definition and asks about merging.
 - 2026-11-28: user report: in the GNOME look the position and orientation fields were blank with a sliver at the left. Cause: Qt gives a styled spin box without arrow buttons a 1 px text field; fixed with explicit zero-width button subcontrols for `NoButtons` spin boxes. Test added. All checks pass (721 passed, 1 skipped). Uncommitted.
 - 2026-11-28: user request: a display setting for joints showing only the white motion axis. Added Settings > Viewport > Joints (`ViewOptions.joint_glyph`: frame and motion axis, or motion axis only with a selected joint's frame). Test added. All checks pass (722 passed, 1 skipped).
+- 2026-11-28: user question: why is the hexapod tibia tilted about 2°? Found: its geometry is oriented -3° about y (pitch), from three mouse-wheel ticks over the Orient geometry pitch field (action log, 2026-11-25 16:09:31); Reset to CAD fixes it. A wheel guard (number fields ignore the wheel until clicked into) was tried and removed at the user's request: do not add one again.
+- 2026-11-28: M2 close-out. "Done =" checked clause by clause in one headless test through the main window (`tests/ui/test_m2_done.py`): two hexapod STEP files import in worker processes while the event loop runs; the tree and viewport hold every part; a part and a face select and show; a link per file and a revolute joint snapped to the servo spline and horn bore cylinders (axis along z); joint limits, density for every part and a measured mass edited in the property panel, with mass, CoM, inertia and validation following live; undo and redo; Save As, close, reopen with the same model and the camera restored; URDF and MJCF exported from the dialog in a worker, MuJoCo compiles the MJCF and yourdfpy loads the URDF. ruff, format, pyright and pytest pass (723 passed, 1 skipped). Not covered headless (the user's GUI check): the picture itself, real mouse picking, dock layout on screen. Beyond the definition: joint origins, joint sliders, recovery and locking, materials, duplicates, link groups, view cube, geometry cache, the headless app layer, the GNOME look. CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
