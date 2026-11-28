@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.app import collision as collision_view
 from rigidforge.app.action_log import action
 from rigidforge.app.joints import JointSpec
 from rigidforge.app.mating import (
@@ -76,6 +77,7 @@ from rigidforge.importers.tessellation import DEFAULT_ANGULAR_DEFLECTION, DEFAUL
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
 from rigidforge.ui.actions import EditActions
+from rigidforge.ui.collision import CollisionComputer
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.export_dialog import ExportDialog, Exporter, ExportSettings
 from rigidforge.ui.joint_dialog import JointDialog
@@ -251,6 +253,7 @@ class MainWindow(QMainWindow):
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
         self.files = ProjectFiles(self)
         self.exporter = Exporter(self)
+        self.collisions = CollisionComputer(self)
         self._dirty = False
         self.document.undo_stack.on_clean_changed.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
@@ -301,6 +304,7 @@ class MainWindow(QMainWindow):
             dock.setWidget(self.tree)
         elif spec.key == "properties":
             self.properties = PropertyPanel(self.document, self.selection, spec.empty_text)
+            self.properties.compute_collisions.connect(lambda ids: self.collisions.compute(ids))
             dock.setWidget(self.properties)
         elif spec.key == "joints":
             self.joint_sliders = JointSliders(self.document, spec.empty_text)
@@ -461,6 +465,15 @@ class MainWindow(QMainWindow):
         )
         self.mass_action.toggled.connect(lambda _on: self._update_mass_marks())
         view_menu.addAction(self.mass_action)
+        self.collision_action = QAction("Show &Collision Shapes", self)
+        self.collision_action.setObjectName("action_collision_shapes")
+        self.collision_action.setCheckable(True)
+        self.collision_action.setShortcut(QKeySequence("C"))
+        self.collision_action.setToolTip(
+            "Each part's computed convex hull or pieces, drawn see-through (M3 task 4)"
+        )
+        self.collision_action.toggled.connect(lambda _on: self.update_collision_shapes())
+        view_menu.addAction(self.collision_action)
         view_menu.addSeparator()
         self.reset_camera_action = QAction("Reset &Camera", self)
         self.reset_camera_action.setObjectName("action_reset_camera")
@@ -692,7 +705,12 @@ class MainWindow(QMainWindow):
             else:
                 section(self.reset_camera_action)
                 show = menu.addMenu("Show")
-                for item in (self.joint_origins_action, self.link_origins_action, self.mass_action):
+                for item in (
+                    self.joint_origins_action,
+                    self.link_origins_action,
+                    self.mass_action,
+                    self.collision_action,
+                ):
                     show.addAction(item)
             section(self.unhide_action)
             return menu
@@ -1010,6 +1028,17 @@ class MainWindow(QMainWindow):
         self._sync_joint_origins()
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
         self._refresh_physics()
+        self.update_collision_shapes()
+
+    def update_collision_shapes(self) -> None:
+        """View > Show Collision Shapes: draw the parts' computed hulls or pieces."""
+        show = self.collision_action.isChecked()
+        if show:
+            doc = self.document
+            self.viewport.set_collision_shapes(
+                collision_view.display_pieces(doc.project_dir, doc.model.parts)
+            )
+        self.viewport.set_show_collision_shapes(show)
 
     def _on_pose_changed(self) -> None:
         """The joint preview moved (task 12): redraw everything that sits in the world."""
@@ -1596,6 +1625,7 @@ class MainWindow(QMainWindow):
                 "show_link_origins": self.link_origins_action.isChecked(),
                 "show_joint_origins": self.joint_origins_action.isChecked(),
                 "show_mass_properties": self.mass_action.isChecked(),
+                "show_collision_shapes": self.collision_action.isChecked(),
                 "joint_sliders": dict(self.document.joint_positions),
             }
         )
@@ -1615,6 +1645,7 @@ class MainWindow(QMainWindow):
         self.link_origins_action.setChecked(workspace.show_link_origins)
         self.joint_origins_action.setChecked(workspace.show_joint_origins)
         self.mass_action.setChecked(workspace.show_mass_properties)
+        self.collision_action.setChecked(workspace.show_collision_shapes)
         self.document.set_joint_positions(dict(workspace.joint_sliders))
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")

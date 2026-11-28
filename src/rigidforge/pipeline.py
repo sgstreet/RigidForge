@@ -30,10 +30,12 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
+from rigidforge import collision_cache
 from rigidforge.core.colour import linear_to_srgb
 from rigidforge.core.extensions import Extensions, MjcfExtension, MjcfPositionActuator
 from rigidforge.core.geometry import Pose, Quat, Vec3
 from rigidforge.core.model import (
+    CollisionShape,
     Density,
     Joint,
     JointDynamics,
@@ -76,6 +78,11 @@ from rigidforge.importers.tessellation import (
     tessellate,
 )
 from rigidforge.physics.brep import brep_unit_mass_properties
+from rigidforge.physics.collision import (
+    CollisionError,
+    ConvexPiece,
+    collision_geometry,
+)
 from rigidforge.physics.inertia import MassProperties
 from rigidforge.physics.live import model_mass_properties, unit_key
 from rigidforge.physics.mass import (
@@ -538,6 +545,85 @@ def link_meshes(
     )
 
 
+def _collision_input(part: Part, assets: _Assets) -> tuple[Any, Any]:
+    """The mesh a part's hull or pieces are made from: for STEP, the B-Rep at the viewport's
+    (fine) tessellation, whatever the export's mesh detail; for a mesh file, its triangles."""
+    if part.source.kind is SourceKind.STEP:
+        shape, _colour = assets.step_product(part)
+        mesh = tessellate(shape, DEFAULT_LINEAR_DEFLECTION, DEFAULT_ANGULAR_DEFLECTION)
+        if mesh.triangles.size == 0:
+            raise BuildError(f"part {part.name!r}: tessellation gave no triangles")
+        return mesh.points, mesh.triangles
+    return assets.mesh_triangles(part)
+
+
+def collision_share_key(part: Part, assets: _Assets) -> str:
+    """Names a hull or pieces result shared by copies of one geometry (four placed copies of
+    one screw get one hull): the part's mesh key plus its collision shape and threshold."""
+    payload = {
+        "geometry": assets.geometry_key(part),
+        "shape": str(part.collision_shape),
+        "threshold": part.collision_threshold
+        if part.collision_shape is CollisionShape.PIECES
+        else None,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def collision_pieces(
+    part: Part, assets: _Assets, computed: dict[str, list[ConvexPiece]] | None = None
+) -> list[ConvexPiece]:
+    """A part's hull or coacd pieces (M3 task 4): from ``computed`` (this run, shared by
+    copies of one geometry), the project's collision cache, or computed now (and then cached
+    when there is a project)."""
+    sig = collision_cache.signature(part)
+    project = assets.project
+    share = collision_share_key(part, assets) if computed is not None else sig
+    if computed is not None and share in computed:
+        pieces = computed[share]
+        if project is not None and collision_cache.load(project, sig) is None:
+            collision_cache.store(project, [part.id], sig, pieces)
+        return pieces
+    pieces = collision_cache.load(project, sig) if project is not None else None
+    if pieces is None:
+        vertices, triangles = _collision_input(part, assets)
+        try:
+            pieces = collision_geometry(
+                vertices, triangles, part.collision_shape, part.collision_threshold
+            )
+        except CollisionError as exc:
+            raise BuildError(f"part {part.name!r}: {exc}") from exc
+        if project is not None:
+            collision_cache.store(project, [part.id], sig, pieces)
+    if computed is not None:
+        computed[share] = pieces
+    return pieces
+
+
+def compute_collisions(
+    model: RobotModel,
+    project: Path | None,
+    part_ids: Sequence[UUID],
+    asset_files: Mapping[str, Path] | None = None,
+    progress: Callable[[str, float], None] | None = None,
+) -> dict[UUID, int]:
+    """Compute and cache the collision hulls or pieces of these parts (the panel's Compute).
+    Returns each part's piece count. Parts that collide as their mesh are skipped."""
+    assets = _Assets(project, asset_files)
+    computed: dict[str, list[ConvexPiece]] = {}
+    wanted = [
+        p
+        for p in model.parts
+        if p.id in set(part_ids) and p.collision_shape is not CollisionShape.MESH
+    ]
+    counts: dict[UUID, int] = {}
+    for n, part in enumerate(wanted):
+        if progress is not None:
+            progress(part.name, n / max(len(wanted), 1))
+        counts[part.id] = len(collision_pieces(part, assets, computed))
+    return counts
+
+
 def _link_meshes(
     model: RobotModel,
     assets: _Assets,
@@ -583,6 +669,12 @@ def _link_meshes(
             )
         return uri, rgba
 
+    hull_names: dict[str, Part] = {}
+    computed: dict[str, list[ConvexPiece]] = {}
+
+    def pieces_for(part: Part) -> list[ConvexPiece]:
+        return collision_pieces(part, assets, computed)
+
     names: dict[str, Part] = {}
     for part in model.parts:
         if part.link is None or not (part.visual or part.collision):
@@ -592,15 +684,25 @@ def _link_meshes(
         if part.visual and per_link:
             link_parts.setdefault(part.link, []).append((part, key))
         stl_urdf = urdf and urdf_visual_format == "stl"
-        if part.collision or (part.visual and (stl_visuals or stl_urdf)):
+        mesh_collision = part.collision and part.collision_shape is CollisionShape.MESH
+        if mesh_collision or (part.visual and (stl_visuals or stl_urdf)):
             uri, rgba = file(first, key, "stl")
             ref = MeshRef(uri, part.placement, rgba)
             if part.visual:
                 visuals.setdefault(part.link, []).append(ref)
                 if stl_urdf:
                     urdf_visuals.setdefault(part.link, []).append(ref)
-            if part.collision:
+            if mesh_collision:
                 collisions.setdefault(part.link, []).append(ref)
+        if part.collision and not mesh_collision:
+            share = collision_share_key(part, assets)
+            hull_first = hull_names.setdefault(share, part)  # files named after the first user
+            stem = f"{MESH_DIR}/{_safe_name(hull_first.name)}-{share[:8]}"
+            for i, piece in enumerate(pieces_for(part)):
+                uri = f"{stem}-{i}{MESH_SUFFIX['stl']}"
+                if uri not in files:
+                    files[uri] = stl_bytes(piece.vertices, piece.triangles)
+                collisions.setdefault(part.link, []).append(MeshRef(uri, part.placement))
         if part.visual and dae:
             uri, rgba = file(first, key, "dae")
             urdf_visuals.setdefault(part.link, []).append(MeshRef(uri, part.placement, rgba))

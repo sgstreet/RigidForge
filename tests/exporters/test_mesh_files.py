@@ -8,7 +8,7 @@ import pytest
 from lxml import etree
 
 from rigidforge.core.colour import linear_to_srgb
-from rigidforge.core.model import Density, RobotModel
+from rigidforge.core.model import CollisionShape, Density, RobotModel
 from rigidforge.core.project import PROJECT_SUFFIX
 from rigidforge.exporters.mesh_files import dae_bytes, stl_bytes
 from rigidforge.jobs import export_model
@@ -81,7 +81,10 @@ def test_export_writes_meshes_mujoco_and_urdf_load(leg_link: Leg, tmp_path: Path
     assert meshes and all(p.suffix == ".stl" for p in meshes)
     products = {tuple(p.source.assembly_path) for p in model.parts}
     assert len(products) == len(model.parts)  # 39 placed leaves
-    assert len(meshes) == PRODUCTS  # copies of one product (the M2 screws) share a file
+    # copies of one product (the M2 screws) share a file: a mesh, and (the default collision
+    # shape since schema version 8) one convex hull
+    assert len(meshes) == 2 * PRODUCTS
+    assert sum(1 for p in meshes if p.stem.endswith("-0")) == PRODUCTS
     xml = tmp_path / f"{NAME}.xml"
     assert check_mjcf(xml) is None
     mujoco: Any = pytest.importorskip("mujoco")
@@ -153,6 +156,9 @@ def _stl_triangles(files: dict[str, bytes]) -> int:
 
 def test_mesh_detail_sets_the_triangle_count(leg_link: Leg, tmp_path: Path) -> None:
     project, model = leg_link
+    model = model.model_copy(deep=True)
+    for part in model.parts:  # hulls come from the fine tessellation whatever the detail
+        part.collision_shape = CollisionShape.MESH
     counts = {d: _stl_triangles(link_meshes(model, project, detail=d).files) for d in MESH_DETAILS}
     assert counts["coarse"] < counts["medium"] < counts["fine"]
     assert counts["medium"] < 0.6 * counts["fine"]  # about half on the hexapod links

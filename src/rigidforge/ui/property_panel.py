@@ -21,7 +21,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from rigidforge.app import collision as collision_view
 from rigidforge.app.joints import JointDefaults, limits_for_type
 from rigidforge.app.mass_view import (
     DEFAULT_DENSITY,
@@ -56,6 +57,10 @@ from rigidforge.core.geometry import InertiaTensor, Pose
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.mating import axis_choice, joint_axis
 from rigidforge.core.model import (
+    DEFAULT_COLLISION_THRESHOLD,
+    MAX_COLLISION_THRESHOLD,
+    MIN_COLLISION_THRESHOLD,
+    CollisionShape,
     Density,
     InertialOverride,
     Joint,
@@ -134,6 +139,9 @@ def _wrapped(text: str) -> QLabel:
 
 
 class PropertyPanel(QScrollArea):
+    compute_collisions = Signal(list)
+    """The Compute button: these part IDs' collision hulls or pieces are wanted now."""
+
     def __init__(
         self,
         document: ProjectDocument,
@@ -779,7 +787,77 @@ class PropertyPanel(QScrollArea):
 
             box.clicked.connect(clicked)
             form.addRow(box)
+        self._collision_rows(form, parts, ids, what)
         form.addRow(_wrapped("Mass is set separately: a part can add mass without a mesh."))
+
+    def _collision_rows(
+        self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str
+    ) -> None:
+        """The collision shape (M3 task 4): mesh, hull or coacd pieces, its threshold, the
+        computed state, and Compute. Mixed values show "(mixed)"; a choice sets every part."""
+        shapes = {p.collision_shape for p in parts}
+        combo = QComboBox()
+        if len(shapes) > 1:
+            combo.addItem("(mixed)", None)
+        for shape, label in collision_view.SHAPE_LABELS.items():
+            combo.addItem(label, shape.value)
+            combo.setItemData(
+                combo.count() - 1, collision_view.SHAPE_TIPS[shape], Qt.ItemDataRole.ToolTipRole
+            )
+        if len(shapes) == 1:
+            combo.setCurrentIndex(combo.findData(next(iter(shapes)).value))
+        combo.setEnabled(any(p.collision for p in parts))
+        self.fields["collision.shape"] = combo
+
+        def shape_chosen(_index: int) -> None:
+            value = combo.currentData()
+            if value is None:
+                return
+            shape = CollisionShape(value)
+            label = collision_view.SHAPE_LABELS[shape]
+            self._apply(
+                f"Collide {what} as {label.lower()}", None, collision_view.set_shape(ids, shape)
+            )
+
+        combo.currentIndexChanged.connect(shape_chosen)
+        form.addRow("Collision shape:", combo)
+        pieces = [p for p in parts if p.collision_shape is CollisionShape.PIECES]
+        threshold = _spin(
+            pieces[0].collision_threshold if pieces else DEFAULT_COLLISION_THRESHOLD,
+            MIN_COLLISION_THRESHOLD,
+            MAX_COLLISION_THRESHOLD,
+            3,
+            0.01,
+        )
+        threshold.setToolTip(collision_view.THRESHOLD_TIP)
+        threshold.setEnabled(bool(pieces) and combo.isEnabled())
+        self.fields["collision.threshold"] = threshold
+        piece_ids = [p.id for p in pieces]
+        threshold.valueChanged.connect(
+            lambda v: self._apply(
+                f"Set the collision threshold of {what}",
+                f"{piece_ids}:collision_threshold",
+                collision_view.set_threshold(piece_ids, v),
+            )
+        )
+        form.addRow("Concavity threshold:", threshold)
+        project = self.document.project_dir
+        state = _wrapped(collision_view.summary(project, parts))
+        state.setObjectName("collision_state")
+        self.fields["collision.state"] = state
+        form.addRow(state)
+        wanted = collision_view.to_compute(project, parts)
+        compute = QPushButton("Compute")
+        compute.setObjectName("collision_compute")
+        compute.setEnabled(bool(wanted) and project is not None)
+        compute.setToolTip(
+            "Compute the convex hull or pieces now, in the background"
+            if project is not None
+            else "Save the project first: computed shapes are kept in its cache"
+        )
+        self.fields["collision.compute"] = compute
+        compute.clicked.connect(lambda: self.compute_collisions.emit(list(wanted)))
+        form.addRow(compute)
 
     # -- links ---------------------------------------------------------------------------
 

@@ -282,3 +282,25 @@ def export_model(
         sdf_error,
         sdf_checked,
     )
+
+
+def compute_collision_shapes(
+    model_json: str, project: str, asset_files: dict[str, str], part_ids: list[str]
+) -> dict[str, int]:
+    """Compute and cache these parts' collision hulls or coacd pieces (M3 task 4; the
+    property panel's Compute). Returns each part's piece count by part ID. Raises
+    ``pipeline.BuildError`` when a part's geometry cannot be read or decomposed."""
+    from uuid import UUID
+
+    from rigidforge.core.model import RobotModel
+    from rigidforge.pipeline import compute_collisions
+
+    counts = compute_collisions(
+        RobotModel.model_validate_json(model_json),
+        Path(project),
+        [UUID(i) for i in part_ids],
+        {name: Path(path) for name, path in asset_files.items()},
+        progress=report_progress,
+    )
+    report_progress("done", 1.0)
+    return {str(k): v for k, v in counts.items()}

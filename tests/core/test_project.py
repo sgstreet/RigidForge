@@ -11,6 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from rigidforge.core import (
+    CollisionShape,
     Density,
     Extensions,
     InertialOverride,
@@ -50,6 +51,7 @@ GOLDEN_V4 = Path(__file__).parent.parent / "data" / "golden" / "project-v4"
 GOLDEN_V5 = Path(__file__).parent.parent / "data" / "golden" / "project-v5"
 GOLDEN_V6 = Path(__file__).parent.parent / "data" / "golden" / "project-v6"
 GOLDEN_V7 = Path(__file__).parent.parent / "data" / "golden" / "project-v7"
+GOLDEN_V8 = Path(__file__).parent.parent / "data" / "golden" / "project-v8"
 
 
 def _uuid(n: int) -> UUID:
@@ -57,7 +59,7 @@ def _uuid(n: int) -> UUID:
 
 
 def golden_model() -> RobotModel:
-    """A fixed model (fixed IDs): every golden fixture (versions 1 to 7) loads to it."""
+    """A fixed model (fixed IDs): every golden fixture (versions 1 to 8) loads to it."""
     base = Link(id=_uuid(1), name="base")
     arm = Link(
         id=_uuid(2),
@@ -78,7 +80,14 @@ def golden_model() -> RobotModel:
         original_path="/tmp/frame.step",
     )
     parts = [
-        Part(id=_uuid(10), name="frame", source=source, link=base.id, mass=Density(density=1270.0)),
+        Part(
+            id=_uuid(10),
+            name="frame",
+            source=source,
+            link=base.id,
+            mass=Density(density=1270.0),
+            collision_shape=CollisionShape.MESH,  # v8: what every migrated part gets
+        ),
         Part(
             id=_uuid(11),
             name="frame-mirror",
@@ -87,6 +96,7 @@ def golden_model() -> RobotModel:
             placement=Pose(xyz=(0.0, 0.0, 0.05)),
             mirror=MirrorPlane(normal=(0.0, 1.0, 0.0)),
             mass=MeasuredMass(mass=0.012),
+            collision_shape=CollisionShape.MESH,
         ),
     ]
     joint = Joint(
@@ -208,7 +218,15 @@ def test_failed_save_keeps_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize(
     ("golden", "version"),
-    [(GOLDEN, 1), (GOLDEN_V2, 2), (GOLDEN_V3, 3), (GOLDEN_V4, 4), (GOLDEN_V5, 5), (GOLDEN_V6, 6)],
+    [
+        (GOLDEN, 1),
+        (GOLDEN_V2, 2),
+        (GOLDEN_V3, 3),
+        (GOLDEN_V4, 4),
+        (GOLDEN_V5, 5),
+        (GOLDEN_V6, 6),
+        (GOLDEN_V7, 7),
+    ],
 )
 def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int) -> None:
     loaded = load_project(golden)
@@ -222,23 +240,34 @@ def test_older_goldens_migrate_to_the_expected_model(golden: Path, version: int)
     assert loaded.model.mass_groups == []  # v5, none
     assert [m.name for m in loaded.model.materials][:2] == ["PLA", "PETG"]  # v6, presets
     assert loaded.model.link_groups == []  # v7, none
+    assert all(p.collision_shape == CollisionShape.MESH for p in loaded.model.parts)  # v8
+    assert all(p.collision_threshold == 0.05 for p in loaded.model.parts)
 
 
-@pytest.mark.parametrize("golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4, GOLDEN_V5, GOLDEN_V6])
-def test_older_goldens_resave_as_golden_v7(golden: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "golden", [GOLDEN, GOLDEN_V2, GOLDEN_V3, GOLDEN_V4, GOLDEN_V5, GOLDEN_V6, GOLDEN_V7]
+)
+def test_older_goldens_resave_as_golden_v8(golden: Path, tmp_path: Path) -> None:
     save_project(load_project(golden).model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V7 / "project.json"
+        GOLDEN_V8 / "project.json"
     ).read_bytes()
 
 
-def test_golden_v7_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
-    loaded = load_project(GOLDEN_V7)
+def test_golden_v8_loads_and_resaves_byte_identical(tmp_path: Path) -> None:
+    loaded = load_project(GOLDEN_V8)
     assert loaded.model == golden_model() and loaded.migrated_from is None
     save_project(loaded.model, tmp_path / "out.rforge")
     assert (tmp_path / "out.rforge" / "project.json").read_bytes() == (
-        GOLDEN_V7 / "project.json"
+        GOLDEN_V8 / "project.json"
     ).read_bytes()
+
+
+def test_new_parts_collide_as_a_hull() -> None:
+    part = Part(name="p", source=PartSource(kind=SourceKind.STEP, asset="a", sha256="0" * 64))
+    assert part.collision_shape == CollisionShape.HULL and part.collision_threshold == 0.05
+    with pytest.raises(ValueError):
+        part.collision_threshold = 0.0
 
 
 def test_link_groups_round_trip(tmp_path: Path) -> None:

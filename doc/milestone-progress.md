@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-28: M3 task 4 (collision workflow): per-part collision shape (Mesh, Convex hull, Convex pieces with a coacd threshold, default 0.05; shared editor on the link form), new parts Convex hull and existing projects migrated to Mesh, hulls and pieces computed in workers when exporting or on Compute and cached with computed / not computed / out of date states, one STL and one collision element per hull or piece in URDF, SDF and MJCF, and View > Show Collision Shapes? Answer (user, in chat): agree to all five.
 - 2026-11-28: M3 open items (Isaac Sim target, xacro import semantics, CAD re-import rules)? Answer (user, in chat): 1. target Isaac Sim 6.3; 2. confirm the xacro proposal; 3. confirm the re-import proposal. Note: 6.3 was not public on 2026-11-28 (newest public release 6.2.0, 2026-10-13; a `release/6.3` branch exists), so task 1 pins 6.3 only once it is released. Isaac Sim is installed (user, 2026-11-28) at `/home/stephen/Workspace/isaacsim`, version `6.2.0-rc.14+release.52805` (a 6.2.0 release candidate, not the 6.3 target); `isaac` tests run with `ISAAC_PATH=/home/stephen/Workspace/isaacsim`. Spike 1 can try the layer conventions in this 6.2 build now and recheck them in 6.3 once it is released and installed.
 - 2026-11-28: M2 close-out done; merge `m2-gui` into `main` and tag `m2`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m2-gui` and tagged `m2` (annotated, as `m1`). M3 needs its branch (`m3-formats`) and its open items settled first.
 - 2026-11-27: task 28 (GNOME-like look): how far should it go (a stylesheet and palette over Fusion, an Adwaita Qt theme package, or minimal)? Answer (user, in chat): stylesheet over Fusion.
@@ -78,7 +79,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released) |
 | 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
 | 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
-| 4 | Collision workflow (coacd, hull cache, stale flags) | TODO |
+| 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
 | 5 | CAD re-import | TODO |
 | 6 | Stale-source detection and re-import offer | TODO (-> 5) |
 | 7 | URDF/xacro import | TODO |
@@ -510,6 +511,17 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] The SDF choice is remembered for the project the next time File > Export opens.
 - [ ] Optional: `gz sim <project>.sdf` from the export folder shows the robot fixed to the ground with its meshes (not checked headless).
 
+### M3 task 4: collision shapes
+
+- [ ] Select a part: Properties > Export shows "Collision shape" (Convex hull for newly imported parts, Mesh for parts in projects saved before this change), a concavity threshold (only enabled for Convex pieces) and a state line.
+- [ ] Changing the shape or threshold is one undo step each; the state line then says "Not computed yet" or "Out of date".
+- [ ] Compute (saved projects only) runs in the background with the progress bar; afterwards the state says "Computed: n pieces" and the log says how many.
+- [ ] Convex pieces on a concave part (a frame or horn) gives several pieces; a high threshold gives fewer. Note how long coacd takes on your largest part.
+- [ ] Selecting a link or link group: the same controls set every part at once ("(mixed)" when they differ).
+- [ ] View > Show Collision Shapes (C) draws the computed hulls see-through in orange over their parts; they move with the joint sliders and disappear when the part is hidden. Still on after reopening the project.
+- [ ] Export with meshes: each hull or piece is its own STL in `meshes/`; MuJoCo compiles the MJCF and Gazebo accepts the SDF.
+- [ ] An existing project (the hexapod leg) still exports exactly as before until you change a part's shape.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -663,3 +675,5 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: M3 spike 3 done on the xacro robots shipped with Isaac Sim (Panda, Kaya, Cobotta): `$(find)` needs ROS 2's ament index, so the importer supplies its own package lookup (patching `xacro.substitution_args._eval_find` in the worker); `package://` URLs resolve through the package list, then an upward search from the file (Kaya's `package://meshes/` is a folder, not a package); macro-only files must be rejected. xacro 2.1.1 is BSD-3 (PyYAML MIT). Findings in design doc section 6, item 16. All spikes done; next: task 2 (SDF exporter), since task 1 waits for Isaac Sim 6.3.
 - 2026-11-28: user: Gazebo is installed. Found Gazebo Jetty (`gz-sim` 10.7.0, libsdformat 16.1.0) at `/usr/bin/gz`; `gz sdf -k` validates SDF 1.10 to 1.12 and rejects 1.13, so task 2 targets SDF 1.12 and its `gazebo` tests will run here. Recorded in design doc section 5.
 - 2026-11-28: M3 task 2 done: `exporters/sdf.py` writes SDF 1.12 directly from the model (root fixed to world, poses relative to parent link and joint, quaternion poses, loops as ball or fixed joints, name clashes refused); pipeline, CLI (default all formats now include SDF), export job (checks with `gz sdf -k`) and export dialog (SDF box, Gazebo report). Tests: 8 new (6 exporter, 1 leg, 1 dialog), including Gazebo's `--inertial-stats` matching RigidForge's kinematics; 1 updated. The Gazebo install note from this morning is in the same commit. All checks pass (735 passed). Next: task 4 (collision workflow), since task 1 waits for Isaac Sim 6.3 and task 3 depends on it.
+- 2026-11-28: task 4 (collision workflow) needs design decisions (per-part collision shape, defaults, migration, export, view): asked under Pending question. coacd 1.0.14 checked: MIT, runs on Python 3.13 and 3.14. Nothing built; status BLOCKED.
+- 2026-11-28: answer "agree to all five" applied. M3 task 4 done: schema 8 (`Part.collision_shape` mesh/hull/pieces and `collision_threshold`; new parts hull, migrated parts mesh; golden project-v8), `physics.collision` (trimesh hull, seeded coacd pieces from the fine tessellation), `collision_cache` (signature-named `.npz`, index for out-of-date), export of one STL and one collision per hull or piece (copies share), Compute in the worker pool, panel controls on part, link and group forms, View > Show Collision Shapes (C). coacd 1.0.14 (MIT) added as a dependency. Tests: 7 new (2 app, 3 physics, 2 GUI), 3 updated. All checks pass. Next: task 5 (CAD re-import).

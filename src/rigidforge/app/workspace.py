@@ -43,6 +43,8 @@ class Workspace(BaseModel):
     """View option: draw joint origin spheres (task 10)."""
     show_mass_properties: bool = False
     """View option: draw links' CoM markers and inertia ellipsoids (task 11)."""
+    show_collision_shapes: bool = False
+    """View option: draw parts' computed collision hulls or pieces (M3 task 4)."""
     export: dict[str, Any] | None = None
     """Last export settings (task 14): ``out``, ``formats``, ``meshes``,
     ``urdf_visual_format``."""

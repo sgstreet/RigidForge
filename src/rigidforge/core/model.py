@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rigidforge.core.extensions import Extensions
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 """Current project schema version. Bump it and add a migration when the layout changes."""
 
 
@@ -123,6 +123,23 @@ class InertialOverride(_Model):
     """Free text recording where the numbers came from."""
 
 
+class CollisionShape(StrEnum):
+    """What a part's collision geometry is (schema version 8, M3 task 4)."""
+
+    MESH = "mesh"
+    """The part's mesh as it is (the only choice before version 8)."""
+    HULL = "hull"
+    """One convex hull of the mesh."""
+    PIECES = "pieces"
+    """Convex pieces from coacd's approximate convex decomposition."""
+
+
+DEFAULT_COLLISION_THRESHOLD = 0.05
+"""coacd's concavity threshold: lower follows concave shapes more closely, with more pieces."""
+MIN_COLLISION_THRESHOLD = 0.01
+MAX_COLLISION_THRESHOLD = 1.0
+
+
 class Part(_Model):
     """A piece of geometry placed in a link.
 
@@ -132,6 +149,7 @@ class Part(_Model):
     ``visual`` and ``collision`` say whether the part's mesh goes into the exported visual
     and collision geometry. They do not affect mass (use the ``Massless`` mass source for
     that), so a screw can add mass without adding a mesh. Added in schema version 2.
+    ``collision_shape`` says what the collision geometry is (version 8).
     """
 
     id: UUID = Field(default_factory=_new_id)
@@ -145,6 +163,14 @@ class Part(_Model):
     material: str | None = None
     visual: bool = True
     collision: bool = True
+    collision_shape: CollisionShape = CollisionShape.HULL
+    """Schema version 8: new parts collide as one convex hull; migrated parts keep their mesh."""
+    collision_threshold: float = Field(
+        default=DEFAULT_COLLISION_THRESHOLD,
+        ge=MIN_COLLISION_THRESHOLD,
+        le=MAX_COLLISION_THRESHOLD,
+    )
+    """coacd's concavity threshold, used by ``CollisionShape.PIECES``."""
 
 
 # --- Links, joints and loop constraints ---------------------------------------------------

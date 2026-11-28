@@ -106,6 +106,18 @@ def _v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _v7_to_v8(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 8 adds each part's collision shape. Existing parts keep colliding as their mesh
+    (new parts default to a convex hull), so a migrated project exports as before."""
+    parts: list[Any] = data.get("parts", [])
+    for part in parts:
+        if isinstance(part, dict):
+            entry = cast(dict[str, Any], part)
+            entry.setdefault("collision_shape", "mesh")
+            entry.setdefault("collision_threshold", 0.05)
+    return data
+
+
 MIGRATIONS: dict[int, Migration] = {
     1: _v1_to_v2,
     2: _v2_to_v3,
@@ -113,6 +125,7 @@ MIGRATIONS: dict[int, Migration] = {
     4: _v4_to_v5,
     5: _v5_to_v6,
     6: _v6_to_v7,
+    7: _v7_to_v8,
 }
 """Migrations keyed by the version they upgrade from."""
 

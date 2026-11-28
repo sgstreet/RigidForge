@@ -11,6 +11,7 @@ from rigidforge.core.extensions import (
 from rigidforge.core.geometry import IDENTITY_QUAT, InertiaTensor, Pose, Quat, Vec3
 from rigidforge.core.model import (
     SCHEMA_VERSION,
+    CollisionShape,
     Density,
     InertialOverride,
     Joint,
@@ -35,6 +36,7 @@ from rigidforge.core.validation import Issue, IssueCode, Severity, ValidationRep
 __all__ = [
     "IDENTITY_QUAT",
     "SCHEMA_VERSION",
+    "CollisionShape",
     "Density",
     "Extensions",
     "InertiaTensor",

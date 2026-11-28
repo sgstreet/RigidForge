@@ -45,6 +45,8 @@ from vtkmodules.vtkRenderingCore import (
 
 from rigidforge.app.theme import (
     AXIS_COLOUR,
+    COLLISION_COLOUR,
+    COLLISION_OPACITY,
     DEFAULT_PART_COLOUR,
     FACE_COLOUR,
     HINT_TEXT_COLOUR,
@@ -313,6 +315,10 @@ class Viewport(QWidget):
         self._selected_links: frozenset[UUID] = frozenset()
         self._origin_actors: list[vtkActor] = []
         self.link_spheres: dict[UUID, vtkActor] = {}
+        self.collision_actors: dict[UUID, Any] = {}
+        """Each shown part's collision hull or pieces, see-through (M3 task 4)."""
+        self._show_collision = False
+        self._collision: dict[UUID, list[tuple[NDArray[np.float64], NDArray[np.int64]]]] = {}
         """Each shown link origin's sphere (pickable, like a joint origin's)."""
         self.origin_count = 0
         """How many link origin triads are drawn (for tests)."""
@@ -358,6 +364,7 @@ class Viewport(QWidget):
             else:
                 view.name = display.name
                 _place(view, display.transform)
+        self._follow_parts()
         used = {view.mesh_key for view in self.parts.values()}
         for key in [k for k in self._meshes if k not in used]:
             del self._meshes[key]
@@ -467,6 +474,67 @@ class Viewport(QWidget):
                 self._origin_actors.append(actor)
                 self.origin_count += len(frames)
 
+    # -- collision shapes (M3 task 4) ---------------------------------------------------
+
+    @property
+    def show_collision_shapes(self) -> bool:
+        return self._show_collision
+
+    def set_show_collision_shapes(self, show: bool) -> None:
+        """Draw each part's computed hull or pieces see-through over it."""
+        self._show_collision = show
+        self._update_collision()
+        self.plotter.render()
+
+    def set_collision_shapes(
+        self, pieces: Mapping[UUID, Sequence[tuple[NDArray[np.float64], NDArray[np.int64]]]]
+    ) -> None:
+        """Each part's hull or pieces (vertices and triangles in the part's frame)."""
+        self._collision = {k: list(v) for k, v in pieces.items()}
+        self._update_collision()
+        self.plotter.render()
+
+    def _update_collision(self) -> None:
+        for actor in self.collision_actors.values():
+            self.plotter.renderer.RemoveActor(actor)
+        self.collision_actors = {}
+        if not self._show_collision:
+            return
+        for part_id, pieces in self._collision.items():
+            view = self.parts.get(part_id)
+            if view is None or not pieces:
+                continue
+            meshes = [
+                pv.PolyData(
+                    vertices,
+                    np.hstack([np.full((len(tris), 1), 3), tris]).astype(np.int64).ravel(),
+                )
+                for vertices, tris in pieces
+            ]
+            merged = meshes[0] if len(meshes) == 1 else pv.merge(meshes)
+            mapper = vtkPolyDataMapper()
+            mapper.SetInputData(merged)
+            actor = vtkActor()
+            actor.SetMapper(mapper)
+            actor.PickableOff()
+            prop = actor.GetProperty()
+            prop.SetColor(*COLLISION_COLOUR)
+            prop.SetOpacity(COLLISION_OPACITY)
+            prop.EdgeVisibilityOn()
+            prop.SetEdgeColor(*COLLISION_COLOUR)
+            actor.SetUserMatrix(view.actor.GetUserMatrix())
+            actor.SetVisibility(self.is_visible(part_id))
+            self.plotter.renderer.AddActor(actor)
+            self.collision_actors[part_id] = actor
+
+    def _follow_parts(self) -> None:
+        """Keep collision shapes on their parts after the parts moved or were hidden."""
+        for part_id, actor in self.collision_actors.items():
+            view = self.parts.get(part_id)
+            if view is not None:
+                actor.SetUserMatrix(view.actor.GetUserMatrix())
+            actor.SetVisibility(self.is_visible(part_id))
+
     def set_visible(self, part_ids: Iterable[UUID] | None) -> None:
         """Show only these parts (``None``: all). Hidden parts cannot be picked."""
         self._visible = None if part_ids is None else frozenset(part_ids)
@@ -486,6 +554,7 @@ class Viewport(QWidget):
             view.edges.SetVisibility(shown and self._edges_shown(part_id))
             if view.silhouette is not None:
                 view.silhouette.SetVisibility(shown)
+        self._follow_parts()
 
     def scene_bounds(self) -> NDArray[np.float64] | None:
         """(xmin, xmax, ymin, ymax, zmin, zmax) of the visible parts (all parts if none are

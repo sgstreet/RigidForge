@@ -1,0 +1,127 @@
+"""Cached collision hulls and coacd pieces, per project (M3 task 4).
+
+Results live in ``<project>/cache/collision`` (gitignored, regenerable). Each is a ``.npz``
+of plain arrays (``v0``, ``t0``, ``v1``, ...), loaded with ``allow_pickle=False``, so unlike
+the geometry cache it needs no signature. A result is named by ``signature(part)``: a hash of
+everything that decides it (the source file's hash, scale, path in the file, mirror, collision
+shape, threshold and ``COLLISION_VERSION``), all read from the part itself, so a front end can
+tell a part's state without reading its STEP file.
+
+``index.json`` maps each part ID to the signature last computed for it. That gives the three
+states the property panel shows: computed (a result exists for the part's signature), out of
+date (the part was computed, but its geometry or settings changed since), and not computed.
+"""
+
+import contextlib
+import hashlib
+import io
+import json
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from uuid import UUID
+
+import numpy as np
+
+from rigidforge.core.model import CollisionShape, Part
+from rigidforge.core.project import atomic_write_bytes
+from rigidforge.physics.collision import COLLISION_VERSION, ConvexPiece
+
+CACHE_DIR = Path("cache") / "collision"
+INDEX = "index.json"
+
+
+class CollisionState(StrEnum):
+    MESH = "mesh"
+    """The part collides as its mesh: nothing to compute."""
+    COMPUTED = "computed"
+    NOT_COMPUTED = "not computed"
+    OUT_OF_DATE = "out of date"
+
+
+@dataclass(frozen=True)
+class CollisionStatus:
+    state: CollisionState
+    pieces: int = 0
+    """How many pieces the computed result has."""
+
+
+def signature(part: Part) -> str:
+    """The name of a part's collision result: everything that decides it."""
+    src = part.source
+    payload = {
+        "sha256": src.sha256,
+        "scale_to_si": src.scale_to_si,
+        "path": list(src.assembly_path),
+        "mirror": None if part.mirror is None else part.mirror.model_dump(mode="json"),
+        "shape": str(part.collision_shape),
+        "threshold": part.collision_threshold
+        if part.collision_shape is CollisionShape.PIECES
+        else None,
+        "version": COLLISION_VERSION,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def cache_dir(project: Path) -> Path:
+    return project / CACHE_DIR
+
+
+def _file(project: Path, sig: str) -> Path:
+    return cache_dir(project) / f"{sig}.npz"
+
+
+def load(project: Path, sig: str) -> list[ConvexPiece] | None:
+    """The cached pieces for ``sig``, or ``None`` if missing or unreadable."""
+    path = _file(project, sig)
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            count = len([k for k in data.files if k.startswith("v")])
+            pieces = [
+                ConvexPiece(
+                    np.asarray(data[f"v{i}"], np.float64), np.asarray(data[f"t{i}"], np.int64)
+                )
+                for i in range(count)
+            ]
+    except (OSError, ValueError, KeyError):
+        return None
+    return pieces or None
+
+
+def _index(project: Path) -> dict[str, str]:
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads((cache_dir(project) / INDEX).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    return {}
+
+
+def store(project: Path, part_ids: list[UUID], sig: str, pieces: list[ConvexPiece]) -> None:
+    """Save ``pieces`` under ``sig`` and record it as the parts' latest result."""
+    arrays: dict[str, np.ndarray] = {}
+    for i, piece in enumerate(pieces):
+        arrays[f"v{i}"] = piece.vertices
+        arrays[f"t{i}"] = piece.triangles
+    buffer = io.BytesIO()
+    np.savez(buffer, **arrays)  # pyright: ignore[reportArgumentType]
+    cache_dir(project).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(_file(project, sig), buffer.getvalue())
+    index = _index(project)
+    index.update({str(part_id): sig for part_id in part_ids})
+    text = json.dumps(index, sort_keys=True, indent=2) + "\n"
+    atomic_write_bytes(cache_dir(project) / INDEX, text.encode("utf-8"))
+
+
+def status(project: Path | None, part: Part) -> CollisionStatus:
+    """A part's collision state, from the cache alone (no geometry is read)."""
+    if part.collision_shape is CollisionShape.MESH:
+        return CollisionStatus(CollisionState.MESH)
+    if project is None:
+        return CollisionStatus(CollisionState.NOT_COMPUTED)
+    sig = signature(part)
+    pieces = load(project, sig)
+    if pieces is not None:
+        return CollisionStatus(CollisionState.COMPUTED, len(pieces))
+    if str(part.id) in _index(project):
+        return CollisionStatus(CollisionState.OUT_OF_DATE)
+    return CollisionStatus(CollisionState.NOT_COMPUTED)
