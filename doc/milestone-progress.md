@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-28: commit the uncommitted USD follow-up and the task 7 move first, then task 8? Answer (user, in chat): two commits, then task 8.
 - 2026-11-28: task 3 (USD exporter) waits for task 1, which waits for Isaac Sim 6.3; build it now? Answer (user, in chat): build against 6.2 (the installed 6.2.0-rc.14 and spike 1's layout); task 1 stays open to recheck and pin when 6.3 is released.
 - 2026-11-28: commit the uncommitted task 4 follow-up (collision status line and clearing) first, then task 5? Answer (user, in chat): commit, then task 5.
 - 2026-11-28: M3 task 4 (collision workflow): per-part collision shape (Mesh, Convex hull, Convex pieces with a coacd threshold, default 0.05; shared editor on the link form), new parts Convex hull and existing projects migrated to Mesh, hulls and pieces computed in workers when exporting or on Compute and cached with computed / not computed / out of date states, one STL and one collision element per hull or piece in URDF, SDF and MJCF, and View > Show Collision Shapes? Answer (user, in chat): agree to all five.
@@ -72,7 +73,7 @@ Spikes (findings go in the design doc):
 |---|---|
 | Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | DONE in 6.2.0-rc.14 (design doc section 6, item 14; recheck in 6.3 at task 1; commit "M3 spike 1: USD layout for Isaac Sim") |
 | Spike 2: re-import matching (modified STEP, name/path matching) | DONE (design doc section 6, item 15; commit "M3 spike 2: re-import matching") |
-| Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | DONE (design doc section 6, item 16; commit "M3 spike 3: xacro resolution") |
+| Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | DONE (design doc section 6, item 16; commit "M3 spike 3: xacro resolution"; findings carried into sgstreet/RigidForge#5) |
 
 Tasks (numbers and dependencies as in `doc/milestones.md`):
 
@@ -84,7 +85,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
 | 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
 | 6 | Stale-source detection and re-import offer | DONE (needs GUI check; commit "M3 task 6: changed sources on open") |
-| 7 | URDF/xacro import | TODO |
+| 7 | URDF/xacro import | REMOVED from M3 (user, 2026-11-28): enhancement issue sgstreet/RigidForge#5 |
 | 8 | Loop-closure constraints | TODO |
 
 ## M2 status
@@ -552,9 +553,9 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - [ ] Open `usd/<project>.usda` in Isaac Sim (GUI): the robot appears with its colours; the Physics variant is "physx"; collision shapes show as guides.
 - [ ] Press Play: the robot stays fixed at its base and the joints swing under gravity, each about the right axis, stopping at its limits.
 - [ ] Optional: in Isaac's Physics inspector the masses and joint limits match RigidForge's (limits in degrees).
-
 - [ ] The parts show their colours as real materials (Looks), not only display colours; the robot shows in Isaac's robot tools (it carries IsaacRobotAPI).
 - [ ] A joint's PhysX properties show its maximum velocity (deg/s) and friction; the drive shows damping.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -713,6 +714,8 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user request after task 4 (confused by results for every shape): the collision state line now leads with what exports, and switching a part's shape or threshold deletes cached results no part uses any more. Tests updated. Committed as its own follow-up at the user's request.
 - 2026-11-28: run stopped before task 5: the uncommitted task 4 follow-up is not explained by an IN PROGRESS task; asked whether to commit it first. Changes left as they are.
 - 2026-11-28: M3 task 5 done: `core.reimport` (match by path, path suffix and name, then shape with nearest CoM; swap detection; change report; `apply_reimport` keeping IDs and settings and the user's link orientation), `app.reimport` (plan from loaded files, joint-frame warnings, apply as one undoable step), File > Re-import Source File (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I) with a report dialog choosing keep, delete or remap for gone pieces. Snap hints are not re-resolved (noted). Tests: 8 new (6 app, 2 GUI). All checks pass. Next: task 6 (stale-source detection on open).
-- 2026-11-28: user request: complete the USD export with Isaac 6.2's conventions. Added `robot.usda` (IsaacRobotAPI with link and joint lists, IsaacLinkAPI, IsaacJointAPI), `materials.usda` (UsdPreviewSurface per colour, bound through Looks), Newton velocity/damping/friction in physics.usda and PhysX max velocity and friction in physx.usda, drive damping from joint damping. Checked in Isaac Sim 6.2 (schemas recognised, 618 deg/s on the XL330 joints, materials loaded, leg simulates). Tests: 1 new, 3 updated. Committed as its own follow-up at the user's request.
 - 2026-11-28: M3 task 6 done: opening a project compares hash-changed source files with the project's copies by content (`jobs.compare_source_files`, B-Rep only, task 5 matching); unchanged re-exports are logged, real changes offer Re-import Now (queued, one report per file, after the geometry loads) or Later. Tests: 3 new, 1 updated. All checks pass. Next: task 7 (URDF/xacro import); tasks 1 and 3 wait for Isaac Sim 6.3.
 - 2026-11-28: user: build task 3 against Isaac Sim 6.2 now. M3 task 3 done: `exporters/usd.py` writes spike 1's layered package (entry with Physics variants, base, geometries, physics, physx) with UsdPhysics bodies, masses as principal moments, X-axis joints turned onto the motion axis, drives from effort and `extensions.usd`, convex collision approximations and loops; usd-core 26.11 added; pipeline `check_usd`, export job, CLI and an Export dialog box. Tests: 5 new (3 stage, 1 Isaac Sim, 1 dialog), 1 updated; the Isaac test passes with `ISAAC_PATH` set. All checks pass. Task 1 still waits for 6.3. Next: task 7 (URDF/xacro import).
+- 2026-11-28: user request: complete the USD export with Isaac 6.2's conventions. Added `robot.usda` (IsaacRobotAPI with link and joint lists, IsaacLinkAPI, IsaacJointAPI), `materials.usda` (UsdPreviewSurface per colour, bound through Looks), Newton velocity/damping/friction in physics.usda and PhysX max velocity and friction in physx.usda, drive damping from joint damping. Checked in Isaac Sim 6.2 (schemas recognised, 618 deg/s on the XL330 joints, materials loaded, leg simulates). Tests: 1 new, 3 updated. Committed as its own follow-up at the user's request.
+- 2026-11-28: user: move task 7 (URDF/xacro import) to an enhancement issue and remove it from M3. Opened sgstreet/RigidForge#5 ("URDF and xacro import") with the confirmed rules and spike 3's findings; M3's done definition, task list and testing no longer include it. Next: task 8 (loop-closure constraints); task 1 waits for Isaac Sim 6.3.
+- 2026-11-28: run stopped before task 8: the uncommitted USD follow-up and task 7 move are not explained by an IN PROGRESS task; asked whether to commit them first. Changes left as they are.

@@ -141,7 +141,7 @@ Code style/tooling (ruff + pyright) must be confirmed; the Isaac Sim version, xa
 Starts after M2. Needs the open items below resolved first.
 
 ## Done =
-Export SDF and USD from the same model, re-import a changed CAD file with a change report, import a URDF/xacro, and generate collision geometry, without losing joint frames or overrides.
+Export SDF and USD from the same model, re-import a changed CAD file with a change report, and generate collision geometry, without losing joint frames or overrides. (URDF/xacro import was removed from M3 on 2026-11-28 at the user's request; it is enhancement issue sgstreet/RigidForge#5.)
 
 ## Tasks (`->` = depends on)
 1. Pin the Isaac Sim version and confirm its USD layer conventions (design doc verify item). Record in `pyproject.toml` or a constants file.
@@ -150,7 +150,7 @@ Export SDF and USD from the same model, re-import a changed CAD file with a chan
 4. Collision workflow: coacd in a worker process, hull cache keyed by hash, stale flags. -> M2
 5. CAD re-import: import records, matching (XCAF name/path, then volume + bbox, then ask), preserved vs recomputed data, change report, orphans, undoable. Rules must be confirmed first. -> M2
 6. Stale-source detection on project open, offer re-import. -> 5
-7. URDF/xacro import: expand with `xacro`, parse into the model, copy meshes into `assets/`, keep provenance, args and package-path dialog. Semantics must be confirmed first. -> M2
+7. (Removed from M3 on 2026-11-28 at the user's request: URDF/xacro import is now enhancement issue sgstreet/RigidForge#5, with the confirmed rules and spike 3's findings. Numbering kept so task 8 stays task 8.)
 8. Loop-closure constraints: UI to add them, validation, MJCF/SDF export (URDF warns). -> M2
 
 ## Risks and spikes
@@ -159,7 +159,7 @@ Export SDF and USD from the same model, re-import a changed CAD file with a chan
 3. **xacro resolution.** Spike: expand a real-world xacro using `$(find pkg)` and see what fails.
 
 ## Testing
-Golden files for SDF and USD, `gz sdf -k` and Isaac checks under their markers, re-import fixtures (moved, resized, removed and added parts), xacro round-trip to the model.
+Golden files for SDF and USD, `gz sdf -k` and Isaac checks under their markers, re-import fixtures (moved, resized, removed and added parts). (The xacro round-trip test goes with sgstreet/RigidForge#5.)
 
 ## Open before starting M3
 Resolved by the user on 2026-11-28: target Isaac Sim 6.3 (not yet public that day; task 1 pins it once released), and the xacro import semantics and re-import rules confirmed as proposed in the design doc (sections 5 and 7).

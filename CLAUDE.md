@@ -14,7 +14,7 @@ These are unresolved in the design doc (section 8). Do not treat them as settled
 
 - **Isaac Sim 6.3** is the target (user, 2026-11-28), but it was not public that day (newest public release 6.2.0). Pin it in `pyproject.toml` or a constants file only once 6.3 is released and its USD layer conventions are confirmed from its docs; until then, ask.
 
-Settled on 2026-11-28 (user): the xacro import semantics (design doc section 5: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance) and the CAD re-import matching and change-report rules (section 7). Build them as written there.
+Settled on 2026-11-28 (user): the xacro import semantics (design doc section 5: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance; the import is not in M3 but enhancement issue sgstreet/RigidForge#5) and the CAD re-import matching and change-report rules (section 7). Build them as written there.
 
 Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
 
