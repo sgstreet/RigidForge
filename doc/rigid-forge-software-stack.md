@@ -105,6 +105,22 @@ Run with cadquery-ocp 8.0.1.1.0 (since replaced by cadquery-ocp-novtk 8.0.1.1.0,
 
     **Environment.** This machine has no CUDA device, so Isaac renders nothing, but CPU PhysX simulation works headless. `omni.kit.asset_converter` fails to load for a missing system `libxml2.so.2` (harmless here). `usd-core` is not yet a RigidForge dependency; M3 task 3 adds it (26.11 per section 5).
 
+15. **Re-import matching (M3 spike 2, 2026-11-28).** The `gripper_arm` fixture (nested sub-assembly, one part used twice) was written with OCCT, then nine modified copies, each read back with `load_step` as a re-import would. Leaves were matched by instance path (`StepLeaf.path`), then by a geometric signature (volume to 1e-6 relative, plus the sorted principal moments of the unit-density inertia to 1e-4, which is independent of orientation), with the nearest world CoM breaking ties between identical parts. Results:
+    - **Unchanged re-export:** all 5 leaves match by path, with the same geometry, **but the file's sha256 differs** (OCCT's STEP output is not byte-reproducible; item 7). So a changed hash does not mean changed geometry. Stale-source detection (task 6) must compare content (per-product volume and moments) before reporting a change, or it will flag every re-export.
+    - **Resized part:** it matches by path, and the change in geometry is detected. **Moved part:** it matches by path, and the signature is unchanged (it ignores placement), so the change report must compare leaf transforms too. **Removed part:** it is left as an orphan. **Added part:** it is offered as new. **Reordered components:** all match by path.
+    - **Renamed instance** (`tip_1` to `tip_A`): the path match fails, and the geometric fallback finds it. **Renamed product** (instance name kept): it matches by path, so product names are not part of the key.
+    - **Two identical instances swapping names** (`finger_1` and `finger_2`): both match by path to the wrong physical part, since each name now sits where the other was. Path matching cannot see this. The change report should flag a path match whose placement changed when an identical sibling now sits at the old placement, and offer to swap.
+    - **Product keys** (`LoadedProduct.key`, XCAF label entries such as `0:1:1:4`) shift when a part is added, so they are not identities across files.
+    - **Real CAD exports** (`tests/data/hexapod-leg`): `coxa-frame` alone (`coxa-frame.step`) and inside `coxa-link.step` (`coxa-frame:1`, `:2`) share name, face count (73) and extents (63.5 × 27 × 12 mm), but the volumes differ (4475.24 against 4480.90 mm³, +0.13 %): the part was edited between exports. The name finds it and the strict signature does not, which is the intended order (name first, geometry only for renames, otherwise ask). The CAD tool names instances `<product>:<n>`, and an assembly file wraps sub-assemblies in their own path level (`xl330-servo:1/XL330_DC15_A01_CASE_M:1` against `XL330_DC15_A01_CASE_M:1` in `xl330-Body.step`). A single-part file has an empty path and its root name is the product name.
+
+    **For task 5:** a part's identity is its instance path within the file, never the XCAF key or the file hash. Then:
+    1. Match by path.
+    2. If the new file's root differs (a part file re-imported from an assembly, or the reverse), match by the longest common path suffix plus the product name.
+    3. Match by signature, for renamed but unchanged parts.
+    4. Ask about anything left.
+
+    The change report covers volume, moments, CoM and placement for each matched part, plus suspected swaps. Not tested: re-exports by a real CAD tool after an edit with known changes (the fixtures come from OCCT, and the coxa pair is the only real-CAD case). Whether CAD tools keep the `:<n>` instance numbers after a part is deleted is unknown, and a renumbering would send parts to the geometric fallback.
+
 ## 7. Persistence (multi-session work)
 
 **Layout.** A project directory with a JSON model file as the canonical store:

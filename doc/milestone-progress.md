@@ -68,7 +68,7 @@ Spikes (findings go in the design doc):
 | Item | Status |
 |---|---|
 | Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | DONE in 6.2.0-rc.14 (design doc section 6, item 14; recheck in 6.3 at task 1; commit "M3 spike 1: USD layout for Isaac Sim") |
-| Spike 2: re-import matching (modified STEP, name/path matching) | TODO |
+| Spike 2: re-import matching (modified STEP, name/path matching) | DONE (design doc section 6, item 15; commit "M3 spike 2: re-import matching") |
 | Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | TODO |
 
 Tasks (numbers and dependencies as in `doc/milestones.md`):
@@ -652,3 +652,4 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: answers applied: Isaac Sim 6.3 targeted (not yet public; task 1 waits for its release), xacro and re-import proposals confirmed. Design doc, milestones and CLAUDE.md updated. Status READY.
 - 2026-11-28: user: Isaac Sim is installed at `/home/stephen/Workspace/isaacsim` (VERSION 6.2.0-rc.14); recorded with how the `isaac` tests find it.
 - 2026-11-28: M3 spike 1 done in the installed Isaac Sim 6.2.0-rc.14: Isaac's URDF importer shows the 6.x package layout (entry layer with a `Physics` variant set, `payloads/base.usda` with nested link Xforms under `Geometry`, `robot.usda`, `Physics/physics.usda` plus `physx.usda`/`mujoco.usda`, and geometries/instances/materials for meshes); a hand-written plain-`UsdPhysics` arm in that layout simulates in PhysX like Isaac's own import. Findings in design doc section 6, item 14. Next: spike 2 (re-import matching).
+- 2026-11-28: M3 spike 2 done: path matching survives resize, move, reorder, removal and addition; renamed instances need the geometric fallback; swapped identical instances fool path matching (the change report must flag them); re-exports change the sha256 even when unchanged, so stale detection must compare content; XCAF keys are not identities. A real CAD case (coxa-frame edited between exports, +0.13 % volume) matches by name. Findings in design doc section 6, item 15. Next: spike 3 (xacro resolution).
