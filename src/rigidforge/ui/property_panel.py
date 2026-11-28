@@ -55,6 +55,7 @@ from rigidforge.app.text import cad_material_text
 from rigidforge.core import edits
 from rigidforge.core.geometry import InertiaTensor, Pose
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
+from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.mating import axis_choice, joint_axis
 from rigidforge.core.model import (
     DEFAULT_COLLISION_THRESHOLD,
@@ -70,6 +71,8 @@ from rigidforge.core.model import (
     JointType,
     Link,
     LinkGroup,
+    LoopConstraint,
+    LoopConstraintType,
     Massless,
     MassShare,
     MassSource,
@@ -136,6 +139,12 @@ def _wrapped(text: str) -> QLabel:
     label = QLabel(breakable(text))
     label.setWordWrap(True)  # not selectable: a copy would include the zero-width spaces
     return label
+
+
+LOOP_KIND_LABELS = {
+    LoopConstraintType.CONNECT: "Connect (points meet)",
+    LoopConstraintType.WELD: "Weld (frames meet)",
+}
 
 
 class PropertyPanel(QScrollArea):
@@ -218,6 +227,8 @@ class PropertyPanel(QScrollArea):
                 self._joint_origin_form(layout, found[0], found[1])
             elif (group := doc.link_group(item_id)) is not None:
                 self._link_group_form(layout, group)
+            elif (loop := doc.loop_constraint(item_id)) is not None:
+                self._loop_form(layout, loop)
         elif kinds == {ItemKind.PART}:
             parts = [p for p in doc.model.parts if p.id in ids]
             self._part_form(layout, parts)
@@ -1309,6 +1320,51 @@ class PropertyPanel(QScrollArea):
     def _origin_name(self, origin_id: UUID | None) -> str | None:
         found = find_joint_origin(self.document.model, origin_id) if origin_id else None
         return found[1].name if found is not None else None
+
+    # -- loop constraints (M3 task 8) ------------------------------------------------------
+
+    def _loop_form(self, layout: QVBoxLayout, loop: LoopConstraint) -> None:
+        """Name, kind (connect or weld), its two links, and how far apart its frames are with
+        the joints at zero (they should meet; validation warns otherwise)."""
+        doc = self.document
+        form = self._group(layout, "Loop constraint")
+        self._name_row(form, loop.id, loop.name)
+        kind = QComboBox()
+        for value, label in LOOP_KIND_LABELS.items():
+            kind.addItem(label, value.value)
+        kind.setCurrentIndex(kind.findData(loop.type.value))
+        kind.setToolTip(
+            "Connect joins the two frames' points (a ball joint); weld joins the whole frames"
+        )
+        self.fields["loop.type"] = kind
+        kind.currentIndexChanged.connect(
+            lambda _i: self._set(
+                loop.id,
+                "type",
+                LoopConstraintType(kind.currentData()),
+                f"Set {loop.name} to {kind.currentText().lower()}",
+            )
+        )
+        form.addRow("Kind:", kind)
+        form.addRow(
+            "Links:",
+            _wrapped(f"{doc.display_name(loop.link_a)} and {doc.display_name(loop.link_b)}"),
+        )
+        world = link_world_transforms(doc.model)
+        if loop.link_a in world and loop.link_b in world:
+            a = world[loop.link_a] @ matrix_from_pose(loop.frame_a)
+            b = world[loop.link_b] @ matrix_from_pose(loop.frame_b)
+            gap = float(np.linalg.norm(a[:3, 3] - b[:3, 3])) * 1000
+            gap_label = _wrapped(f"{gap:.3f} mm with the joints at zero")
+            gap_label.setObjectName("loop_gap")
+            self.fields["loop.gap"] = gap_label
+            form.addRow("Gap:", gap_label)
+        form.addRow(
+            _wrapped(
+                "Exported to MJCF (an equality), SDF and USD (extra joints). URDF cannot hold "
+                "a loop: its export warns and leaves it out. The joint sliders do not solve it."
+            )
+        )
 
     # -- joint origins (task 10) ----------------------------------------------------------
 

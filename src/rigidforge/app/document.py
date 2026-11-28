@@ -39,6 +39,7 @@ from rigidforge.core.model import (
     JointType,
     Link,
     LinkGroup,
+    LoopConstraint,
     Part,
     RobotModel,
 )
@@ -67,6 +68,7 @@ class ItemKind(StrEnum):
     PART = "part"
     JOINT_ORIGIN = "joint_origin"
     LINK_GROUP = "link_group"
+    LOOP_CONSTRAINT = "loop_constraint"
 
 
 class Document:
@@ -244,6 +246,8 @@ class Document:
             return ItemKind.JOINT_ORIGIN
         if any(group.id == item_id for group in self.model.link_groups):
             return ItemKind.LINK_GROUP
+        if any(c.id == item_id for c in self.model.loop_constraints):
+            return ItemKind.LOOP_CONSTRAINT
         return None
 
     def joint_origin(self, origin_id: UUID) -> tuple[Link, JointOrigin] | None:
@@ -278,6 +282,21 @@ class Document:
     def link_group(self, group_id: UUID) -> LinkGroup | None:
         return next((g for g in self.model.link_groups if g.id == group_id), None)
 
+    def loop_constraint(self, constraint_id: UUID) -> LoopConstraint | None:
+        return next((c for c in self.model.loop_constraints if c.id == constraint_id), None)
+
+    def loop_frames_world(
+        self, constraint: LoopConstraint
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+        """A loop constraint's two frames in the world at the pose shown (M3 task 8)."""
+        world = self.world()
+        if constraint.link_a not in world or constraint.link_b not in world:
+            return None
+        return (
+            world[constraint.link_a] @ matrix_from_pose(constraint.frame_a),
+            world[constraint.link_b] @ matrix_from_pose(constraint.frame_b),
+        )
+
     def expand_groups(self, ids: Iterable[UUID]) -> set[UUID]:
         """``ids`` with each link group replaced by its links (M2 task 26): selecting a
         group means its links to Duplicate, Hide, Isolate, highlighting and mass."""
@@ -295,6 +314,7 @@ class Document:
             | {x.id for x in m.joints}
             | {x.id for x in m.parts}
             | {x.id for x in m.link_groups}
+            | {x.id for x in m.loop_constraints}
             | origins
         )
 
@@ -311,6 +331,7 @@ class Document:
             or self.link(item_id)
             or self.joint(item_id)
             or self.link_group(item_id)
+            or self.loop_constraint(item_id)
         )
         if item is None and (found := find_joint_origin(self.model, item_id)) is not None:
             return found[1].name

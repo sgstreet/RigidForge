@@ -213,6 +213,19 @@ Checked in Isaac Sim 6.2: its schema registry recognises `IsaacRobotAPI`, `Isaac
 
 An `isaac` test exports the hexapod leg and simulates it headless in the installed Isaac Sim (set `ISAAC_PATH`): one articulation with the three joints, finite positions after a second under gravity (by hand: the femur falls to its 90° limit).
 
+**Loop-closure constraints (implemented 2026-11-28, M3 task 8).** The model's `LoopConstraint` (connect or weld between frames on two links), its basic validation and its exports were already in place. MJCF writes an `equality` `connect` or `weld` between two sites, SDF a `ball` or `fixed` joint, USD a spherical or fixed joint excluded from the articulation, and URDF warns and leaves it out. This task adds the rest:
+- **Making one:** `edits.add_loop_constraint` builds a constraint from two joint origins on different links (the usual way to mark the point where a loop closes). It copies each origin's frame into its link, so later edits to the origins do not move the constraint, and gives it a unique name. `remove_loop_constraint` deletes one, and `set_fields` can rename it (unique among constraints) or change its kind.
+- **Validation:** `loop_frames_apart` warns when the two frames are more than 1 mm apart, or for a weld turned more than 1°, with the joints at zero. The joints cannot close a loop that starts open, and a simulator would snap it shut.
+- **App:** `ItemKind.LOOP_CONSTRAINT`, `Document.loop_constraint` and `loop_frames_world`, and the Edit command "Add Loop Constraint" (Ctrl+Alt+L), enabled with exactly two joint origins on different links selected. Delete and Rename work on constraints.
+- **GUI:**
+    - the project tree gains a "Loop constraints (n)" group, shown only when there are some;
+    - the property form shows the name, the kind (connect or weld), the two links and the gap at the CAD pose;
+    - the viewport draws a magenta line (`LOOP_COLOUR`) between the two frame origins at the pose shown, with a dot at each end, thicker when selected.
+
+  The joint sliders do not solve loops: moving one joint shows the loop opening.
+
+Tests use a four-bar linkage (`rigidforge.testing.four_bar`). In MuJoCo, after the crank is turned 0.3 rad off the closed pose, the loop stays shut to 2 mm. `gz sdf -k` accepts the SDF with its ball joint, and URDF warns.
+
 **Changed sources on open (implemented 2026-11-28, M3 task 6).** On open, `core.recovery.stale_sources` still lists originals whose hash differs from the project's copy (or that are missing, which is only logged). A different hash is not a change: CAD tools write new bytes for unchanged parts (M3 spike 2). So `app.files.ProjectFiles` no longer shows a message but emits `on_sources_changed`, and the GUI's `ui.reimport.SourceChecker` compares each changed file with the project's copy by content in the worker pool. That job, `jobs.compare_source_files`, reads both files' B-Rep without meshing and uses the task 5 matching and change report; a re-export is `SourceComparison.identical`. Files with the same geometry are only logged ("saved again since import, but its geometry is unchanged"). For real changes the user gets "Source Files Changed", listing each file's changed, gone and new pieces, with Re-import Now or Later. Now queues the re-imports (`Reimporter.start_queue`): one at a time, each waiting until the opened project's geometry has loaded, each with its report dialog. Later leaves the copies in use until File > Refresh From Source File. The hash stays the asset's, so an identical re-export is compared again on each open (cheap: no meshing).
 
 **Collision shapes (implemented 2026-11-28, M3 task 4; schema version 8; the user agreed to the whole proposal the same day).** These are the decisions; there was no earlier design for this beyond "coacd in a worker".

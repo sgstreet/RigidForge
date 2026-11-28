@@ -1076,6 +1076,18 @@ class MainWindow(QMainWindow):
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
         self._refresh_physics()
         self.update_collision_shapes()
+        self._update_loops()
+
+    def _update_loops(self) -> None:
+        """Loop constraints (M3 task 8): a line between each one's frames at the pose shown."""
+        doc = self.document
+        ends = []
+        for loop in doc.model.loop_constraints:
+            frames = doc.loop_frames_world(loop)
+            if frames is not None:
+                a, b = frames
+                ends.append((a[:3, 3], b[:3, 3], loop.id in self.selection.ids))
+        self.viewport.set_loops(ends)
 
     def update_collision_shapes(self) -> None:
         """View > Show Collision Shapes: draw the parts' computed hulls or pieces."""
@@ -1092,6 +1104,7 @@ class MainWindow(QMainWindow):
         self.viewport.sync(self.document.part_displays())
         self._on_view_state_changed()  # joints, joint origins, link origins
         self._update_mass_marks()
+        self._update_loops()
         self._set_picked_face(None)  # its world description is from the old pose
 
     # -- physics and validation (task 11) -------------------------------------------------
@@ -1174,6 +1187,7 @@ class MainWindow(QMainWindow):
             elif self.document.link(item_id) is not None:
                 parts.update(p.id for p in self.document.parts_of_link(item_id))
         self.viewport.highlight(parts)
+        self._update_loops()
         self._update_link_origins()
         self._sync_joint_origins()
         self.viewport.highlight_joints(i for i in ids if self.document.kind_of(i) == ItemKind.JOINT)

@@ -86,7 +86,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
 | 6 | Stale-source detection and re-import offer | DONE (needs GUI check; commit "M3 task 6: changed sources on open") |
 | 7 | URDF/xacro import | REMOVED from M3 (user, 2026-11-28): enhancement issue sgstreet/RigidForge#5 |
-| 8 | Loop-closure constraints | TODO |
+| 8 | Loop-closure constraints | DONE (needs GUI check; commit "M3 task 8: loop-closure constraints") |
 
 ## M2 status
 
@@ -556,6 +556,14 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - [ ] The parts show their colours as real materials (Looks), not only display colours; the robot shows in Isaac's robot tools (it carries IsaacRobotAPI).
 - [ ] A joint's PhysX properties show its maximum velocity (deg/s) and friction; the drive shows damping.
 
+### M3 task 8: loop-closure constraints
+
+- [ ] Select two joint origins on different links (where a loop should close, for example the ends of a parallel linkage): Edit > Add Loop Constraint (Ctrl+Alt+L) is enabled; with one origin, or an origin and a link, it is not.
+- [ ] The new constraint is selected; the tree shows "Loop constraints (1)"; the property form shows its kind (connect), its links and a gap of 0.000 mm if the origins meet.
+- [ ] The viewport shows a magenta line with a dot at each end between the two frames (a single dot when they meet); thicker when selected.
+- [ ] Switching to Weld, renaming (F2), Delete and Undo work; with origins that do not meet, the Validation panel warns how far apart they are.
+- [ ] Export: the MJCF compiles in MuJoCo (equality), the SDF passes Gazebo, the URDF export warns that the loop was left out.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -719,3 +727,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user request: complete the USD export with Isaac 6.2's conventions. Added `robot.usda` (IsaacRobotAPI with link and joint lists, IsaacLinkAPI, IsaacJointAPI), `materials.usda` (UsdPreviewSurface per colour, bound through Looks), Newton velocity/damping/friction in physics.usda and PhysX max velocity and friction in physx.usda, drive damping from joint damping. Checked in Isaac Sim 6.2 (schemas recognised, 618 deg/s on the XL330 joints, materials loaded, leg simulates). Tests: 1 new, 3 updated. Committed as its own follow-up at the user's request.
 - 2026-11-28: user: move task 7 (URDF/xacro import) to an enhancement issue and remove it from M3. Opened sgstreet/RigidForge#5 ("URDF and xacro import") with the confirmed rules and spike 3's findings; M3's done definition, task list and testing no longer include it. Next: task 8 (loop-closure constraints); task 1 waits for Isaac Sim 6.3.
 - 2026-11-28: run stopped before task 8: the uncommitted USD follow-up and task 7 move are not explained by an IN PROGRESS task; asked whether to commit them first. Changes left as they are.
+- 2026-11-28: M3 task 8 done: loops made from two joint origins on different links (`edits.add_loop_constraint`, Edit > Add Loop Constraint, Ctrl+Alt+L), Delete and Rename, a `loop_frames_apart` warning, a tree group, a property form (kind, links, gap) and a viewport line. MJCF, SDF and USD already wrote loops and URDF warns; tests on a four-bar linkage check MuJoCo keeps the loop closed and Gazebo accepts the SDF. Tests: 6 new. All checks pass. Every M3 task is done except task 1, which waits for the Isaac Sim 6.3 release (pin the version, recheck task 3's export).

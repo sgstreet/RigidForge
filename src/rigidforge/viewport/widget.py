@@ -54,6 +54,7 @@ from rigidforge.app.theme import (
     JOINT_AXIS_COLOUR,
     JOINT_ORIGIN_COLOUR,
     LINK_ORIGIN_COLOUR,
+    LOOP_COLOUR,
     MASS_COM_COLOUR,
     MASS_ELLIPSOID_COLOUR,
     SELECTED_MARKER_COLOUR,
@@ -315,6 +316,8 @@ class Viewport(QWidget):
         self._selected_links: frozenset[UUID] = frozenset()
         self._origin_actors: list[vtkActor] = []
         self.link_spheres: dict[UUID, vtkActor] = {}
+        self.loop_actors: list[Any] = []
+        """Lines between each loop constraint's two frames (M3 task 8), in the overlay."""
         self.collision_actors: dict[UUID, Any] = {}
         """Each shown part's collision hull or pieces, see-through (M3 task 4)."""
         self._show_collision = False
@@ -473,6 +476,29 @@ class Viewport(QWidget):
                 self._overlay.AddActor(actor)
                 self._origin_actors.append(actor)
                 self.origin_count += len(frames)
+
+    # -- loop constraints (M3 task 8) ---------------------------------------------------
+
+    def set_loops(
+        self, ends: Sequence[tuple[NDArray[np.float64], NDArray[np.float64], bool]]
+    ) -> None:
+        """Draw a line between each loop constraint's two frame origins (world points), with a
+        dot at each end; selected ones thicker. A closed loop shows only its dot."""
+        for actor in self.loop_actors:
+            self._overlay.RemoveActor(actor)
+        self.loop_actors = []
+        size = max(0.006 * self._scene_size(), 1e-4)
+        for a, b, selected in ends:
+            points = np.array([a, b], dtype=np.float64)
+            line = _lines_actor_between(points, LOOP_COLOUR, 4.0 if selected else 2.0)
+            self._overlay.AddActor(line)
+            self.loop_actors.append(line)
+            for centre in points:
+                dot = _sphere(centre, size * (1.5 if selected else 1.0), LOOP_COLOUR)
+                dot.PickableOff()
+                self._overlay.AddActor(dot)
+                self.loop_actors.append(dot)
+        self.plotter.render()
 
     # -- collision shapes (M3 task 4) ---------------------------------------------------
 
@@ -1393,4 +1419,21 @@ def _triads(frames: Sequence[NDArray[np.float64]], size: float, width: float) ->
     actor.PickableOff()
     actor.GetProperty().LightingOff()
     actor.GetProperty().SetLineWidth(width)
+    return actor
+
+
+def _lines_actor_between(
+    points: NDArray[np.float64], colour: tuple[float, float, float], width: float
+) -> vtkActor:
+    """One straight line through ``points`` (2 x 3), unlit, not pickable."""
+    mapper = vtkPolyDataMapper()
+    mapper.SetInputData(pv.Line(points[0], points[1]))
+    mapper.ScalarVisibilityOff()
+    actor = vtkActor()
+    actor.SetMapper(mapper)
+    actor.PickableOff()
+    prop = actor.GetProperty()
+    prop.SetColor(*colour)
+    prop.LightingOff()
+    prop.SetLineWidth(width)
     return actor

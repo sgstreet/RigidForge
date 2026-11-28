@@ -47,6 +47,7 @@ FILE_ROLE = Qt.ItemDataRole.UserRole + 4
 GROUP_LINKS = "links"
 GROUP_JOINTS = "joints"
 GROUP_UNASSIGNED = "unassigned"
+GROUP_LOOPS = "loops"
 
 
 class ProjectTree(QTreeView):
@@ -136,7 +137,17 @@ class ProjectTree(QTreeView):
             unassigned_parts = doc.unassigned_parts()
             unassigned = self._group(GROUP_UNASSIGNED, "Unassigned parts", len(unassigned_parts))
             self._add_by_file(unassigned, unassigned_parts, scope="unassigned:")
-            for group in (links, joints, unassigned):
+            groups = [links, joints]
+            if doc.model.loop_constraints:  # M3 task 8; shown only when there are some
+                loops = self._group(
+                    GROUP_LOOPS, "Loop constraints", len(doc.model.loop_constraints)
+                )
+                for c in doc.model.loop_constraints:
+                    a, b = doc.display_name(c.link_a), doc.display_name(c.link_b)
+                    label = f"{c.name}  ({c.type.value}: {a} ↔ {b})"
+                    loops.appendRow(self._item(label, c.id, ItemKind.LOOP_CONSTRAINT))
+                groups.append(loops)
+            for group in (*groups, unassigned):
                 self._model.appendRow(group)
             self._restore_expansion()
         finally:

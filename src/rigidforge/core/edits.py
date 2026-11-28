@@ -41,6 +41,8 @@ from rigidforge.core.model import (
     JointType,
     Link,
     LinkGroup,
+    LoopConstraint,
+    LoopConstraintType,
     MassShare,
     Material,
     MeasuredGroup,
@@ -90,12 +92,18 @@ def _joint(model: RobotModel, joint_id: UUID) -> Joint:
     raise EditError(f"no joint {joint_id}")
 
 
-def find_item(model: RobotModel, item_id: UUID) -> Link | Joint | Part | LinkGroup:
-    for items in (model.links, model.joints, model.parts, model.link_groups):
+def find_item(model: RobotModel, item_id: UUID) -> Link | Joint | Part | LinkGroup | LoopConstraint:
+    for items in (
+        model.links,
+        model.joints,
+        model.parts,
+        model.link_groups,
+        model.loop_constraints,
+    ):
         for item in items:
             if item.id == item_id:
                 return item
-    raise EditError(f"no link, joint, part or link group {item_id}")
+    raise EditError(f"no link, joint, part, link group or loop constraint {item_id}")
 
 
 def _pose(matrix: NDArray[np.float64]) -> Pose:
@@ -520,6 +528,42 @@ def set_joint_parent_origin(model: RobotModel, joint_id: UUID, origin_id: UUID |
     refresh_linked_joints(model)
 
 
+def add_loop_constraint(
+    model: RobotModel,
+    origin_a: UUID,
+    origin_b: UUID,
+    kind: LoopConstraintType = LoopConstraintType.CONNECT,
+    name: str = "",
+) -> LoopConstraint:
+    """Close a loop between two joint origins on different links (M3 task 8): the
+    constraint holds each origin's frame in its link (a connect joins their points, a weld
+    their whole frames). The frames are copied: later edits to the origins do not move it."""
+    found_a, found_b = find_joint_origin(model, origin_a), find_joint_origin(model, origin_b)
+    if found_a is None or found_b is None:
+        raise EditError("a loop constraint needs two joint origins")
+    (link_a, a), (link_b, b) = found_a, found_b
+    if link_a.id == link_b.id:
+        raise EditError("the two joint origins must be on different links")
+    constraint = LoopConstraint(
+        name=unique_name(
+            (c.name for c in model.loop_constraints), name or f"{link_a.name}_{link_b.name}_loop"
+        ),
+        type=kind,
+        link_a=link_a.id,
+        link_b=link_b.id,
+        frame_a=pose_from_matrix(joint_origin_frame(a)),
+        frame_b=pose_from_matrix(joint_origin_frame(b)),
+    )
+    model.loop_constraints.append(constraint)
+    return constraint
+
+
+def remove_loop_constraint(model: RobotModel, constraint_id: UUID) -> None:
+    if not any(c.id == constraint_id for c in model.loop_constraints):
+        raise EditError(f"no loop constraint {constraint_id}")
+    model.loop_constraints = [c for c in model.loop_constraints if c.id != constraint_id]
+
+
 def remove_joint_origin(model: RobotModel, origin_id: UUID) -> None:
     """Remove a joint origin. Joints linked to it keep their numbers and lose the link."""
     found = find_joint_origin(model, origin_id)
@@ -571,6 +615,8 @@ def set_fields(model: RobotModel, item_id: UUID, **changes: Any) -> None:
             others = {j.name for j in model.joints if j.id != item_id}
         elif isinstance(item, LinkGroup):
             others = {g.name for g in model.link_groups if g.id != item_id}
+        elif isinstance(item, LoopConstraint):
+            others = {c.name for c in model.loop_constraints if c.id != item_id}
         if name in others:
             raise EditError(f"name {name!r} is already used")
     original = item.model_copy(deep=True)

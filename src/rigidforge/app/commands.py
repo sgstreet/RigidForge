@@ -49,6 +49,13 @@ EDIT_COMMANDS: tuple[CommandSpec, ...] = (
     CommandSpec("add_link", "Add &Link", "Ctrl+Shift+L"),
     CommandSpec("make_link", "&Make Link from Selection", "Ctrl+L"),
     CommandSpec("unassign", "&Unassign Parts", "Ctrl+U"),
+    CommandSpec(
+        "add_loop",
+        "Add Loop &Constraint",
+        "Ctrl+Alt+L",
+        tooltip="Close a kinematic loop between the two selected joint origins (on different "
+        "links); MJCF, SDF and USD keep it, URDF cannot",
+    ),
     CommandSpec("rename", "Re&name...", "F2"),
     CommandSpec("remove", "&Delete", standard_key="Delete"),
     CommandSpec(
@@ -80,6 +87,7 @@ EDIT_MENU: tuple[str | None, ...] = (
     "add_link",
     "make_link",
     "unassign",
+    "add_loop",
     None,
     "duplicate",
     "group_links",
@@ -156,7 +164,9 @@ class EditCommands:
         doc = self.document
         m = doc.model
         origins = [o.id for link in m.links for o in link.joint_origins]
-        ordered = [x.id for x in (*m.links, *m.joints, *m.parts, *m.link_groups)]
+        ordered = [
+            x.id for x in (*m.links, *m.joints, *m.parts, *m.link_groups, *m.loop_constraints)
+        ]
         ordered += origins
         chosen = doc.expand_groups(self.selection.ids) if expand else self.selection.ids
         return [i for i in ordered if i in chosen and doc.kind_of(i) == kind]
@@ -182,7 +192,25 @@ class EditCommands:
             "duplicate": bool(self.selected(ItemKind.LINK, expand=True)),
             "group_links": bool(self.selected(ItemKind.LINK)),
             "ungroup": bool(self.selected(ItemKind.LINK_GROUP) or self.grouped_links()),
+            "add_loop": self._loop_origins() is not None,
         }
+
+    def _loop_origins(self) -> tuple[UUID, UUID] | None:
+        """Two selected joint origins on different links, in a stable order, or ``None``."""
+        origins = self.selected(ItemKind.JOINT_ORIGIN)
+        if len(origins) != 2 or len(self.selection.ids) != 2:
+            return None
+        links: dict[UUID, UUID] = {}
+        for origin in origins:
+            found = self.document.joint_origin(origin)
+            if found is None:
+                return None
+            links[origin] = found[0].id
+        if len(set(links.values())) != 2:
+            return None
+        order = [link.id for link in self.document.model.links]
+        first, second = sorted(origins, key=lambda o: order.index(links[o]))
+        return first, second
 
     def _run[T](self, text: str, edit: Callable[[RobotModel], T]) -> T | None:
         try:
@@ -198,6 +226,18 @@ class EditCommands:
 
     def do_redo(self) -> None:
         self.document.undo_stack.redo()
+
+    def do_add_loop(self) -> UUID | None:
+        """Close a loop between the two selected joint origins (M3 task 8), then select it."""
+        pair = self._loop_origins()
+        if pair is None:
+            self.report("Add loop constraint: select two joint origins on different links")
+            return None
+        made = self._run("Add loop constraint", lambda m: edits.add_loop_constraint(m, *pair))
+        if made is None:
+            return None
+        self.selection.set({made.id})
+        return made.id
 
     def do_add_link(self) -> UUID | None:
         link = self._run("Add link", lambda m: edits.add_link(m))
@@ -252,10 +292,13 @@ class EditCommands:
         parts = self.selected(ItemKind.PART)
         origins = self.selected(ItemKind.JOINT_ORIGIN)
         groups = self.selected(ItemKind.LINK_GROUP)  # their links stay
-        if not (joints or links or parts or origins or groups):
+        loops = self.selected(ItemKind.LOOP_CONSTRAINT)
+        if not (joints or links or parts or origins or groups or loops):
             return
 
         def edit(model: RobotModel) -> None:
+            for loop in loops:
+                edits.remove_loop_constraint(model, loop)
             for group in groups:
                 edits.remove_link_group(model, group)
             for origin in origins:  # before their links, which would take them along
@@ -266,7 +309,7 @@ class EditCommands:
                 edits.remove_link(model, link)
             edits.remove_parts(model, parts)
 
-        count = len(joints) + len(links) + len(parts) + len(origins) + len(groups)
+        count = len(joints) + len(links) + len(parts) + len(origins) + len(groups) + len(loops)
         self._run(f"Delete {count} item{'s' if count != 1 else ''}", edit)
 
     def do_rename(self, new_name: str | None = None) -> None:

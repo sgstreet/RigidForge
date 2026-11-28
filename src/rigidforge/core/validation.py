@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
+import numpy as np
+
 from rigidforge.core.geometry import Pose, Vec3
 from rigidforge.core.inertia import InertiaProblem, check_inertia
 from rigidforge.core.model import (
@@ -36,6 +38,7 @@ from rigidforge.core.model import (
     InertialOverride,
     Joint,
     JointType,
+    LoopConstraintType,
     MeasuredMass,
     RobotModel,
 )
@@ -82,6 +85,7 @@ class IssueCode(StrEnum):
     BAD_MIRROR_NORMAL = "bad_mirror_normal"
     UNASSIGNED_PART = "unassigned_part"
     LOOP_SAME_LINK = "loop_same_link"
+    LOOP_FRAMES_APART = "loop_frames_apart"
     INERTIA_NOT_FINITE = "inertia_not_finite"
     INERTIA_NOT_POSITIVE_DEFINITE = "inertia_not_positive_definite"
     INERTIA_TRIANGLE_INEQUALITY = "inertia_triangle_inequality"
@@ -523,6 +527,47 @@ def _check_loop_constraints(model: RobotModel) -> Iterator[Issue]:
             )
         yield from _check_pose(c.frame_a, f"loop constraint {c.name!r} frame_a", c.id)
         yield from _check_pose(c.frame_b, f"loop constraint {c.name!r} frame_b", c.id)
+    yield from _check_loop_closure(model)
+
+
+LOOP_GAP_TOLERANCE = 1e-3
+"""Metres: loop frames further apart than this at the CAD pose (joints at zero) are reported."""
+LOOP_TURN_TOLERANCE = math.radians(1.0)
+
+
+def _check_loop_closure(model: RobotModel) -> Iterator[Issue]:
+    """A loop constraint's two frames should meet at the CAD pose (M3 task 8): the joints
+    cannot close a loop that starts open, and a simulator would snap it shut. Skipped when
+    the tree is broken (other checks report that)."""
+    if not model.loop_constraints:
+        return
+    from rigidforge.core.kinematics import link_world_transforms
+    from rigidforge.core.transforms import matrix_from_pose
+
+    try:
+        world = link_world_transforms(model)
+    except Exception:  # a broken tree (cycle, missing link): reported by the other checks
+        return
+    for c in model.loop_constraints:
+        if c.link_a not in world or c.link_b not in world:
+            continue
+        a = world[c.link_a] @ matrix_from_pose(c.frame_a)
+        b = world[c.link_b] @ matrix_from_pose(c.frame_b)
+        gap = float(np.linalg.norm(a[:3, 3] - b[:3, 3]))
+        turn = 0.0
+        if c.type is LoopConstraintType.WELD:
+            cos = (float(np.trace(a[:3, :3].T @ b[:3, :3])) - 1.0) / 2.0
+            turn = math.acos(min(1.0, max(-1.0, cos)))
+        if gap > LOOP_GAP_TOLERANCE or turn > LOOP_TURN_TOLERANCE:
+            detail = f"{gap * 1000:.1f} mm apart"
+            if turn > LOOP_TURN_TOLERANCE:
+                detail += f", turned {math.degrees(turn):.1f}°"
+            yield _warn(
+                IssueCode.LOOP_FRAMES_APART,
+                f"loop constraint {c.name!r}: its frames are {detail} with the joints at zero; "
+                "simulators will pull them together",
+                c.id,
+            )
 
 
 def _check_mass_groups(model: RobotModel) -> Iterator[Issue]:
