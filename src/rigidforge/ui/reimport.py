@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -29,12 +29,14 @@ from PySide6.QtWidgets import (
 from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
 from rigidforge.app.reimport import ReimportPlan
+from rigidforge.core.project import asset_path
+from rigidforge.core.recovery import StaleSource
 from rigidforge.core.reimport import LeafPath, parts_of_asset
 from rigidforge.importers.tessellation import (
     DEFAULT_ANGULAR_DEFLECTION,
     DEFAULT_LINEAR_DEFLECTION,
 )
-from rigidforge.jobs import LoadedStep, load_step
+from rigidforge.jobs import LoadedStep, SourceComparison, compare_source_files, load_step
 
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
@@ -130,6 +132,8 @@ class Reimporter(QObject):
         self.window = window
         self.job: int | None = None
         self._pending: tuple[str, Path] | None = None
+        self.queue: list[tuple[str, Path]] = []
+        """Re-imports waiting their turn (one runs at a time), from the open-time offer."""
         window.worker.finished.connect(self._on_finished)
         window.worker.failed.connect(self._on_failed)
         window.worker.cancelled.connect(self._on_cancelled)
@@ -153,6 +157,21 @@ class Reimporter(QObject):
             )
             return None
         return self.start(asset, original)
+
+    def start_queue(self, items: list[tuple[str, Path]]) -> None:
+        """Re-import these files one after another (each still shows its report)."""
+        self.queue.extend(items)
+        self._next()
+
+    def _next(self) -> None:
+        if self.job is not None or not self.queue:
+            return
+        if self.window.geometry_loading():  # the old geometry is needed to match against
+            QTimer.singleShot(250, self._next)
+            return
+        asset, path = self.queue.pop(0)
+        if self.start(asset, path) is None:
+            self._next()
 
     def start(self, asset: str, path: Path) -> int | None:
         if self.job is not None or not parts_of_asset(self.window.document.model, asset):
@@ -191,10 +210,12 @@ class Reimporter(QObject):
         if isinstance(plan, str):
             self.window.log(f"Re-import of {path.name} refused: {plan}")
             self.window.ask("Re-import Source File", plan, ["OK"])
+            self._next()
             return
         choice = self.window.choose_reimport(plan)
         if choice is None:
             self.window.log(f"Re-import of {path.name} cancelled")
+            self._next()
             return
         outcome = reimport_view.apply_plan(doc, plan, choice.remaps, choice.delete)
         links = {p.link for p in doc.model.parts if p.id in set(outcome.updated) and p.link}
@@ -209,6 +230,7 @@ class Reimporter(QObject):
         self.window.log(text)
         if warnings:
             self.window.ask("Re-import Finished", text, ["OK"])
+        self._next()
 
     def _on_failed(self, job_id: int, message: str) -> None:
         pending = self._done(job_id)
@@ -221,3 +243,86 @@ class Reimporter(QObject):
     def _on_cancelled(self, job_id: int) -> None:
         if self._done(job_id) is not None:
             self.window.log("Re-import cancelled")
+            self.queue.clear()
+
+
+REIMPORT_NOW = "Re-import Now"
+LATER = "Later"
+
+
+class SourceChecker(QObject):
+    """When a project opens, check source files whose hash changed (M3 task 6).
+
+    A changed hash is not a change: CAD tools re-export unchanged parts with new bytes
+    (M3 spike 2). Each file is compared with the project's copy by content in a worker
+    (``jobs.compare_source_files``); files whose geometry is the same are only logged, and
+    for real changes the user is offered a re-import now (one file after another, each
+    with its report) or later (File > Re-import Source File or Refresh From Source File).
+    """
+
+    def __init__(self, window: "MainWindow") -> None:
+        super().__init__(window)
+        self.window = window
+        self.jobs: dict[int, StaleSource] = {}
+        self.results: list[tuple[StaleSource, SourceComparison | str]] = []
+        window.worker.finished.connect(self._on_finished)
+        window.worker.failed.connect(self._on_failed)
+        window.worker.cancelled.connect(self._on_cancelled)
+
+    def check(self, changed: list[StaleSource]) -> None:
+        project = self.window.document.project_dir
+        if project is None:
+            return
+        self.results = []
+        for source in changed:
+            job = self.window.worker.submit(
+                compare_source_files, str(asset_path(project, source.asset)), source.original_path
+            )
+            self.jobs[job] = source
+
+    def _record(self, job_id: int, result: SourceComparison | str) -> None:
+        source = self.jobs.pop(job_id)
+        self.results.append((source, result))
+        if not self.jobs:
+            self._report()
+
+    def _on_finished(self, job_id: int, result: Any) -> None:
+        if job_id in self.jobs and isinstance(result, SourceComparison):
+            self._record(job_id, result)
+
+    def _on_failed(self, job_id: int, message: str) -> None:
+        if job_id in self.jobs:
+            self._record(job_id, message)
+
+    def _on_cancelled(self, job_id: int) -> None:
+        self.jobs.pop(job_id, None)
+
+    def _report(self) -> None:
+        real: list[tuple[StaleSource, SourceComparison]] = []
+        for source, result in self.results:
+            name = Path(source.original_path).name
+            if isinstance(result, str):
+                self.window.log(f"Could not compare {name} with the project's copy: {result}")
+            elif result.identical:
+                self.window.log(
+                    f"{name} was saved again since import, but its geometry is unchanged: "
+                    "nothing to re-import"
+                )
+            else:
+                real.append((source, result))
+        if not real:
+            return
+        lines = "\n".join(
+            f"  {Path(s.original_path).name}: {c.changed} changed, {c.gone} gone, "
+            f"{c.added} new ({s.parts} parts use it)"
+            for s, c in real
+        )
+        count = len(real)
+        text = (
+            f"{count} source file{'s' * (count != 1)} changed in CAD since import:\n\n{lines}"
+            "\n\nRe-import now to see each change report, or later with File > Refresh From "
+            "Source File. Until then the project keeps the copies it imported."
+        )
+        self.window.log(text)
+        if self.window.ask("Source Files Changed", text, [REIMPORT_NOW, LATER]) == REIMPORT_NOW:
+            self.window.reimporter.start_queue([(s.asset, Path(s.original_path)) for s, _c in real])

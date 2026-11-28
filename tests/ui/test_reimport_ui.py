@@ -119,3 +119,44 @@ def test_report_dialog(qtbot: QtBot, tmp_path: Path) -> None:
     combo.setCurrentIndex(1)
     assert dialog.choice().delete == {("wrist_1", "finger_1")}
     window.close()
+
+
+def _reopen(qtbot: QtBot, project: Path, answer: str) -> tuple[MainWindow, list[str], list[object]]:
+    window = MainWindow()
+    asked: list[str] = []
+    plans: list[object] = []
+
+    def ask(title: str, text: str, choices: list[str]) -> str:
+        asked.append(title)
+        return answer if answer in choices else choices[-1]
+
+    def choose(plan: object) -> ReimportChoice:
+        plans.append(plan)
+        return ReimportChoice()
+
+    window.ask = ask  # type: ignore[method-assign]
+    window.choose_reimport = choose  # type: ignore[method-assign]
+    qtbot.addWidget(window)
+    assert window.files.open(project)
+    qtbot.waitUntil(lambda: not window.source_checker.jobs, timeout=60_000)
+    return window, asked, plans
+
+
+def test_a_source_changed_in_cad_is_offered_on_open(qtbot: QtBot, tmp_path: Path) -> None:
+    from rigidforge.ui.reimport import LATER, REIMPORT_NOW
+
+    window, _asked, source = _window(qtbot, tmp_path)
+    asset = window.document.model.parts[0].source.asset
+    window.close()
+    write_step(_moved_tip(), source)  # edited in CAD after import
+
+    later, asked, plans = _reopen(qtbot, tmp_path / "arm.rforge", LATER)
+    assert "Source Files Changed" in asked
+    assert "gripper.step: 1 changed, 1 gone, 0 new" in later.log_view.toPlainText()
+    assert not plans and len(parts_of_asset(later.document.model, asset)) == 5
+    later.close()
+
+    now, asked, plans = _reopen(qtbot, tmp_path / "arm.rforge", REIMPORT_NOW)
+    qtbot.waitUntil(lambda: bool(plans) and now.reimporter.job is None, timeout=60_000)
+    assert len(parts_of_asset(now.document.model, asset)) == 1  # the kept orphan
+    now.close()

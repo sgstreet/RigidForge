@@ -304,3 +304,71 @@ def compute_collision_shapes(
     )
     report_progress("done", 1.0)
     return {str(k): v for k, v in counts.items()}
+
+
+@dataclass(frozen=True)
+class SourceComparison:
+    """How a changed source file differs from the project's copy (M3 task 6)."""
+
+    matched: int
+    changed: int
+    """Matched pieces whose shape or placement differs."""
+    gone: int
+    added: int
+
+    @property
+    def identical(self) -> bool:
+        """Same geometry: the file was only re-exported (its hash changes every time)."""
+        return self.changed == 0 and self.gone == 0 and self.added == 0
+
+
+def _step_leaf_infos(path: Path) -> list[Any]:
+    """``core.reimport.LeafInfo`` for every leaf of a STEP file, from its B-Rep (no meshing)."""
+    from rigidforge.core.reimport import LeafInfo
+    from rigidforge.importers.step import read_step
+    from rigidforge.physics.brep import MassPropertiesError, brep_unit_mass_properties
+
+    imported = read_step(path)
+    units: dict[str, Any] = {}
+    infos: list[Any] = []
+    for leaf in imported.leaves:
+        if leaf.product not in units:
+            product = imported.product_of(leaf)
+            try:
+                units[leaf.product] = brep_unit_mass_properties(product.shape, product.name)
+            except MassPropertiesError:
+                units[leaf.product] = None
+        unit = units[leaf.product]
+        transform = np.asarray(leaf.transform, dtype=np.float64)
+        if unit is None:
+            volume, moments, com = 0.0, np.zeros(3), transform[:3, 3].copy()
+        else:
+            volume = float(unit.volume)
+            moments = np.sort(np.linalg.eigvalsh(np.asarray(unit.inertia, dtype=np.float64)))
+            com = (transform @ np.append(np.asarray(unit.com, dtype=np.float64), 1.0))[:3]
+        name = imported.product_of(leaf).name
+        infos.append(LeafInfo(tuple(leaf.path), name, volume, moments, com, transform))
+    return infos
+
+
+def compare_source_files(project_copy: str, original: str) -> SourceComparison:
+    """Compare a source file at its original path with the project's copy by content
+    (M3 task 6): an unchanged re-export has a new hash but the same pieces, shapes and
+    placements (M3 spike 2)."""
+    from rigidforge.core.reimport import leaf_changes, match_leaves
+
+    report_progress("read", 0.0)
+    old = _step_leaf_infos(Path(project_copy))
+    report_progress("read", 0.5)
+    new = _step_leaf_infos(Path(original))
+    matching = match_leaves(old, new)
+    changes = leaf_changes(
+        {leaf.path: leaf for leaf in old}, {leaf.path: leaf for leaf in new}, matching
+    )
+    report_progress("done", 1.0)
+    return SourceComparison(
+        len(matching.matches),
+        sum(1 for c in changes if c.changed or c.old != c.new),
+        len(matching.orphans),
+        len(matching.added),
+    )

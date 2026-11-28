@@ -82,7 +82,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
 | 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
-| 6 | Stale-source detection and re-import offer | TODO (-> 5) |
+| 6 | Stale-source detection and re-import offer | DONE (needs GUI check; commit "M3 task 6: changed sources on open") |
 | 7 | URDF/xacro import | TODO |
 | 8 | Loop-closure constraints | TODO |
 
@@ -537,6 +537,14 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - [ ] Save, close, reopen: the project opens with the new file; a kept orphan still shows its old geometry.
 - [ ] Note whether your CAD tool kept the instance numbers (`:1`, `:2`) of the remaining parts after deleting one (spike 2's open question): the report's "matched by" column shows it.
 
+### M3 task 6: changed sources on open
+
+- [ ] Re-export a source file from CAD without changing it, then open the project: no question; the log says the file was saved again but its geometry is unchanged.
+- [ ] Change the file in CAD (move a part, change a hole), then open: "Source Files Changed" lists it with changed, gone and new counts and offers Re-import Now or Later.
+- [ ] Later: the project opens as before, still on its copies; File > Refresh From Source File re-imports when you want.
+- [ ] Re-import Now: after the geometry has loaded, the re-import report appears (one per changed file); OK applies it as in task 5.
+- [ ] A missing source file is only logged (the project keeps its copy).
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -695,3 +703,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user request after task 4 (confused by results for every shape): the collision state line now leads with what exports, and switching a part's shape or threshold deletes cached results no part uses any more. Tests updated. Committed as its own follow-up at the user's request.
 - 2026-11-28: run stopped before task 5: the uncommitted task 4 follow-up is not explained by an IN PROGRESS task; asked whether to commit it first. Changes left as they are.
 - 2026-11-28: M3 task 5 done: `core.reimport` (match by path, path suffix and name, then shape with nearest CoM; swap detection; change report; `apply_reimport` keeping IDs and settings and the user's link orientation), `app.reimport` (plan from loaded files, joint-frame warnings, apply as one undoable step), File > Re-import Source File (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I) with a report dialog choosing keep, delete or remap for gone pieces. Snap hints are not re-resolved (noted). Tests: 8 new (6 app, 2 GUI). All checks pass. Next: task 6 (stale-source detection on open).
+- 2026-11-28: M3 task 6 done: opening a project compares hash-changed source files with the project's copies by content (`jobs.compare_source_files`, B-Rep only, task 5 matching); unchanged re-exports are logged, real changes offer Re-import Now (queued, one report per file, after the geometry loads) or Later. Tests: 3 new, 1 updated. All checks pass. Next: task 7 (URDF/xacro import); tasks 1 and 3 wait for Isaac Sim 6.3.

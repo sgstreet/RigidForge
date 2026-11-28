@@ -64,3 +64,23 @@ def test_load_step_matches_the_importer_and_pickles() -> None:
     assert loaded.triangle_count == sum(p.mesh.triangle_count for p in loaded.products.values())
     clone = pickle.loads(pickle.dumps(loaded))
     assert clone.products.keys() == loaded.products.keys()
+
+
+def test_compare_source_files_looks_at_content(tmp_path: Path) -> None:
+    """M3 task 6: a re-export with the same geometry is identical, whatever its bytes."""
+    from dataclasses import replace
+
+    from rigidforge.jobs import compare_source_files
+    from rigidforge.testing.step_fixtures import gripper_arm, write_step
+
+    a = write_step(gripper_arm(), tmp_path / "a.step")
+    b = write_step(gripper_arm(), tmp_path / "b.step")
+    same = compare_source_files(str(a), str(b))
+    assert same.identical and same.matched == 5
+    base = gripper_arm()
+    bigger = replace(
+        base, parts=tuple(replace(p, dims_mm=(14.0,)) if p.name == "tip" else p for p in base.parts)
+    )
+    c = write_step(bigger, tmp_path / "c.step")
+    diff = compare_source_files(str(a), str(c))
+    assert not diff.identical and (diff.changed, diff.gone, diff.added) == (1, 0, 0)

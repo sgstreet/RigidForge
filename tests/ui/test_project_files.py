@@ -21,7 +21,6 @@ from rigidforge.ui.main_window import MainWindow
 from rigidforge.ui.project_files import (
     CANCEL,
     DONT_SAVE,
-    OK,
     OVERWRITE,
     READ_ONLY,
     RECOVER,
@@ -212,11 +211,14 @@ def test_changed_sources_are_hinted(qtbot: QtBot, tmp_path: Path) -> None:
     window.close()
     with original.open("a") as file:
         file.write("/* edited */\n")
-    answers = Answers(Source_Files_Changed=OK)
+    answers = Answers()
     again = _window(qtbot, answers)
     again.files.open(tmp_path / "robot.rforge")
-    assert "Source Files Changed" in answers.titles()
     assert "changed since import" in again.log_view.toPlainText()
+    # only a comment was added: the content check finds the same geometry (M3 task 6)
+    qtbot.waitUntil(lambda: not again.source_checker.jobs, timeout=60_000)
+    assert "geometry is unchanged" in again.log_view.toPlainText()
+    assert "Source Files Changed" not in answers.titles()
 
 
 def test_undo_past_a_save_keeps_the_asset(qtbot: QtBot, tmp_path: Path) -> None:

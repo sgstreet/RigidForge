@@ -96,7 +96,7 @@ from rigidforge.ui.project_tree import (
     ProjectTree,
 )
 from rigidforge.ui.property_panel import PropertyPanel
-from rigidforge.ui.reimport import ReimportChoice, ReimportDialog, Reimporter
+from rigidforge.ui.reimport import ReimportChoice, ReimportDialog, Reimporter, SourceChecker
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.settings import (
     Settings,
@@ -258,6 +258,8 @@ class MainWindow(QMainWindow):
         self.exporter = Exporter(self)
         self.collisions = CollisionComputer(self)
         self.reimporter = Reimporter(self)
+        self.source_checker = SourceChecker(self)
+        self.files.on_sources_changed.connect(self.source_checker.check)
         self._dirty = False
         self.document.undo_stack.on_clean_changed.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
@@ -882,6 +884,10 @@ class MainWindow(QMainWindow):
         if refresh:
             return self.reimporter.refresh(asset)
         return self.reimporter.choose_and_start(asset)
+
+    def geometry_loading(self) -> bool:
+        """An opened project's geometry is still loading in the workers."""
+        return bool(self._geometry_jobs)
 
     def choose_reimport_file(self, start: Path | None) -> Path | None:
         """The changed STEP file to re-import (tests replace this)."""

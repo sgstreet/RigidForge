@@ -40,6 +40,7 @@ from uuid import UUID
 
 from rigidforge.app.action_log import action
 from rigidforge.app.document import Document
+from rigidforge.app.events import Event
 from rigidforge.core.project import (
     PROJECT_FILE,
     PROJECT_SUFFIX,
@@ -50,6 +51,7 @@ from rigidforge.core.project import (
     load_project,
 )
 from rigidforge.core.recovery import (
+    StaleSource,
     acquire_lock,
     held_by_other,
     project_file_hash,
@@ -102,6 +104,9 @@ class ProjectFiles:
         self.saved_pose: dict[UUID, float] = dict(self.document.joint_positions)
         """The joint slider pose as last opened or saved."""
         self.document.on_pose_changed.connect(host.update_title)
+        self.on_sources_changed = Event[list[StaleSource]]()
+        """After an open: source files whose hash differs from the project's copy (M3 task 6).
+        The front end compares them by content and offers a re-import of the real changes."""
 
     # -- state ---------------------------------------------------------------------------
 
@@ -312,14 +317,8 @@ class ProjectFiles:
         changed = [s for s in stale if s.status == "changed"]
         if changed:
             lines = "\n".join(f"  {s.original_path} ({s.parts} parts)" for s in changed)
-            log(f"Source files changed since import:\n{lines}")
-            self.window.ask(
-                "Source Files Changed",
-                f"{len(changed)} source file{'s' * (len(changed) != 1)} changed since import:"
-                f"\n\n{lines}\n\nThe project still uses the copies it imported. Re-importing "
-                "changed CAD comes in a later version.",
-                [OK],
-            )
+            log(f"Source files changed since import (checking what changed):\n{lines}")
+            self.on_sources_changed.emit(changed)
 
     # -- save ----------------------------------------------------------------------------
 
