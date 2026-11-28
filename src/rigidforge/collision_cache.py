@@ -9,7 +9,9 @@ tell a part's state without reading its STEP file.
 
 ``index.json`` maps each part ID to the signature last computed for it. That gives the three
 states the property panel shows: computed (a result exists for the part's signature), out of
-date (the part was computed, but its geometry or settings changed since), and not computed.
+date (the part was computed, but its geometry changed since), and not computed. Switching a
+part's shape or threshold in the panel deletes the results no part uses any more (``prune``),
+so the switched part reads as not computed.
 """
 
 import contextlib
@@ -110,6 +112,24 @@ def store(project: Path, part_ids: list[UUID], sig: str, pieces: list[ConvexPiec
     index.update({str(part_id): sig for part_id in part_ids})
     text = json.dumps(index, sort_keys=True, indent=2) + "\n"
     atomic_write_bytes(cache_dir(project) / INDEX, text.encode("utf-8"))
+
+
+def prune(project: Path, keep: set[str]) -> int:
+    """Delete every cached result whose signature is not in ``keep``, and forget it in the
+    index (those parts then read as not computed). Returns how many files were deleted."""
+    folder = cache_dir(project)
+    removed = 0
+    for path in folder.glob("*.npz") if folder.is_dir() else ():
+        if path.stem not in keep:
+            with contextlib.suppress(OSError):
+                path.unlink()
+                removed += 1
+    index = _index(project)
+    kept = {part: sig for part, sig in index.items() if sig in keep}
+    if kept != index:
+        text = json.dumps(kept, sort_keys=True, indent=2) + "\n"
+        atomic_write_bytes(folder / INDEX, text.encode("utf-8"))
+    return removed
 
 
 def status(project: Path | None, part: Part) -> CollisionStatus:

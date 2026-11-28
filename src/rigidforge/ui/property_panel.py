@@ -790,6 +790,16 @@ class PropertyPanel(QScrollArea):
         self._collision_rows(form, parts, ids, what)
         form.addRow(_wrapped("Mass is set separately: a part can add mass without a mesh."))
 
+    def _switch_collision(
+        self, text: str, merge_key: str | None, edit: Callable[[RobotModel], Any]
+    ) -> None:
+        """A new collision shape or threshold; then the results no part uses any more are
+        deleted, so a switched part reads as not computed (only the chosen shape exports)."""
+        if self._apply(text, merge_key, edit) and collision_view.clear_unused(
+            self.document.project_dir, self.document.model.parts
+        ):
+            self.rebuild()
+
     def _collision_rows(
         self, form: QFormLayout, parts: list[Part], ids: list[UUID], what: str
     ) -> None:
@@ -815,7 +825,7 @@ class PropertyPanel(QScrollArea):
                 return
             shape = CollisionShape(value)
             label = collision_view.SHAPE_LABELS[shape]
-            self._apply(
+            self._switch_collision(
                 f"Collide {what} as {label.lower()}", None, collision_view.set_shape(ids, shape)
             )
 
@@ -834,7 +844,7 @@ class PropertyPanel(QScrollArea):
         self.fields["collision.threshold"] = threshold
         piece_ids = [p.id for p in pieces]
         threshold.valueChanged.connect(
-            lambda v: self._apply(
+            lambda v: self._switch_collision(
                 f"Set the collision threshold of {what}",
                 f"{piece_ids}:collision_threshold",
                 collision_view.set_threshold(piece_ids, v),

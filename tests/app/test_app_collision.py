@@ -28,24 +28,39 @@ def test_states_text_and_display(tmp_path: Path) -> None:
         _part("pieces", CollisionShape.PIECES),
         _part("mesh", CollisionShape.MESH),
     )
-    assert view.summary(tmp_path, [mesh]) == "Uses the mesh: nothing to compute"
-    assert view.summary(tmp_path, [hull]).startswith("Not computed yet")
+    assert view.summary(tmp_path, [mesh]) == "Exports: the mesh as it is (nothing to compute)"
+    assert view.summary(tmp_path, [hull]) == (
+        "Exports: a convex hull, not computed yet (export computes it)"
+    )
     assert view.to_compute(tmp_path, [hull, pieces, mesh]) == [hull.id, pieces.id]
     collision_cache.store(tmp_path, [hull.id], collision_cache.signature(hull), [_piece()])
     collision_cache.store(
         tmp_path, [pieces.id], collision_cache.signature(pieces), [_piece(), _piece()]
     )
-    assert view.summary(tmp_path, [hull]) == "Computed: 1 piece"
-    assert view.summary(tmp_path, [hull, pieces, mesh]) == "2 computed (3 pieces)"
+    assert view.summary(tmp_path, [hull]) == "Exports: a convex hull, computed (1 piece)"
+    assert view.summary(tmp_path, [hull, pieces, mesh]) == (
+        "Exports: 1 convex hull, 1 part in convex pieces, 1 mesh; 2 computed (3 pieces)"
+    )
     pieces.collision_threshold = 0.3
-    assert view.summary(tmp_path, [pieces]).startswith("Out of date")
-    assert view.summary(tmp_path, [hull, pieces]) == "1 computed (1 piece), 1 out of date"
+    assert view.summary(tmp_path, [pieces]) == (
+        "Exports: convex pieces, out of date (export recomputes it)"
+    )
+    assert view.summary(tmp_path, [hull, pieces]).endswith("1 computed (1 piece), 1 out of date")
     assert view.to_compute(tmp_path, [hull, pieces]) == [pieces.id]
     shown = view.display_pieces(tmp_path, [hull, pieces, mesh])
     assert set(shown) == {hull.id} and len(shown[hull.id]) == 1
     assert view.display_pieces(None, [hull]) == {}
+    # switching clears what no part uses any more: the pieces' old result goes, the hull stays
+    assert view.clear_unused(tmp_path, [hull, pieces, mesh]) == 1
+    assert view.summary(tmp_path, [pieces]) == (
+        "Exports: convex pieces, not computed yet (export computes it)"
+    )
+    assert view.summary(tmp_path, [hull]) == "Exports: a convex hull, computed (1 piece)"
+    assert view.clear_unused(tmp_path, [hull, pieces, mesh]) == 0
+    assert view.clear_unused(None, [hull]) == 0
     hull.collision = False  # no collision geometry at all: nothing to compute or show
     assert view.to_compute(tmp_path, [hull]) == [] and view.display_pieces(tmp_path, [hull]) == {}
+    assert view.summary(tmp_path, [hull]) == "Exports no collision geometry (Collision mesh is off)"
 
 
 def test_edits_are_undoable() -> None:

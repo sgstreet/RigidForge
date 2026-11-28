@@ -64,31 +64,68 @@ def to_compute(project: Path | None, parts: Sequence[Part]) -> list[UUID]:
     ]
 
 
+_EXPORTS: dict[CollisionShape, tuple[str, str, str]] = {
+    CollisionShape.MESH: ("the mesh", "mesh", "meshes"),
+    CollisionShape.HULL: ("a convex hull", "convex hull", "convex hulls"),
+    CollisionShape.PIECES: ("convex pieces", "part in convex pieces", "parts in convex pieces"),
+}
+"""Per shape: what one part exports, then the counted forms (one, several)."""
+
+
+def _pieces(n: int) -> str:
+    return f"{n} piece{'s' * (n != 1)}"
+
+
 def summary(project: Path | None, parts: Sequence[Part]) -> str:
-    """One line for the property panel: what state these parts' collision shapes are in."""
-    shaped = [p for p in parts if p.collision and p.collision_shape is not CollisionShape.MESH]
+    """The panel's status line: what these parts export as collision geometry, and whether
+    their hull or pieces are computed (only the chosen shape is ever exported)."""
+    colliding = [p for p in parts if p.collision]
+    if not colliding:
+        return "Exports no collision geometry (Collision mesh is off)"
+    if len(colliding) == 1:
+        part = colliding[0]
+        what = _EXPORTS[part.collision_shape][0]
+        if part.collision_shape is CollisionShape.MESH:
+            return "Exports: the mesh as it is (nothing to compute)"
+        state = collision_cache.status(project, part)
+        if state.state is CollisionState.COMPUTED:
+            return f"Exports: {what}, computed ({_pieces(state.pieces)})"
+        if state.state is CollisionState.OUT_OF_DATE:
+            return f"Exports: {what}, out of date (export recomputes it)"
+        return f"Exports: {what}, not computed yet (export computes it)"
+    counts: dict[CollisionShape, int] = {}
+    for part in colliding:
+        counts[part.collision_shape] = counts.get(part.collision_shape, 0) + 1
+    shapes = [
+        f"{n} {_EXPORTS[shape][1] if n == 1 else _EXPORTS[shape][2]}" for shape, n in counts.items()
+    ]
+    text = "Exports: " + ", ".join(shapes)
+    shaped = [p for p in colliding if p.collision_shape is not CollisionShape.MESH]
     if not shaped:
-        return "Uses the mesh: nothing to compute" if any(p.collision for p in parts) else ""
+        return text
     states = [collision_cache.status(project, p) for p in shaped]
     computed = [s for s in states if s.state is CollisionState.COMPUTED]
     out_of_date = sum(1 for s in states if s.state is CollisionState.OUT_OF_DATE)
     missing = len(states) - len(computed) - out_of_date
-    if len(shaped) == 1:
-        state = states[0]
-        if state.state is CollisionState.COMPUTED:
-            return f"Computed: {state.pieces} piece{'s' * (state.pieces != 1)}"
-        if state.state is CollisionState.OUT_OF_DATE:
-            return "Out of date: the shape or settings changed since it was computed"
-        return "Not computed yet (exporting computes it too)"
-    parts_text: list[str] = []
+    notes: list[str] = []
     if computed:
-        pieces = sum(s.pieces for s in computed)
-        parts_text.append(f"{len(computed)} computed ({pieces} piece{'s' * (pieces != 1)})")
+        notes.append(f"{len(computed)} computed ({_pieces(sum(s.pieces for s in computed))})")
     if out_of_date:
-        parts_text.append(f"{out_of_date} out of date")
+        notes.append(f"{out_of_date} out of date")
     if missing:
-        parts_text.append(f"{missing} not computed yet")
-    return ", ".join(parts_text)
+        notes.append(f"{missing} not computed yet")
+    return f"{text}; {', '.join(notes)}"
+
+
+def clear_unused(project: Path | None, parts: Sequence[Part]) -> int:
+    """Delete cached hulls and pieces no part uses with its current shape and settings
+    (switching a part's shape clears its old result). Returns how many were deleted."""
+    if project is None:
+        return 0
+    keep = {
+        collision_cache.signature(p) for p in parts if p.collision_shape is not CollisionShape.MESH
+    }
+    return collision_cache.prune(project, keep)
 
 
 def display_pieces(project: Path | None, parts: Sequence[Part]) -> dict[UUID, Pieces]:

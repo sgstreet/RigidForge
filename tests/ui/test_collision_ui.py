@@ -12,6 +12,7 @@ from pytestqt.qtbot import QtBot
 
 from rigidforge.core.model import CollisionShape
 from rigidforge.ui.main_window import MainWindow
+from rigidforge.ui.property_panel import ZWSP
 
 pytestmark = pytest.mark.gui
 
@@ -44,7 +45,9 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     assert shape.currentText() == "Convex hull"
     assert not _field(window, "collision.threshold", QDoubleSpinBox).isEnabled()
     state = _field(window, "collision.state", QLabel)
-    assert "Not computed yet" in state.text().replace("​", "")
+    assert state.text().replace(ZWSP, "") == (
+        "Exports: a convex hull, not computed yet (export computes it)"
+    )
     compute = _field(window, "collision.compute", QPushButton)
     assert compute.isEnabled()
 
@@ -60,8 +63,8 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     _field(window, "collision.compute", QPushButton).click()
     assert window.collisions.job is not None
     qtbot.waitUntil(lambda: window.collisions.job is None, timeout=120_000)
-    text = _field(window, "collision.state", QLabel).text().replace("​", "")
-    assert text == "Computed: 1 piece"
+    text = _field(window, "collision.state", QLabel).text().replace(ZWSP, "")
+    assert text == "Exports: a convex hull, computed (1 piece)"
     assert not _field(window, "collision.compute", QPushButton).isEnabled()
     assert "Collision shapes computed: 1 part, 1 piece" in window.log_view.toPlainText()
 
@@ -72,6 +75,20 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     window.view_state.hide({part.id})
     assert not window.viewport.collision_actors[part.id].GetVisibility()
     window.view_state.show_all()
+
+    # switching to the mesh clears the hull: only the chosen shape is ever exported
+    window.selection.set({part.id})
+    shape = _field(window, "collision.shape", QComboBox)
+    shape.setCurrentIndex(shape.findText("Mesh"))
+    assert not list((tmp_path / "horn.rforge" / "cache" / "collision").glob("*.npz"))
+    assert window.viewport.collision_actors == {}
+    doc.undo_stack.undo()  # back to the hull, which must be computed again
+    window.selection.set({part.id})
+    text = _field(window, "collision.state", QLabel).text().replace(ZWSP, "")
+    assert text == "Exports: a convex hull, not computed yet (export computes it)"
+    _field(window, "collision.compute", QPushButton).click()
+    qtbot.waitUntil(lambda: window.collisions.job is None, timeout=120_000)
+    assert set(window.viewport.collision_actors) == {part.id}
     window.close()
 
     again = MainWindow()
