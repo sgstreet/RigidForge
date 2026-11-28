@@ -24,7 +24,7 @@ only because their link is hidden are drawn greyed.
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QModelIndex, Qt
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QIcon, QPalette, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyle, QTreeView, QWidget
 
@@ -86,6 +86,14 @@ class ProjectTree(QTreeView):
         self.view_state.changed.connect(self._refresh_checks)
         self._model.itemChanged.connect(self._on_item_changed)
         self.rebuild()
+
+    def changeEvent(self, event: QEvent) -> None:
+        """The desktop switched light/dark: greyed rows take the new palette's grey (shown
+        rows use the view's own text colour already; 2026-11-28 user report: the tree's
+        text vanished after a switch, as rows kept light mode's black)."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and not getattr(self, "_syncing", True):
+            self.rebuild()
 
     # -- building ------------------------------------------------------------------------
 
@@ -273,7 +281,6 @@ class ProjectTree(QTreeView):
         """Tick shown items, untick hidden ones, grey parts hidden through their link."""
         hidden = self.view_state.hidden
         model = self.document.model
-        normal = self.palette().brush(QPalette.ColorRole.Text)
         grey = self.palette().brush(QPalette.ColorRole.PlaceholderText)
         self._syncing = True
         try:
@@ -286,7 +293,9 @@ class ProjectTree(QTreeView):
                         item.setCheckState(own)
                     if item.data(KIND_ROLE) == ItemKind.PART.value:
                         shown = self.view_state.is_shown(model, item_id)
-                        item.setForeground(normal if shown else grey)
+                        # a shown part keeps no colour of its own, so the view's text colour
+                        # applies and follows a light/dark switch
+                        item.setData(None if shown else grey, Qt.ItemDataRole.ForegroundRole)
             summaries = [
                 (node, [UUID(str(v)) for v in node.data(PARTS_ROLE) or []]) for node in self._nodes
             ]

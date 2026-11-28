@@ -248,6 +248,9 @@ QAbstractItemView {
 QAbstractItemView::item {
     padding: 2px 0;
 }
+QSlider:horizontal {
+    min-height: 24px;
+}
 QSlider::groove:horizontal {
     height: 4px;
     border-radius: 2px;
@@ -259,10 +262,10 @@ QSlider::sub-page:horizontal {
     background: {accent};
 }
 QSlider::handle:horizontal {
-    width: 16px;
-    height: 16px;
-    margin: -6px 0;
-    border-radius: 8px;
+    width: 20px;
+    height: 20px;
+    margin: -8px 0;
+    border-radius: 10px;
     background: {handle};
     border: 1px solid {tint30};
 }

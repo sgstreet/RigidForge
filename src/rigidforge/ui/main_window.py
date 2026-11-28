@@ -174,6 +174,16 @@ SIDE_DOCK_WIDTH = 300
 BOTTOM_DOCK_HEIGHT = 160
 
 
+DOCK_FEATURES = QDockWidget.DockWidgetFeature.NoDockWidgetFeatures
+"""Panels stay where they are: no float or close button, and no dragging to another edge
+(2026-11-28, at the user's request; the splitters between them still resize them). On
+Wayland an app cannot move its own windows, so a floating panel landed over the main window
+and could not be dragged (Qt warns "This plugin supports grabbing the mouse only for popup
+windows"). The View menu still shows and hides panels."""
+TABBED_DOCKS = ("properties", "physics", "joints", "validation", "log")
+"""Panels shown as tabs: the tab names them, so they have no title bar of their own."""
+
+
 def ask_roles(count: int) -> list[QMessageBox.ButtonRole]:
     """Roles for ``MainWindow.ask``'s buttons: the first choice accepts, the last rejects
     (Cancel), and those between are destructive (Don't Save, Discard, Open Anyway)."""
@@ -282,6 +292,9 @@ class MainWindow(QMainWindow):
     def _add_dock(self, spec: DockSpec) -> None:
         dock = QDockWidget(spec.title, self)
         dock.setObjectName(dock_object_name(spec.key))
+        dock.setFeatures(DOCK_FEATURES)
+        if spec.key in TABBED_DOCKS:
+            dock.setTitleBarWidget(QWidget(dock))  # an empty bar: the tab is the title
         if spec.key == "log":
             dock.setWidget(self.log_view)
         elif spec.key == "project":
@@ -1596,6 +1609,8 @@ class MainWindow(QMainWindow):
         state = decode_blob(workspace.window_state)
         if state is not None and not self.restoreState(QByteArray(state), LAYOUT_VERSION):
             self.log("Saved panel layout is from another version; using the default layout")
+        for dock in self.docks.values():  # a layout saved while a panel floated
+            dock.setFloating(False)
         self.view_state.set_hidden(workspace.hidden)
         self.link_origins_action.setChecked(workspace.show_link_origins)
         self.joint_origins_action.setChecked(workspace.show_joint_origins)

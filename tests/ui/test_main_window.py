@@ -62,6 +62,30 @@ def test_layout_round_trips_through_workspace_json(qtbot: QtBot, tmp_path: Path)
     assert not second.docks["validation"].isHidden()
 
 
+def test_panels_stay_in_place_and_tabs_name_them(qtbot: QtBot, tmp_path: Path) -> None:
+    """2026-11-28, at the user's request: on Wayland a floating panel could not be moved,
+    so panels do not float, close or move (splitters still resize them), a layout saved
+    while one floated reopens with it docked, and tabbed panels have no title bar of their
+    own, since the tab names them."""
+    from PySide6.QtWidgets import QDockWidget
+
+    from rigidforge.ui.main_window import TABBED_DOCKS
+
+    feature = QDockWidget.DockWidgetFeature
+    first = _window(qtbot, tmp_path)
+    for key, dock in first.docks.items():
+        assert dock.features() == feature.NoDockWidgetFeatures
+        bar = dock.titleBarWidget()
+        assert (bar is not None and bar.sizeHint().height() <= 0) == (key in TABBED_DOCKS), key
+    assert first.docks["project"].titleBarWidget() is None  # alone: keeps its title
+    log = first.docks["log"]
+    log.setFeatures(feature.DockWidgetFloatable)  # as an older version allowed
+    log.setFloating(True)
+    first.close()
+    second = _window(qtbot, tmp_path)
+    assert not any(dock.isFloating() for dock in second.docks.values())
+
+
 def test_close_keeps_other_workspace_state(qtbot: QtBot, tmp_path: Path) -> None:
     joint = uuid.uuid4()
     save_workspace(tmp_path, Workspace(joint_sliders={joint: 0.5}))

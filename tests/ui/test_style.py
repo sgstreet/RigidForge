@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QMessageBox,
+    QSlider,
     QWidget,
 )
 from pytestqt.qtbot import QtBot
@@ -97,5 +99,22 @@ def test_spin_boxes_keep_room_for_their_text(qtbot: QtBot) -> None:
         width = plain.lineEdit().fontMetrics().horizontalAdvance("-12.35")
         assert plain.lineEdit().width() >= width
         assert arrows.lineEdit().width() >= width
+    finally:
+        set_look(app, before if isinstance(before, str) else "gnome")
+
+
+def test_slider_rows_are_tall_enough_for_the_handle(qtbot: QtBot) -> None:
+    """The joint sliders' round handle (20 px, from a 4 px groove with -8 px margins) was
+    clipped to a thin sliver in a 15 px tall slider (user report, 2026-11-28)."""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    before = app.property(LOOK_PROPERTY)
+    try:
+        set_look(app, "gnome")
+        slider = QSlider(Qt.Orientation.Horizontal)
+        qtbot.addWidget(slider)
+        slider.show()
+        qtbot.waitExposed(slider)
+        assert slider.height() >= 20
     finally:
         set_look(app, before if isinstance(before, str) else "gnome")

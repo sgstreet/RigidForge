@@ -462,6 +462,8 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] Question boxes (close with unsaved edits, recover changes) put Cancel on the left and the default (Save, Recover) on the right; Esc still cancels and Enter still picks the default.
 - [ ] Link group folders in the tree use the desktop's folder icon.
 - [ ] Switch the desktop between light and dark while the app is open: the controls follow, and the chevrons stay visible.
+- [ ] After that switch the project tree's names stay readable, and parts hidden through their link stay grey (fixed 2026-11-28).
+- [ ] Joint slider handles are round and full size, not thin (fixed 2026-11-28).
 - [ ] Edit > Settings > Appearance > Look > Plain Qt (Fusion) switches at once to the old look, and back; the choice is kept after a restart.
 - [ ] Anything that looks wrong or worse than before (clipped text, oversized rows, a control that lost its arrow): say which and where.
 
@@ -470,6 +472,13 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] Edit > Settings > Viewport > Joints > "Motion axis only": joint triads disappear and only the white motion axes stay.
 - [ ] Selecting a joint (tree or viewport) shows its triad; deselecting hides it again. A fixed joint shows only while selected.
 - [ ] Switching back to "Frame and motion axis" shows every triad; the choice is kept after a restart.
+
+### Panels dock only (2026-11-28)
+
+- [ ] No panel has a float or close button, and no panel can be dragged to another place; dragging the splitters between panels still resizes them.
+- [ ] Properties, Physics, Joints, Validation and Log show their name only on their tab (no second title inside); Project keeps its title.
+- [ ] The Wayland warning "This plugin supports grabbing the mouse only for popup windows" no longer appears.
+- [ ] View menu panel toggles still hide and show panels; View > Reset Layout still works (also puts back a layout arranged before this change).
 
 ## Run log
 
@@ -612,3 +621,6 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: user request: a display setting for joints showing only the white motion axis. Added Settings > Viewport > Joints (`ViewOptions.joint_glyph`: frame and motion axis, or motion axis only with a selected joint's frame). Test added. All checks pass (722 passed, 1 skipped).
 - 2026-11-28: user question: why is the hexapod tibia tilted about 2°? Found: its geometry is oriented -3° about y (pitch), from three mouse-wheel ticks over the Orient geometry pitch field (action log, 2026-11-25 16:09:31); Reset to CAD fixes it. A wheel guard (number fields ignore the wheel until clicked into) was tried and removed at the user's request: do not add one again.
 - 2026-11-28: M2 close-out. "Done =" checked clause by clause in one headless test through the main window (`tests/ui/test_m2_done.py`): two hexapod STEP files import in worker processes while the event loop runs; the tree and viewport hold every part; a part and a face select and show; a link per file and a revolute joint snapped to the servo spline and horn bore cylinders (axis along z); joint limits, density for every part and a measured mass edited in the property panel, with mass, CoM, inertia and validation following live; undo and redo; Save As, close, reopen with the same model and the camera restored; URDF and MJCF exported from the dialog in a worker, MuJoCo compiles the MJCF and yourdfpy loads the URDF. ruff, format, pyright and pytest pass (723 passed, 1 skipped). Not covered headless (the user's GUI check): the picture itself, real mouse picking, dock layout on screen. Beyond the definition: joint origins, joint sliders, recovery and locking, materials, duplicates, link groups, view cube, geometry cache, the headless app layer, the GNOME look. CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
+- 2026-11-28: two user reports in the GNOME look. (1) After a light/dark switch the project tree's text vanished: shown parts kept light mode's black text colour; they now keep none, and the tree rebuilds on a palette change. (2) The joint slider handle was too thin: a 15 px slider clipped the 16 px handle; sliders are now at least 24 px tall with a 20 px handle. Tests: 2 new. All checks pass (725 passed, 1 skipped).
+- 2026-11-28: user request: panels no longer float (on Wayland a floating panel could not be moved) and have no close button; a layout saved with a floating panel reopens docked. Test added. All checks pass (726 passed, 1 skipped).
+- 2026-11-28: user request: panels can no longer be moved either (only resized), and tabbed panels lose their duplicate title bar (the tab names them). Test updated. All checks pass (726 passed, 1 skipped).

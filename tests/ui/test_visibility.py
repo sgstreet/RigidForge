@@ -232,3 +232,36 @@ def test_shift_h_isolates_and_shift_h_again_shows_everything(qtbot: QtBot) -> No
     assert window.isolate_action.text() == "&Isolate Selected"
     window.isolate_action.trigger()  # so Shift+H isolates the new selection
     assert window.view_state.visible_parts(window.document.model) == {parts[1]}
+
+
+def test_tree_text_follows_a_light_dark_switch(qtbot: QtBot) -> None:
+    """2026-11-28 user report: after switching the desktop to dark, the tree's part names
+    vanished, as each row kept light mode's black."""
+    from PySide6.QtGui import QColor, QPalette
+
+    from rigidforge.ui.document import ProjectDocument
+    from rigidforge.ui.project_tree import ProjectTree
+    from rigidforge.ui.selection import SelectionModel
+
+    doc = ProjectDocument()
+    doc.set_model(_model())
+    view = ViewState()
+    tree = ProjectTree(doc, SelectionModel(), view)
+    qtbot.addWidget(tree)
+    model = doc.model
+    link = model.links[0].id
+    view.hide({link})
+    hidden_part, shown_part = model.parts[0].id, model.parts[2].id
+    role = Qt.ItemDataRole.ForegroundRole
+
+    def colour(item_id: uuid.UUID) -> object:
+        return tree._items[item_id][0].data(role)
+
+    assert colour(shown_part) is None  # the view's own text colour
+    dark = QPalette(QColor("#303030"))
+    dark.setColor(QPalette.ColorRole.Text, QColor("#ffffff"))
+    dark.setColor(QPalette.ColorRole.PlaceholderText, QColor("#909090"))
+    tree.setPalette(dark)
+    assert colour(shown_part) is None
+    grey = colour(hidden_part)
+    assert grey is not None and grey.color() == QColor("#909090")  # type: ignore[attr-defined]
