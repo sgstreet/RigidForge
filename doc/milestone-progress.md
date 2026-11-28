@@ -2,13 +2,19 @@
 
 State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.md`). The loop reads and updates this file on every run. Edit the `Answer:` line to unblock it.
 
-- **Milestone:** M2 (GUI over the M1 core)
-- **Branch:** `m2-gui`
-- **Status:** READY
+- **Milestone:** M3 (remaining formats and CAD workflow)
+- **Branch:** `m3-formats`
+- **Status:** BLOCKED
 
 ## Pending question
 
-(none)
+2026-11-28, before starting M3 ("Open before starting M3" in `doc/milestones.md`): please confirm or change these three. Each blocks its tasks; the rest (SDF export, collision workflow, loop closures) do not depend on them, but the plan says to settle them first.
+
+1. **Isaac Sim target** (task 1, USD export). The official release notes list 6.2.0 as the newest version (Kit SDK 110.4.0; page updated 2026-10-14; GA status not stated), and the design doc already targets "the latest Isaac Sim". 6.x splits a robot asset into layers (geometry in USDC; physics in `physics.usda`, with separate PhysX, MuJoCo and Newton variants). Recommended: pin 6.2.0, and have task 1 confirm its layer conventions from the docs' Asset Structure page and spike 1 (a hand-written 2-link USD). Is Isaac Sim installed here, so the `isaac` tests can open assets in it? If not, USD is checked with `Usd.Stage.Open` only, and you open the result in Isaac Sim yourself.
+2. **xacro import** (task 7): the proposal in design doc section 5. Import is one way: expand with `xacro`, parse into the model, copy meshes into `assets/`, and keep the original xacro and expanded URDF as provenance (no export back to xacro). The import dialog takes xacro args and package search paths, and fails clearly when `$(find pkg)` cannot be resolved. Imported links get meshes with their URDF mass and inertia as a manual override, marked "imported". Recommended: confirm as written.
+3. **CAD re-import** (tasks 5 and 6): the proposal in design doc section 7, "Re-import of CAD objects". Each part keeps an import record. Re-import takes a new file or refreshes from the original path, and is undoable. Parts are matched by XCAF name and path, then by volume and bounding box, then by asking you. Ids, joint frames, limits, mass sources and overrides are kept; tessellation, inertia and collision hulls are recomputed. A per-part change report warns when a joint frame now falls outside its part. Removed parts become orphans to delete or remap, new parts are offered as additions, and nothing is deleted silently. Stale sources are detected on open and offered for re-import. Recommended: confirm as written.
+
+Answer (for example "1 yes, Isaac not installed; 2 yes; 3 yes", or your changes):
 
 ## Answered questions
 
@@ -59,6 +65,29 @@ Answer:
 - 2026-11-16: Uncommitted changes are on `m1-core` (the re-exported tibia frame was committed separately): `CLAUDE.md`, `doc/milestones.md`, `doc/rigid-forge-software-stack.md`, `doc/milestone-progress.md` and `.claude/skills/milestone-step/`. The loop will not start task 1 on top of uncommitted work it did not make. May it commit these as one "planning docs and fixtures" commit on `m1-core` and then start task 1?
     Recommended: yes.
     Answer: yes
+
+## M3 status
+
+Spikes (findings go in the design doc):
+
+| Item | Status |
+|---|---|
+| Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | TODO (needs question 1) |
+| Spike 2: re-import matching (modified STEP, name/path matching) | TODO |
+| Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | TODO |
+
+Tasks (numbers and dependencies as in `doc/milestones.md`):
+
+| # | Task | Status |
+|---|---|---|
+| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (open: Isaac Sim version) |
+| 2 | SDF exporter | TODO |
+| 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
+| 4 | Collision workflow (coacd, hull cache, stale flags) | TODO |
+| 5 | CAD re-import | TODO (open: re-import rules) |
+| 6 | Stale-source detection and re-import offer | TODO (-> 5) |
+| 7 | URDF/xacro import | TODO (open: xacro semantics) |
+| 8 | Loop-closure constraints | TODO |
 
 ## M2 status
 
@@ -624,3 +653,4 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: user request: panels no longer float (on Wayland a floating panel could not be moved) and have no close button; a layout saved with a floating panel reopens docked. Test added. All checks pass (726 passed, 1 skipped).
 - 2026-11-28: user request: panels can no longer be moved either (only resized), and tabbed panels lose their duplicate title bar (the tab names them). Test updated. All checks pass (726 passed, 1 skipped).
 - 2026-11-28: user: merge `m2-gui` into `main` and tag `m2`. Done by fast-forward, tag `m2` annotated; not pushed.
+- 2026-11-28: user: switch the loop to M3. Branch `m3-formats` created from `main` (751af00, tag `m2`); M3 status table added; the three "open before starting M3" items asked under Pending question (Isaac Sim 6.2.0 checked on the official release notes today). Status BLOCKED until answered.
