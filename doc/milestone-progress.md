@@ -4,16 +4,15 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M2 (GUI over the M1 core)
 - **Branch:** `m2-gui`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-2026-11-28, M2 close-out: every M2 task (1 to 28) is done and the "Done =" definition passes headless, end to end (`tests/ui/test_m2_done.py`; details in the run log). What a headless run cannot show is still your GUI check: the per-task checklists below have no boxes ticked yet. Merge `m2-gui` into `main`, tag it `m2`, and start M3 (remaining formats and CAD workflow, `doc/milestones.md`)? Recommended: tick (or skim) the checklists for tasks 27, 28 and the 2026-11-28 joint display setting, which have not been used in the GUI yet, then merge and tag yourself (the loop does not merge, tag or push), and create `m3-formats` from `main`. M3 has open items to settle first: the Isaac Sim version and its USD layer conventions, the xacro import semantics, and the CAD re-import matching rules.
-
-Answer:
+(none)
 
 ## Answered questions
 
+- 2026-11-28: M2 close-out done; merge `m2-gui` into `main` and tag `m2`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m2-gui` and tagged `m2` (annotated, as `m1`). M3 needs its branch (`m3-formats`) and its open items settled first.
 - 2026-11-27: task 28 (GNOME-like look): how far should it go (a stylesheet and palette over Fusion, an Adwaita Qt theme package, or minimal)? Answer (user, in chat): stylesheet over Fusion.
 - 2026-11-26: task 22 (duplicate links and joints): tree design for repeated assemblies, where the copy attaches, and mirroring? Answer (user, in chat): plain independent copies for now, with an enhancement issue for one definition placed several times (sgstreet/RigidForge#3); the copy keeps the joint to the same parent, then is re-pointed with a new Parent origin choice on the joint; no mirroring now, with an enhancement issue for it (sgstreet/RigidForge#4).
 - 2026-11-26: task 20 (material library): should parts follow a material when its density changes in the library, and what does a new library start with? Answer (user, in chat): linked (parts follow; typing a density unlinks), and common presets (PLA, PETG, ABS, PA12, aluminium, steel, stainless, brass, CFRP), added to existing projects too.
@@ -624,3 +623,4 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: two user reports in the GNOME look. (1) After a light/dark switch the project tree's text vanished: shown parts kept light mode's black text colour; they now keep none, and the tree rebuilds on a palette change. (2) The joint slider handle was too thin: a 15 px slider clipped the 16 px handle; sliders are now at least 24 px tall with a 20 px handle. Tests: 2 new. All checks pass (725 passed, 1 skipped).
 - 2026-11-28: user request: panels no longer float (on Wayland a floating panel could not be moved) and have no close button; a layout saved with a floating panel reopens docked. Test added. All checks pass (726 passed, 1 skipped).
 - 2026-11-28: user request: panels can no longer be moved either (only resized), and tabbed panels lose their duplicate title bar (the tab names them). Test updated. All checks pass (726 passed, 1 skipped).
+- 2026-11-28: user: merge `m2-gui` into `main` and tag `m2`. Done by fast-forward, tag `m2` annotated; not pushed.
