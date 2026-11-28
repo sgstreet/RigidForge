@@ -54,7 +54,7 @@ Intersection: **3.12 – 3.14**. Recommend developing on 3.13 and testing 3.12 a
 | Math | numpy, scipy.spatial.transform | |
 | Data model | pydantic v2 | Tree of Links / Joints plus loop constraints, plus per-simulator extension blocks (section 7). |
 | URDF export | direct lxml serializer | yourdfpy 0.0.60 (MIT) or urchin for FK preview only. Last yourdfpy release was Jan 2026; urchin is releasing more recently. |
-| URDF / xacro import | `xacro` 2.1.1 (pip) to expand, then a URDF parser into the internal model | See below. |
+| URDF / xacro import | `xacro` 2.1.1 (pip; BSD-3-Clause, needs PyYAML, MIT) to expand, then a URDF parser into the internal model | See below, and section 6, item 16. |
 | MJCF | direct generation, validated by compiling with mujoco 4.0.1 (`MjSpec` or XML string) | Python API verified 2026-11-15 against mujoco 4.0.1 (section 6, spike 4). |
 | SDF | direct lxml serializer; `gz sdf -k` for optional validation | See correction 1. |
 | USD | usd-core 26.11 (TOST licence), targeting the latest Isaac Sim | Build stages with `UsdPhysics` schemas. See below. |
@@ -120,6 +120,13 @@ Run with cadquery-ocp 8.0.1.1.0 (since replaced by cadquery-ocp-novtk 8.0.1.1.0,
     4. Ask about anything left.
 
     The change report covers volume, moments, CoM and placement for each matched part, plus suspected swaps. Not tested: re-exports by a real CAD tool after an edit with known changes (the fixtures come from OCCT, and the coxa pair is the only real-CAD case). Whether CAD tools keep the `:<n>` instance numbers after a part is deleted is unknown, and a renumbering would send parts to the geometric fallback.
+
+16. **xacro resolution without ROS (M3 spike 3, 2026-11-28).** `xacro` 2.1.1 from PyPI (BSD-3-Clause; its only dependency is PyYAML 6.0.4, MIT; both compatible with MPL-2.0) was run on the real-world robot descriptions that ship with Isaac Sim's URDF importer: Franka Panda (`panda_arm.urdf.xacro`, `panda_arm_hand.urdf.xacro`), NVIDIA Kaya and Denso Cobotta Pro 900 with an OnRobot RG6 gripper. These were copied to a scratch folder; nothing was downloaded. Results:
+    - **`$(find pkg)` needs ROS 2.** xacro resolves it only through `ament_index_python` (`xacro.substitution_args._eval_find`). Without ROS it fails with `XacroException: substitution args not supported: No module named 'ament_index_python'`, which is too cryptic to show a user. Replacing `substitution_args._eval_find` (and the `"find"` entry of `substitution_args._eval_dict`) with a lookup in the user's package-path list works: `panda_arm_hand` then expands to 12 links and 11 joints, with all 20 mesh files found. That is a module-global patch, so it belongs in the import's worker process, as every import already runs. A package that is not found raises a clear error naming the package.
+    - Files without `$(find)` (Panda arm alone, Kaya, Cobotta) expand without any package paths. Cobotta takes its package name from a xacro argument (`package://${description_pkg}/...`), resolved from the argument's default; the import dialog's xacro arguments override such defaults.
+    - **`package://` mesh URLs:** resolve `package://<pkg>/<rest>` through the same package-path list. Real files abuse the scheme: Kaya writes `package://meshes/axle.dae`, where `meshes` is a folder beside its `urdf/` folder, not a package, and five folders in the sample set are named `meshes`. Searching upward from the xacro file's own folder for `<pkg>/<rest>` found all 12 of Kaya's meshes. So resolve through the package list first, then search upward from the file, then report what is still missing, rather than guessing by folder name.
+    - A macro-only file (`onrobot_rg6.xacro`, macros but no instantiation) expands to a robot with no links. The importer must reject that with a message ("defines macros only; open the file that uses them") instead of importing an empty model.
+    - Python expressions inside `${...}` are evaluated by xacro (restricted to its own namespace plus `math`). That is another reason to expand third-party files in a worker process.
 
 ## 7. Persistence (multi-session work)
 
