@@ -57,7 +57,7 @@ Intersection: **3.12 – 3.14**. Recommend developing on 3.13 and testing 3.12 a
 | URDF / xacro import | `xacro` 2.1.1 (pip; BSD-3-Clause, needs PyYAML, MIT) to expand, then a URDF parser into the internal model | See below, and section 6, item 16. |
 | MJCF | direct generation, validated by compiling with mujoco 4.0.1 (`MjSpec` or XML string) | Python API verified 2026-11-15 against mujoco 4.0.1 (section 6, spike 4). |
 | SDF | direct lxml serializer; `gz sdf -k` for optional validation | See correction 1. Installed for testing (user, 2026-11-28): Gazebo Jetty (`gz-sim` 10.7.0) with libsdformat 16.1.0 at `/usr/bin/gz`; its `gz sdf -k` accepts SDF spec versions up to 1.12 and rejects 1.13, so the exporter writes `<sdf version="1.12">` or lower. |
-| USD | usd-core 26.11 (TOST licence), targeting the latest Isaac Sim | Build stages with `UsdPhysics` schemas. See below. |
+| USD | usd-core 26.11 (TOST licence; a runtime dependency since M3 task 3), targeting Isaac Sim 6.3 (built against 6.2 until 6.3 is released) | Build stages with `UsdPhysics` schemas. See below, and "USD exporter" in section 7. |
 | Packaging | uv + `pyproject.toml`, lockfile | Briefcase for distribution (decided; build in M4, after a bundling spike for the Wayland plugin, OpenGL and USD plugin data). conda-forge is the fallback if OCP wheels conflict with a system library. |
 
 **URDF / xacro import (in scope).** Semantics (confirmed by the user, 2026-11-28): import is one-way. Run `xacro` to expand to URDF, parse the URDF into the internal model, and resolve `package://` and `file://` mesh URIs, copying the meshes into `assets/`. The model does not round-trip back to xacro. Keep the original xacro and its expanded URDF in the project as import provenance. Expose user-supplied xacro args and package search paths in the import dialog, because `$(find pkg)` and `xacro.load_yaml()` need files on disk and a package path. Fail with a clear message when they cannot be resolved. Imported URDFs often have joint and inertial data with no CAD source, so those links get meshes only, with manual mass and inertia and the source marked "imported".
@@ -180,6 +180,28 @@ myrobot.rforge/
 - **GUI (`ui.reimport`):** File > Re-import Source File... (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I, which re-reads `PartSource.original_path`) act on the one STEP file behind the selection (links and link groups stand for their parts). The new file loads in the worker pool like an import. A report dialog then shows a summary, a table of changed pieces (match kind, volume change, CoM shift, movement) and, for each piece gone from the new file, a choice: keep its parts on the old file, delete them, or use a new piece instead. It also shows any swap warnings.
 
 Not done: snap hints are not re-resolved after a re-import (the frames are numeric and authoritative; a hint's face index may now point at a different face). Tested headless on modified copies of the gripper fixture (resize, move, removal, addition, renamed instance, re-wrapped file, swap, orphan choices, undo, a user-turned link) and through the menu; not tested on a real CAD re-export.
+
+**USD exporter (implemented 2026-11-28, M3 task 3; built against Isaac Sim 6.2 at the user's request while 6.3, the target, is unreleased; M3 task 1 rechecks and pins the version when 6.3 is out).** `rigidforge.exporters.usd.export_usd` writes the layered package spike 1 found Isaac's own importer writing (section 6, item 14), using `usd-core` 26.11, a runtime dependency since this task. Stage metadata on every layer is metres, kilograms and z up. The files:
+- `usd/<name>.usda`: the entry, with a `Physics` variant set (`none`, `physics`, `physx`; `physx` selected; no MuJoCo or Newton variants, which spike 1 did not exercise);
+- `usd/payloads/base.usda`: the robot `Xform` with `Geometry` (link Xforms nested along the tree, each at its joint frame at zero, with `visuals` and `collisions` scopes whose `Mesh` prims reference shared meshes) and an empty `Physics` scope;
+- `usd/payloads/geometries.usda`: one `Mesh` per distinct mesh, from the same triangles as the STL files (`LinkMeshes.arrays`);
+- `usd/payloads/Physics/physics.usda`: UsdPhysics only;
+- `usd/payloads/Physics/physx.usda`: sublayers `physics.usda`.
+
+What `physics.usda` holds:
+- every link is a rigid body with mass, CoM, and its inertia as principal moments and axes; the root link is the articulation root and is fixed by `root_joint` (body1 only);
+- joints use axis `X`, with `localRot0`/`localRot1` turned to put X on the motion axis; revolute limits are in degrees and prismatic ones in metres; a continuous joint has no limits;
+- effort is the drive's `maxForce`, with `extensions.usd` `drive_stiffness` and `drive_damping` (new typed fields);
+- collision meshes are `guide` purpose with `CollisionAPI`, `convexHull` for hulls and coacd pieces (`MeshRef.convex`) and `convexDecomposition` for a part's own mesh;
+- loop constraints are spherical or fixed joints excluded from the articulation.
+
+Names are made valid identifiers and unique, with `displayName` keeping the original. All layers are text, so exports are byte-identical. Not written: Isaac's robot schema (`robot.usda`, `IsaacRobotAPI`), materials beyond display colour, joint velocity limits, and damping or friction from `Joint.dynamics` (those are PhysX attributes; to add with task 1). `pipeline.check_usd` opens the entry with `Usd.Stage.Open` and checks for one articulation root and rigid bodies. The export job reports it, File > Export has a "USD (Isaac Sim)" box, and the CLI's default "all" now includes USD. Tests (`tests/exporters/test_usd.py`) read the composed stage back and check:
+- link world transforms against the kinematics;
+- each joint's two attachment frames meeting in the world, with X along the motion axis;
+- masses and principal inertia;
+- meshes, collision approximations and loops.
+
+An `isaac` test exports the hexapod leg and simulates it headless in the installed Isaac Sim (set `ISAAC_PATH`): one articulation with the three joints, finite positions after a second under gravity (by hand: the femur falls to its 90° limit).
 
 **Changed sources on open (implemented 2026-11-28, M3 task 6).** On open, `core.recovery.stale_sources` still lists originals whose hash differs from the project's copy (or that are missing, which is only logged). A different hash is not a change: CAD tools write new bytes for unchanged parts (M3 spike 2). So `app.files.ProjectFiles` no longer shows a message but emits `on_sources_changed`, and the GUI's `ui.reimport.SourceChecker` compares each changed file with the project's copy by content in the worker pool. That job, `jobs.compare_source_files`, reads both files' B-Rep without meshing and uses the task 5 matching and change report; a re-export is `SourceComparison.identical`. Files with the same geometry are only logged ("saved again since import, but its geometry is unchanged"). For real changes the user gets "Source Files Changed", listing each file's changed, gone and new pieces, with Re-import Now or Later. Now queues the re-imports (`Reimporter.start_queue`): one at a time, each waiting until the opened project's geometry has loaded, each with its report dialog. Later leaves the copies in use until File > Refresh From Source File. The hash stays the asset's, so an identical re-export is compared again on each open (cheap: no meshing).
 

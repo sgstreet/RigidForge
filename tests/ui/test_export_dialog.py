@@ -162,3 +162,26 @@ def test_sdf_is_offered_and_checked_by_gazebo(qtbot: QtBot, tmp_path: Path) -> N
         assert "not checked" in text
     assert window.exporter.default_settings().formats == ("sdf",)  # remembered
     window.close()
+
+
+def test_usd_is_offered_and_checked(qtbot: QtBot, tmp_path: Path) -> None:
+    """M3 task 3: USD is a fourth format; the report says whether the package opens."""
+    dialog = ExportDialog(ExportSettings(tmp_path), [], blocked=False)
+    qtbot.addWidget(dialog)
+    assert not dialog.usd.isChecked()
+    for box in (dialog.urdf, dialog.mjcf):
+        box.setChecked(False)
+    dialog.usd.setChecked(True)
+    assert dialog.export_button.isEnabled() and dialog.settings().formats == ("usd",)
+
+    window, asked = _window_with_link(qtbot)
+    out = tmp_path / "out"
+    window.choose_export_settings = (  # type: ignore[method-assign]
+        lambda settings, issues, blocked: ExportSettings(out, ("usd",), True, "stl", "coarse")
+    )
+    assert window.exporter.open_dialog() is not None
+    qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
+    assert any((out / "usd").glob("*.usda")) and (out / "usd" / "payloads" / "base.usda").is_file()
+    title, text = asked.asked[-1]
+    assert title == "Export Finished" and "The USD package opens" in text, text
+    window.close()

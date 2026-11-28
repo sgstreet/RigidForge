@@ -27,6 +27,8 @@ class MeshRef:
     uri: str
     origin: Pose = field(default_factory=Pose)
     rgba: tuple[float, float, float, float] | None = None
+    convex: bool = False
+    """The mesh is a convex hull or coacd piece (M3 task 4), so a simulator may use it as is."""
 
 
 def format_number(x: float) -> str:

@@ -44,7 +44,11 @@ class SdfExtension(_ExtensionBlock):
 
 
 class UsdExtension(_ExtensionBlock):
-    """USD-only data, for example drive stiffness. Nothing is modelled yet."""
+    """USD-only data (M3 task 3). On a joint: the joint drive's stiffness and damping, in USD's
+    units (per degree for a revolute joint, per metre for a prismatic one)."""
+
+    drive_stiffness: float | None = None
+    drive_damping: float | None = None
 
 
 class Extensions(BaseModel):

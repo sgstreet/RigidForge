@@ -167,7 +167,7 @@ def test_unknown_extension_keys_round_trip_at_every_level() -> None:
     data["extensions"]["mjcf"] = {"timestep": 0.002}  # unknown key in a known block
     data["links"][0]["extensions"]["sdf"] = {"self_collide": True}
     data["joints"][0]["extensions"]["mjcf"]["position_actuator"]["gear"] = 2.0
-    data["joints"][0]["extensions"]["usd"] = {"drive_stiffness": 100.0}
+    data["joints"][0]["extensions"]["usd"] = {"drive_stiffness": 100.0, "max_velocity": 3.0}
 
     loaded = RobotModel.model_validate(data)
     dumped = json.loads(loaded.model_dump_json())
@@ -175,7 +175,9 @@ def test_unknown_extension_keys_round_trip_at_every_level() -> None:
     assert dumped["extensions"]["mjcf"]["timestep"] == 0.002
     assert dumped["links"][0]["extensions"]["sdf"] == {"self_collide": True}
     assert dumped["joints"][0]["extensions"]["mjcf"]["position_actuator"]["gear"] == 2.0
-    assert dumped["joints"][0]["extensions"]["usd"] == {"drive_stiffness": 100.0}
+    usd = dumped["joints"][0]["extensions"]["usd"]
+    assert usd["drive_stiffness"] == 100.0  # modelled since M3 task 3
+    assert usd["max_velocity"] == 3.0  # unknown: kept
     assert RobotModel.model_validate(dumped) == loaded
     assert loaded.extensions.mjcf is not None
     assert loaded.extensions.mjcf.unknown_keys() == {"timestep": 0.002}

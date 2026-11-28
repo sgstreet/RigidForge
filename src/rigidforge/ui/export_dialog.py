@@ -44,7 +44,8 @@ EXPORT_DIR = "export"
 URDF = "urdf"
 MJCF = "mjcf"
 SDF = "sdf"
-FORMATS = (URDF, MJCF, SDF)
+USD = "usd"
+FORMATS = (URDF, MJCF, SDF, USD)
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,14 @@ class ExportDialog(QDialog):
         targets.addWidget(self.urdf)
         targets.addWidget(self.mjcf)
         targets.addWidget(self.sdf)
+        self.usd = QCheckBox("USD (Isaac Sim)")
+        self.usd.setObjectName("export_usd")
+        self.usd.setChecked(USD in settings.formats)
+        self.usd.setToolTip(
+            "A layered USD package in usd/ (geometry and physics layers), as Isaac Sim 6.2 "
+            "lays out its assets"
+        )
+        targets.addWidget(self.usd)
         targets.addStretch()
         form.addRow("Formats", targets)
 
@@ -141,7 +150,7 @@ class ExportDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self._blocked = blocked
-        for widget in (self.urdf, self.mjcf, self.sdf, self.meshes):
+        for widget in (self.urdf, self.mjcf, self.sdf, self.usd, self.meshes):
             widget.toggled.connect(self._update)
         self.folder.textChanged.connect(self._update)
         self._update()
@@ -156,13 +165,13 @@ class ExportDialog(QDialog):
         self.detail.setEnabled(self.meshes.isChecked())
         ok = (
             not self._blocked
-            and (self.urdf.isChecked() or self.mjcf.isChecked() or self.sdf.isChecked())
+            and any(box.isChecked() for box in (self.urdf, self.mjcf, self.sdf, self.usd))
             and bool(self.folder.text().strip())
         )
         self.export_button.setEnabled(ok)
 
     def settings(self) -> ExportSettings:
-        boxes = ((URDF, self.urdf), (MJCF, self.mjcf), (SDF, self.sdf))
+        boxes = ((URDF, self.urdf), (MJCF, self.mjcf), (SDF, self.sdf), (USD, self.usd))
         formats = tuple(f for f, box in boxes if box.isChecked())
         return ExportSettings(
             Path(self.folder.text().strip()).expanduser(),
@@ -331,9 +340,15 @@ class Exporter(QObject):
             )
         elif any(Path(p).suffix == ".sdf" for p in result.written):
             lines.append("The SDF was not checked: Gazebo's gz tool is not installed.")
+        if result.usd_checked:
+            lines.append(
+                "The USD package opens, with its articulation and rigid bodies."
+                if result.usd_error is None
+                else f"The USD package has a problem:\n{result.usd_error}"
+            )
         text = "\n".join(lines)
         self.window.log(text)
-        ok = result.mujoco_error is None and result.sdf_error is None
+        ok = result.mujoco_error is None and result.sdf_error is None and result.usd_error is None
         title = "Export Finished" if ok else "Export Has Problems"
         self.window.ask(title, text, ["OK"])
 

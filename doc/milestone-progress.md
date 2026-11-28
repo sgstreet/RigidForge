@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-28: task 3 (USD exporter) waits for task 1, which waits for Isaac Sim 6.3; build it now? Answer (user, in chat): build against 6.2 (the installed 6.2.0-rc.14 and spike 1's layout); task 1 stays open to recheck and pin when 6.3 is released.
 - 2026-11-28: commit the uncommitted task 4 follow-up (collision status line and clearing) first, then task 5? Answer (user, in chat): commit, then task 5.
 - 2026-11-28: M3 task 4 (collision workflow): per-part collision shape (Mesh, Convex hull, Convex pieces with a coacd threshold, default 0.05; shared editor on the link form), new parts Convex hull and existing projects migrated to Mesh, hulls and pieces computed in workers when exporting or on Compute and cached with computed / not computed / out of date states, one STL and one collision element per hull or piece in URDF, SDF and MJCF, and View > Show Collision Shapes? Answer (user, in chat): agree to all five.
 - 2026-11-28: M3 open items (Isaac Sim target, xacro import semantics, CAD re-import rules)? Answer (user, in chat): 1. target Isaac Sim 6.3; 2. confirm the xacro proposal; 3. confirm the re-import proposal. Note: 6.3 was not public on 2026-11-28 (newest public release 6.2.0, 2026-10-13; a `release/6.3` branch exists), so task 1 pins 6.3 only once it is released. Isaac Sim is installed (user, 2026-11-28) at `/home/stephen/Workspace/isaacsim`, version `6.2.0-rc.14+release.52805` (a 6.2.0 release candidate, not the 6.3 target); `isaac` tests run with `ISAAC_PATH=/home/stephen/Workspace/isaacsim`. Spike 1 can try the layer conventions in this 6.2 build now and recheck them in 6.3 once it is released and installed.
@@ -77,9 +78,9 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released) |
+| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released, then recheck task 3's export in 6.3) |
 | 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
-| 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
+| 3 | USD exporter (geometry and physics layers) | DONE (needs GUI check; against Isaac Sim 6.2, recheck with task 1; commit "M3 task 3: USD exporter") |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
 | 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
 | 6 | Stale-source detection and re-import offer | DONE (needs GUI check; commit "M3 task 6: changed sources on open") |
@@ -545,6 +546,13 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - [ ] Re-import Now: after the geometry has loaded, the re-import report appears (one per changed file); OK applies it as in task 5.
 - [ ] A missing source file is only logged (the project keeps its copy).
 
+### M3 task 3: USD exporter (against Isaac Sim 6.2)
+
+- [ ] File > Export shows "USD (Isaac Sim)", off at first; exporting it writes `usd/<project>.usda` and `usd/payloads/...`; the report says the package opens.
+- [ ] Open `usd/<project>.usda` in Isaac Sim (GUI): the robot appears with its colours; the Physics variant is "physx"; collision shapes show as guides.
+- [ ] Press Play: the robot stays fixed at its base and the joints swing under gravity, each about the right axis, stopping at its limits.
+- [ ] Optional: in Isaac's Physics inspector the masses and joint limits match RigidForge's (limits in degrees).
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -704,3 +712,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: run stopped before task 5: the uncommitted task 4 follow-up is not explained by an IN PROGRESS task; asked whether to commit it first. Changes left as they are.
 - 2026-11-28: M3 task 5 done: `core.reimport` (match by path, path suffix and name, then shape with nearest CoM; swap detection; change report; `apply_reimport` keeping IDs and settings and the user's link orientation), `app.reimport` (plan from loaded files, joint-frame warnings, apply as one undoable step), File > Re-import Source File (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I) with a report dialog choosing keep, delete or remap for gone pieces. Snap hints are not re-resolved (noted). Tests: 8 new (6 app, 2 GUI). All checks pass. Next: task 6 (stale-source detection on open).
 - 2026-11-28: M3 task 6 done: opening a project compares hash-changed source files with the project's copies by content (`jobs.compare_source_files`, B-Rep only, task 5 matching); unchanged re-exports are logged, real changes offer Re-import Now (queued, one report per file, after the geometry loads) or Later. Tests: 3 new, 1 updated. All checks pass. Next: task 7 (URDF/xacro import); tasks 1 and 3 wait for Isaac Sim 6.3.
+- 2026-11-28: user: build task 3 against Isaac Sim 6.2 now. M3 task 3 done: `exporters/usd.py` writes spike 1's layered package (entry with Physics variants, base, geometries, physics, physx) with UsdPhysics bodies, masses as principal moments, X-axis joints turned onto the motion axis, drives from effort and `extensions.usd`, convex collision approximations and loops; usd-core 26.11 added; pipeline `check_usd`, export job, CLI and an Export dialog box. Tests: 5 new (3 stage, 1 Isaac Sim, 1 dialog), 1 updated; the Isaac test passes with `ISAAC_PATH` set. All checks pass. Task 1 still waits for 6.3. Next: task 7 (URDF/xacro import).

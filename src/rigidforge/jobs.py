@@ -224,6 +224,9 @@ class ExportOutcome:
     """``gz sdf -k``'s complaint about the SDF file, or ``None`` if valid (or not checked)."""
     sdf_checked: bool = False
     """The SDF file was checked; false without SDF, or when Gazebo is not installed."""
+    usd_error: str | None = None
+    """What ``pipeline.check_usd`` found wrong with the USD package, or ``None``."""
+    usd_checked: bool = False
 
 
 def export_model(
@@ -244,6 +247,7 @@ def export_model(
         FORMATS,
         check_mjcf,
         check_sdf,
+        check_usd,
         export_project,
         parse_mesh_detail,
         parse_urdf_visual_format,
@@ -273,6 +277,8 @@ def export_model(
             sdf_checked = True
         except FileNotFoundError:
             pass  # Gazebo is not installed: the SDF is written but not checked
+    usd = [p for p in result.written if p.suffix == ".usda" and p.parent == Path(out) / "usd"]
+    usd_error = check_usd(usd[0]) if usd else None
     report_progress("done", 1.0)
     return ExportOutcome(
         tuple(str(p) for p in result.written),
@@ -281,6 +287,8 @@ def export_model(
         bool(xml),
         sdf_error,
         sdf_checked,
+        usd_error,
+        bool(usd),
     )
 
 

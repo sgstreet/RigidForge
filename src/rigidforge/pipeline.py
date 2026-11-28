@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -513,6 +513,9 @@ class LinkMeshes:
     """STL collision meshes (both formats)."""
     urdf_visuals: dict[UUID, list[MeshRef]]
     """URDF visuals: the same as ``visuals``, or COLLADA files with the part colour."""
+    arrays: dict[str, tuple[Any, Any]] = field(default_factory=dict[str, tuple[Any, Any]])
+    """Each STL file's vertices and triangles (metres), for formats that hold their geometry
+    themselves (USD, M3 task 3)."""
 
 
 def link_meshes(
@@ -637,7 +640,7 @@ def _link_meshes(
     visuals: dict[UUID, list[MeshRef]] = {}
     collisions: dict[UUID, list[MeshRef]] = {}
     urdf_visuals: dict[UUID, list[MeshRef]] = {}
-    stl_visuals = "mjcf" in formats or "sdf" in formats
+    stl_visuals = "mjcf" in formats or "sdf" in formats or "usd" in formats
     urdf = "urdf" in formats
     dae = urdf and urdf_visual_format == "dae"
     per_link = urdf and urdf_visual_format == "dae_link"
@@ -667,8 +670,11 @@ def _link_meshes(
                 if kind == "stl"
                 else dae_bytes(vertices, faces, _safe_name(part.name), rgba)
             )
+            if kind == "stl":
+                arrays[uri] = (vertices, faces)
         return uri, rgba
 
+    arrays: dict[str, tuple[Any, Any]] = {}
     hull_names: dict[str, Part] = {}
     computed: dict[str, list[ConvexPiece]] = {}
 
@@ -702,7 +708,10 @@ def _link_meshes(
                 uri = f"{stem}-{i}{MESH_SUFFIX['stl']}"
                 if uri not in files:
                     files[uri] = stl_bytes(piece.vertices, piece.triangles)
-                collisions.setdefault(part.link, []).append(MeshRef(uri, part.placement))
+                    arrays[uri] = (piece.vertices, piece.triangles)
+                collisions.setdefault(part.link, []).append(
+                    MeshRef(uri, part.placement, convex=True)
+                )
         if part.visual and dae:
             uri, rgba = file(first, key, "dae")
             urdf_visuals.setdefault(part.link, []).append(MeshRef(uri, part.placement, rgba))
@@ -725,13 +734,13 @@ def _link_meshes(
         uri = f"{MESH_DIR}/{_safe_name(link.name)}-{link.id.hex[:8]}.dae"
         files[uri] = dae_scene_bytes(geometries, nodes)
         urdf_visuals[link.id] = [MeshRef(uri)]
-    return LinkMeshes(files, visuals, collisions, urdf_visuals)
+    return LinkMeshes(files, visuals, collisions, urdf_visuals, arrays)
 
 
 # --- Export ------------------------------------------------------------------------------
 
-FORMATS = ("urdf", "mjcf", "sdf")
-type Format = Literal["urdf", "mjcf", "sdf"]
+FORMATS = ("urdf", "mjcf", "sdf", "usd")
+type Format = Literal["urdf", "mjcf", "sdf", "usd"]
 type UrdfVisualFormat = Literal["stl", "dae", "dae_link"]
 URDF_VISUAL_FORMATS: tuple[UrdfVisualFormat, ...] = ("stl", "dae", "dae_link")
 DEFAULT_URDF_VISUAL_FORMAT: UrdfVisualFormat = "dae_link"
@@ -801,6 +810,7 @@ def export_project(
     from rigidforge.exporters.mjcf import MjcfExportError
     from rigidforge.exporters.sdf import SdfExportError
     from rigidforge.exporters.urdf import UrdfExportError
+    from rigidforge.exporters.usd import UsdExportError, export_usd
 
     report = progress or (lambda phase, fraction: None)
     stem = export_name(model, project) if name is None else _safe_name(name)
@@ -811,12 +821,14 @@ def export_project(
     visuals: dict[UUID, list[MeshRef]] = {}
     collisions: dict[UUID, list[MeshRef]] = {}
     urdf_visuals: dict[UUID, list[MeshRef]] = {}
+    arrays: dict[str, tuple[Any, Any]] = {}
     if meshes:
         report("meshes", 0.3)
         linear, angular = MESH_DETAILS[mesh_detail]
         built = _link_meshes(model, assets, formats, urdf_visual_format, linear, angular)
         files.update(built.files)
         visuals, collisions, urdf_visuals = built.visuals, built.collisions, built.urdf_visuals
+        arrays = built.arrays
     report("writing", 0.8)
     warnings: list[str] = []
     try:
@@ -832,7 +844,11 @@ def export_project(
             sdf = export_sdf(model, masses, visuals, collisions)
             files.update(_renamed(sdf.files, stem))
             warnings.extend(sdf.warnings)
-    except (UrdfExportError, MjcfExportError, SdfExportError) as exc:
+        if "usd" in formats:
+            usd = export_usd(model, masses, visuals, collisions, arrays, name=stem)
+            files.update(usd.files)
+            warnings.extend(usd.warnings)
+    except (UrdfExportError, MjcfExportError, SdfExportError, UsdExportError) as exc:
         raise BuildError(str(exc)) from exc
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -876,6 +892,27 @@ def check_sdf(path: Path, timeout: float = 60.0) -> str | None:
     if done.returncode == 0 and output.splitlines()[:1] == ["Valid."]:
         return None
     return output or f"gz sdf -k exited with {done.returncode}"
+
+
+def check_usd(path: Path) -> str | None:
+    """Open an exported USD entry file with ``Usd.Stage.Open`` and check its physics: one
+    articulation root, a rigid body per link prim. Returns the problem, or ``None``."""
+    from pxr import Usd, UsdPhysics  # pyright: ignore[reportMissingModuleSource]
+
+    try:
+        stage: Any = Usd.Stage.Open(str(path))  # pyright: ignore[reportAttributeAccessIssue]
+    except Exception as exc:  # pxr raises Tf.ErrorException
+        return str(exc).strip() or type(exc).__name__
+    if stage is None:
+        return "Usd.Stage.Open returned nothing"
+    prims: list[Any] = list(stage.Traverse())
+    roots = [p for p in prims if p.HasAPI(UsdPhysics.ArticulationRootAPI)]  # pyright: ignore[reportAttributeAccessIssue]
+    bodies = [p for p in prims if p.HasAPI(UsdPhysics.RigidBodyAPI)]  # pyright: ignore[reportAttributeAccessIssue]
+    if len(roots) != 1 or not bodies:
+        return (
+            f"expected one articulation root and rigid bodies, found {len(roots)} and {len(bodies)}"
+        )
+    return None
 
 
 def check_mjcf(path: Path) -> str | None:

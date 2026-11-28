@@ -26,8 +26,8 @@ from rigidforge.pipeline import (
     load_spec,
 )
 
-Format = Literal["urdf", "mjcf", "sdf"]
-_FORMATS: tuple[Format, ...] = ("urdf", "mjcf", "sdf")
+Format = Literal["urdf", "mjcf", "sdf", "usd"]
+_FORMATS: tuple[Format, ...] = ("urdf", "mjcf", "sdf", "usd")
 
 
 def _mesh_arguments(parser: argparse.ArgumentParser) -> None:
