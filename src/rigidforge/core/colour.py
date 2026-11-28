@@ -11,3 +11,15 @@ def linear_to_srgb(rgb: tuple[float, float, float]) -> tuple[float, float, float
 
     r, g, b = rgb
     return channel(r), channel(g), channel(b)
+
+
+def srgb_to_linear(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """The inverse of ``linear_to_srgb``: USD shading (UsdPreviewSurface, displayColor) takes
+    linear colours. Each channel is clamped to 0..1 first."""
+
+    def channel(c: float) -> float:
+        c = min(max(c, 0.0), 1.0)
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return channel(r), channel(g), channel(b)

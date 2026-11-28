@@ -14,13 +14,15 @@ from uuid import UUID
 
 import numpy as np
 import pytest
-from pxr import Usd, UsdGeom, UsdPhysics  # pyright: ignore[reportMissingModuleSource]
+from pxr import Usd, UsdGeom, UsdPhysics, UsdShade  # pyright: ignore[reportMissingModuleSource]
 
+from rigidforge.core.colour import srgb_to_linear
 from rigidforge.core.extensions import Extensions, UsdExtension
 from rigidforge.core.geometry import Pose
 from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.model import (
     Joint,
+    JointDynamics,
     JointLimits,
     JointType,
     Link,
@@ -36,6 +38,7 @@ from rigidforge.physics.inertia import MassProperties, solid_box, solid_cylinder
 U: Any = Usd
 G: Any = UsdGeom
 P: Any = UsdPhysics
+S: Any = UsdShade
 
 
 def _model() -> tuple[RobotModel, dict[UUID, MassProperties]]:
@@ -60,6 +63,7 @@ def _model() -> tuple[RobotModel, dict[UUID, MassProperties]]:
                 ),
                 axis=(0.0, 0.6, 0.8),
                 limits=JointLimits(lower=-1.0, upper=2.0, effort=5.0, velocity=3.0),
+                dynamics=JointDynamics(damping=0.2, friction=0.05),
                 extensions=Extensions(usd=UsdExtension(drive_stiffness=10.0, drive_damping=0.5)),
             ),
             Joint(
@@ -70,6 +74,7 @@ def _model() -> tuple[RobotModel, dict[UUID, MassProperties]]:
                 origin=Pose(xyz=(0.2, 0.0, 0.0)),
                 axis=(1.0, 0.0, 0.0),
                 limits=JointLimits(lower=0.0, upper=0.05, effort=10.0, velocity=1.0),
+                dynamics=JointDynamics(damping=4.0),
             ),
         ],
     )
@@ -117,6 +122,17 @@ def _write(tmp_path: Path, model: RobotModel, masses: dict[UUID, MassProperties]
 def _matrix(gf: Any) -> np.ndarray:
     """A Gf.Matrix4d (row vectors) as a column-vector 4x4."""
     return np.array([[gf[i][j] for j in range(4)] for i in range(4)]).T
+
+
+def _schemas(prim: Any) -> set[str]:
+    """Applied API schema names as authored (Isaac's own are not registered in usd-core, so
+    ``GetAppliedSchemas`` leaves them out)."""
+    names: set[str] = set()
+    for spec in prim.GetPrimStack():  # every layer's opinion, not only the strongest
+        listop = spec.GetInfo("apiSchemas")
+        if listop:
+            names.update(listop.GetAddedOrExplicitItems())
+    return names
 
 
 def _rot(q: Any) -> np.ndarray:
@@ -202,7 +218,15 @@ def test_meshes_collisions_and_loops(tmp_path: Path) -> None:
     root = "/two_dof/Geometry/base"
     mesh = G.Mesh(stage.GetPrimAtPath(f"{root}/visuals/visual_0/mesh"))
     assert len(mesh.GetPointsAttr().Get()) == 8
-    assert tuple(mesh.GetDisplayColorAttr().Get()[0]) == pytest.approx((0.5, 0.25, 0.0))
+    linear = srgb_to_linear((0.5, 0.25, 0.0))
+    assert tuple(mesh.GetDisplayColorAttr().Get()[0]) == pytest.approx(linear, rel=1e-6)
+    # a UsdPreviewSurface material with that colour, bound to the visual
+    bound = S.MaterialBindingAPI(mesh.GetPrim()).ComputeBoundMaterial()[0]
+    assert bound.GetPath() == "/two_dof/Looks/material_0"
+    assert tuple(bound.GetInput("diffuseColor").Get()) == pytest.approx(linear, rel=1e-6)
+    shader = S.Shader(stage.GetPrimAtPath("/two_dof/Looks/material_0/PreviewSurface"))
+    assert shader.GetIdAttr().Get() == "UsdPreviewSurface"
+    assert shader.GetInput("roughness").GetValueProducingAttributes()[0].Get() == 0.5
     col = stage.GetPrimAtPath(f"{root}/collisions/collision_1/mesh")
     assert col.HasAPI(P.CollisionAPI) and G.Imageable(col).GetPurposeAttr().Get() == "guide"
     assert P.MeshCollisionAPI(col).GetApproximationAttr().Get() == "convexHull"
@@ -221,6 +245,8 @@ def test_deterministic_and_errors(tmp_path: Path) -> None:
         "usd/payloads/Physics/physx.usda",
         "usd/payloads/base.usda",
         "usd/payloads/geometries.usda",
+        "usd/payloads/materials.usda",
+        "usd/payloads/robot.usda",
         "usd/two-dof.usda",
     ]
     with pytest.raises(UsdExportError, match="no mass properties"):
@@ -276,3 +302,40 @@ def test_the_leg_simulates_in_isaac_sim(tmp_path: Path) -> None:
     lines = done.stdout.splitlines()
     assert "DOF coxa_yaw,femur_pitch,tibia_pitch" in lines, done.stdout[-2000:]
     assert "FINITE True" in lines
+
+
+def test_isaac_robot_schema_and_joint_dynamics(tmp_path: Path) -> None:
+    """Isaac 6.2 conventions: the robot schema layer, Newton joint data in the physics layer,
+    PhysX joint data in the PhysX layer."""
+    model, masses = _model()
+    stage = _write(tmp_path, model, masses)
+    robot = stage.GetPrimAtPath("/two_dof")
+    assert "IsaacRobotAPI" in _schemas(robot)
+    joints = [str(p) for p in robot.GetRelationship("isaac:physics:robotJoints").GetTargets()]
+    assert joints == [
+        "/two_dof/Physics/root_joint",
+        "/two_dof/Physics/shoulder",
+        "/two_dof/Physics/slide",
+    ]
+    links = robot.GetRelationship("isaac:physics:robotLinks").GetTargets()
+    assert len(links) == 3 and robot.GetAttribute("isaac:robotType").Get() == "Default"
+    assert "IsaacLinkAPI" in _schemas(stage.GetPrimAtPath(str(links[1])))
+    shoulder = stage.GetPrimAtPath("/two_dof/Physics/shoulder")
+    assert {"IsaacJointAPI", "NewtonJointAPI", "PhysxJointAPI"} <= _schemas(shoulder)
+    assert shoulder.GetAttribute("newton:velocityLimit").Get() == pytest.approx(np.degrees(3.0))
+    assert shoulder.GetAttribute("newton:damping").Get() == pytest.approx(0.2 * np.pi / 180)
+    assert shoulder.GetAttribute("newton:friction").Get() == pytest.approx(0.05)
+    assert shoulder.GetAttribute("physxJoint:maxJointVelocity").Get() == pytest.approx(
+        np.degrees(3.0)
+    )
+    assert shoulder.GetAttribute("physxJoint:jointFriction").Get() == pytest.approx(0.05)
+    # the USD tuning wins over joint damping on the drive; without it, damping per degree
+    assert P.DriveAPI(shoulder, "angular").GetDampingAttr().Get() == 0.5
+    slide = stage.GetPrimAtPath("/two_dof/Physics/slide")
+    assert P.DriveAPI(slide, "linear").GetDampingAttr().Get() == 4.0  # per metre
+    assert slide.GetAttribute("physxJoint:maxJointVelocity").Get() == pytest.approx(1.0)
+    # the PhysX attributes live in the PhysX layer only
+    physics_only = U.Stage.Open(str(tmp_path / "usd" / "payloads" / "Physics" / "physics.usda"))
+    assert not physics_only.GetPrimAtPath("/two_dof/Physics/shoulder").HasAttribute(
+        "physxJoint:maxJointVelocity"
+    )

@@ -195,7 +195,17 @@ What `physics.usda` holds:
 - collision meshes are `guide` purpose with `CollisionAPI`, `convexHull` for hulls and coacd pieces (`MeshRef.convex`) and `convexDecomposition` for a part's own mesh;
 - loop constraints are spherical or fixed joints excluded from the articulation.
 
-Names are made valid identifiers and unique, with `displayName` keeping the original. All layers are text, so exports are byte-identical. Not written: Isaac's robot schema (`robot.usda`, `IsaacRobotAPI`), materials beyond display colour, joint velocity limits, and damping or friction from `Joint.dynamics` (those are PhysX attributes; to add with task 1). `pipeline.check_usd` opens the entry with `Usd.Stage.Open` and checks for one articulation root and rigid bodies. The export job reports it, File > Export has a "USD (Isaac Sim)" box, and the CLI's default "all" now includes USD. Tests (`tests/exporters/test_usd.py`) read the composed stage back and check:
+Names are made valid identifiers and unique, with `displayName` keeping the original. All layers are text, so exports are byte-identical.
+
+Added the same day at the user's request, following what Isaac Sim 6.2's own URDF importer writes (its `urdf_usd_converter` and `isaacsim.asset.importer.utils` rules, read in the installed 6.2.0-rc.14):
+- `payloads/robot.usda`, sublayered by `base.usda`: `IsaacRobotAPI` on the robot with `isaac:physics:robotLinks`, `isaac:physics:robotJoints` (the root joint and the model's joints, not the loop joints) and `isaac:robotType = "Default"`, plus `IsaacLinkAPI` and `IsaacJointAPI` on each.
+- `payloads/materials.usda`: one `UsdPreviewSurface` material per distinct visual colour, with exposed inputs connected to its shader: linear diffuse colour, roughness 0.5, metallic 0, opacity from the alpha. A `Looks` scope in `base.usda` references them, and each visual mesh is bound to its material. `displayColor` is now linear too (`core.colour.srgb_to_linear`).
+- Joint velocity limits, damping and friction:
+    - in `physics.usda`, on `NewtonJointAPI`: `newton:velocityLimit` (deg/s for revolute joints), `newton:damping` (per degree) and `newton:friction`, in the converter's units;
+    - in `physx.usda`, on `PhysxJointAPI`: `physxJoint:maxJointVelocity` (deg/s) and `physxJoint:jointFriction`;
+    - joint damping is also the drive's `damping`, converted per degree for revolute joints, unless `extensions.usd.drive_damping` sets it. Isaac's own URDF-to-PhysX rule copies the per-radian URDF value unconverted; RigidForge converts it, as the Newton rule does.
+
+Checked in Isaac Sim 6.2: its schema registry recognises `IsaacRobotAPI`, `IsaacJointAPI`, `NewtonJointAPI` and `PhysxJointAPI`, the XL330's limit reads 618 deg/s (103 rev/min), all materials load, no warnings concern the export, and the leg still simulates. `pipeline.check_usd` opens the entry with `Usd.Stage.Open` and checks for one articulation root and rigid bodies. The export job reports it, File > Export has a "USD (Isaac Sim)" box, and the CLI's default "all" now includes USD. Tests (`tests/exporters/test_usd.py`) read the composed stage back and check:
 - link world transforms against the kinematics;
 - each joint's two attachment frames meeting in the world, with X along the motion axis;
 - masses and principal inertia;

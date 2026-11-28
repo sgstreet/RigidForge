@@ -46,8 +46,9 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
-from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdPhysics, Vt
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
+from rigidforge.core.colour import srgb_to_linear
 from rigidforge.core.geometry import Pose
 from rigidforge.core.inertia import InertiaProblem
 from rigidforge.core.model import Joint, JointType, Link, LoopConstraintType, RobotModel
@@ -221,6 +222,7 @@ def _write(
     base.SetDefaultPrim(top.GetPrim())
     UsdGeom.Scope.Define(base, f"/{robot}/Geometry")
     UsdGeom.Scope.Define(base, f"/{robot}/Physics")
+    looks = _materials(base, robot, payloads, visuals, model)
 
     def add_link(link: Link, parent: str) -> None:
         path = f"{parent}/{link_names[link.id]}"
@@ -245,7 +247,11 @@ def _write(
                 mesh = UsdGeom.Mesh(mesh_prim)
                 if kind == "visuals":
                     if ref.rgba is not None:
-                        mesh.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(*ref.rgba[:3])]))
+                        linear = srgb_to_linear(ref.rgba[:3])
+                        mesh.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(*linear)]))
+                        UsdShade.MaterialBindingAPI.Apply(mesh_prim).Bind(
+                            UsdShade.Material(base.GetPrimAtPath(looks[tuple(ref.rgba)]))
+                        )
                 else:
                     mesh.CreatePurposeAttr(UsdGeom.Tokens.guide)
                     UsdPhysics.CollisionAPI.Apply(mesh_prim)
@@ -259,7 +265,6 @@ def _write(
 
     for link in roots:
         add_link(link, f"/{robot}/Geometry")
-    base.GetRootLayer().Save()
 
     # -- physics: UsdPhysics only (bodies, masses, joints) -----------------------------------
     phys = Usd.Stage.CreateNew(str(payloads / "Physics" / "physics.usda"))
@@ -293,11 +298,16 @@ def _write(
         ]
     )
     names_iter = iter(joint_names)
+    root_joints: list[str] = []
     for link in roots:
         fixed = UsdPhysics.FixedJoint.Define(phys, f"/{robot}/Physics/{next(names_iter)}")
         fixed.CreateBody1Rel().SetTargets([Sdf.Path(paths[link.id])])
+        root_joints.append(str(fixed.GetPath()))
+    joint_paths: list[tuple[str, Joint]] = []
     for joint in model.joints:
-        _joint(phys, f"/{robot}/Physics/{next(names_iter)}", joint, paths)
+        path = f"/{robot}/Physics/{next(names_iter)}"
+        _joint(phys, path, joint, paths)
+        joint_paths.append((path, joint))
     for c in model.loop_constraints:
         path = f"/{robot}/Physics/{next(names_iter)}"
         loop = (
@@ -313,7 +323,19 @@ def _write(
     physx = Usd.Stage.CreateNew(str(payloads / "Physics" / "physx.usda"))
     _metadata(physx, robot)
     physx.GetRootLayer().subLayerPaths.append("./physics.usda")
+    for path, joint in joint_paths:
+        _physx_joint(physx, path, joint)
     physx.GetRootLayer().Save()
+
+    # -- robot: Isaac's robot schema (links and joints), sublayered by base -------------------
+    _robot_layer(
+        payloads,
+        robot,
+        [paths[link.id] for link in model.links],
+        [*root_joints, *(path for path, _joint_ in joint_paths)],
+    )
+    base.GetRootLayer().subLayerPaths.append("./robot.usda")
+    base.GetRootLayer().Save()
 
     # -- entry: reference the structure, Physics variants as payloads ------------------------
     entry = Usd.Stage.CreateNew(str(root / f"{stem}.usda"))
@@ -388,10 +410,17 @@ def _joint(stage: Usd.Stage, path: str, joint: Joint, paths: Mapping[UUID, str])
     if joint.type is JointType.FIXED:
         return
     drive_kind = "linear" if joint.type is JointType.PRISMATIC else "angular"
+    angular = joint.type is not JointType.PRISMATIC
     tuning = joint.extensions.usd
     effort = lim.effort if lim is not None else None
     stiffness = tuning.drive_stiffness if tuning is not None else None
     damping = tuning.drive_damping if tuning is not None else None
+    dynamics = joint.dynamics
+    per_unit = np.pi / 180.0 if angular else 1.0
+    """Damping per radian becomes per degree (as Isaac's URDF converter does for Newton)."""
+    if damping is None and dynamics is not None and dynamics.damping:
+        damping = dynamics.damping * per_unit
+    _newton_joint(usd.GetPrim(), joint, angular)
     if effort is None and stiffness is None and damping is None:
         return
     drive = UsdPhysics.DriveAPI.Apply(usd.GetPrim(), drive_kind)
@@ -401,3 +430,115 @@ def _joint(stage: Usd.Stage, path: str, joint: Joint, paths: Mapping[UUID, str])
         drive.CreateStiffnessAttr(float(stiffness))
     if damping is not None:
         drive.CreateDampingAttr(float(damping))
+
+
+def _newton_joint(prim: Usd.Prim, joint: Joint, angular: bool) -> None:
+    """Velocity limit, damping and friction on Isaac's Newton joint schema, in the neutral
+    physics layer, in the units Isaac 6.2's URDF converter writes (deg/s, per degree)."""
+    lim, dynamics = joint.limits, joint.dynamics
+    values: dict[str, float] = {}
+    if lim is not None and lim.velocity is not None:
+        values["newton:velocityLimit"] = float(
+            np.degrees(lim.velocity) if angular else lim.velocity
+        )
+    if dynamics is not None:
+        values["newton:damping"] = float(dynamics.damping * (np.pi / 180.0 if angular else 1.0))
+        values["newton:friction"] = float(dynamics.friction)
+    if not values:
+        return
+    prim.AddAppliedSchema("NewtonJointAPI")
+    for name, value in values.items():
+        prim.CreateAttribute(name, Sdf.ValueTypeNames.Float, False).Set(value)
+
+
+def _physx_joint(stage: Usd.Stage, path: str, joint: Joint) -> None:
+    """PhysX joint settings in the PhysX layer: the velocity limit (deg/s for a revolute
+    joint) and joint friction, on ``PhysxJointAPI`` as Isaac 6.2's converter applies it."""
+    if joint.type is JointType.FIXED:
+        return
+    angular = joint.type is not JointType.PRISMATIC
+    lim, dynamics = joint.limits, joint.dynamics
+    values: dict[str, float] = {}
+    if lim is not None and lim.velocity is not None:
+        values["physxJoint:maxJointVelocity"] = float(
+            np.degrees(lim.velocity) if angular else lim.velocity
+        )
+    if dynamics is not None and dynamics.friction:
+        values["physxJoint:jointFriction"] = float(dynamics.friction)
+    if not values:
+        return
+    prim = stage.OverridePrim(path)
+    prim.AddAppliedSchema("PhysxJointAPI")
+    for name, value in values.items():
+        prim.CreateAttribute(name, Sdf.ValueTypeNames.Float, False).Set(value)
+
+
+def _robot_layer(payloads: Path, robot: str, links: list[str], joints: list[str]) -> None:
+    """``robot.usda``: Isaac's robot schema as its 6.2 importer writes it: ``IsaacRobotAPI`` on
+    the robot with its link and joint lists, ``IsaacLinkAPI`` and ``IsaacJointAPI`` on each."""
+    stage = Usd.Stage.CreateNew(str(payloads / "robot.usda"))
+    _metadata(stage, robot)
+    prim = stage.GetPrimAtPath(f"/{robot}")
+    prim.AddAppliedSchema("IsaacRobotAPI")
+    prim.CreateRelationship("isaac:physics:robotJoints", False).SetTargets(
+        [Sdf.Path(p) for p in joints]
+    )
+    prim.CreateRelationship("isaac:physics:robotLinks", False).SetTargets(
+        [Sdf.Path(p) for p in links]
+    )
+    prim.CreateAttribute("isaac:robotType", Sdf.ValueTypeNames.Token, False).Set("Default")
+    for path in links:
+        stage.OverridePrim(path).AddAppliedSchema("IsaacLinkAPI")
+    for path in joints:
+        stage.OverridePrim(path).AddAppliedSchema("IsaacJointAPI")
+    stage.GetRootLayer().Save()
+
+
+def _materials(
+    base: Usd.Stage,
+    robot: str,
+    payloads: Path,
+    visuals: Mapping[UUID, Sequence[MeshRef]],
+    model: RobotModel,
+) -> dict[tuple[float, ...], str]:
+    """``materials.usda``: one UsdPreviewSurface material per distinct visual colour (linear,
+    roughness 0.5, not metallic, as Isaac 6.2's importer writes them), referenced from a
+    ``Looks`` scope in the base layer. Returns each colour's material path for binding."""
+    colours = list(
+        dict.fromkeys(
+            tuple(ref.rgba)
+            for link in model.links
+            for ref in visuals.get(link.id, ())
+            if ref.rgba is not None
+        )
+    )
+    stage = Usd.Stage.CreateNew(str(payloads / "materials.usda"))
+    _metadata(stage, "Materials")
+    UsdGeom.Scope.Define(stage, "/Materials")
+    looks: dict[tuple[float, ...], str] = {}
+    if colours:
+        UsdGeom.Scope.Define(base, f"/{robot}/Looks")
+    for n, rgba in enumerate(colours):
+        name = f"material_{n}"
+        material = UsdShade.Material.Define(stage, f"/Materials/{name}")
+        shader = UsdShade.Shader.Define(stage, f"/Materials/{name}/PreviewSurface")
+        shader.CreateIdAttr("UsdPreviewSurface")
+        inputs = {
+            "diffuseColor": (
+                Sdf.ValueTypeNames.Color3f,
+                Gf.Vec3f(*srgb_to_linear((rgba[0], rgba[1], rgba[2]))),
+            ),
+            "metallic": (Sdf.ValueTypeNames.Float, 0.0),
+            "opacity": (Sdf.ValueTypeNames.Float, float(rgba[3])),
+            "roughness": (Sdf.ValueTypeNames.Float, 0.5),
+        }
+        for key, (kind, value) in inputs.items():
+            exposed = material.CreateInput(key, kind)
+            exposed.Set(value)
+            shader.CreateInput(key, kind).ConnectToSource(exposed)
+        material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+        look = base.DefinePrim(f"/{robot}/Looks/{name}", "Material")
+        look.GetReferences().AddReference("./materials.usda", f"/Materials/{name}")
+        looks[rgba] = str(look.GetPath())
+    stage.GetRootLayer().Save()
+    return looks
