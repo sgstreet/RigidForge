@@ -81,7 +81,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
 | 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
-| 5 | CAD re-import | TODO |
+| 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
 | 6 | Stale-source detection and re-import offer | TODO (-> 5) |
 | 7 | URDF/xacro import | TODO |
 | 8 | Loop-closure constraints | TODO |
@@ -524,6 +524,19 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] Export with meshes: each hull or piece is its own STL in `meshes/`; MuJoCo compiles the MJCF and Gazebo accepts the SDF.
 - [ ] An existing project (the hexapod leg) still exports exactly as before until you change a part's shape.
 
+### M3 task 5: CAD re-import
+
+Best done with a real edit in your CAD tool: re-export one of the hexapod link files after changing a hole size, moving one part and deleting another.
+
+- [ ] Select a part, link or link group from one STEP file: File > Re-import Source File... (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I) are enabled; with parts of two files selected, or nothing, they are not.
+- [ ] Re-import opens a file chooser at the original file; after loading, the report lists the matches, a table of changed pieces (volume %, centre moved, placement moved and turned) and, for a deleted piece, a choice (keep, delete, or use a new piece).
+- [ ] After Re-import: the changed parts show the new geometry in place; links, joints, masses, collision settings and any Orient geometry turn are unchanged; new pieces appear as unassigned parts; the log summarises it.
+- [ ] A joint whose frame no longer lies on its link's geometry gets a warning (the joint keeps its numbers).
+- [ ] Edit > Undo returns everything to the old file.
+- [ ] Refresh re-reads the original path; if the file is gone it says so and points to Re-import.
+- [ ] Save, close, reopen: the project opens with the new file; a kept orphan still shows its old geometry.
+- [ ] Note whether your CAD tool kept the instance numbers (`:1`, `:2`) of the remaining parts after deleting one (spike 2's open question): the report's "matched by" column shows it.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -681,3 +694,4 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: answer "agree to all five" applied. M3 task 4 done: schema 8 (`Part.collision_shape` mesh/hull/pieces and `collision_threshold`; new parts hull, migrated parts mesh; golden project-v8), `physics.collision` (trimesh hull, seeded coacd pieces from the fine tessellation), `collision_cache` (signature-named `.npz`, index for out-of-date), export of one STL and one collision per hull or piece (copies share), Compute in the worker pool, panel controls on part, link and group forms, View > Show Collision Shapes (C). coacd 1.0.14 (MIT) added as a dependency. Tests: 7 new (2 app, 3 physics, 2 GUI), 3 updated. All checks pass. Next: task 5 (CAD re-import).
 - 2026-11-28: user request after task 4 (confused by results for every shape): the collision state line now leads with what exports, and switching a part's shape or threshold deletes cached results no part uses any more. Tests updated. Committed as its own follow-up at the user's request.
 - 2026-11-28: run stopped before task 5: the uncommitted task 4 follow-up is not explained by an IN PROGRESS task; asked whether to commit it first. Changes left as they are.
+- 2026-11-28: M3 task 5 done: `core.reimport` (match by path, path suffix and name, then shape with nearest CoM; swap detection; change report; `apply_reimport` keeping IDs and settings and the user's link orientation), `app.reimport` (plan from loaded files, joint-frame warnings, apply as one undoable step), File > Re-import Source File (Ctrl+Shift+I) and Refresh From Source File (Ctrl+Alt+I) with a report dialog choosing keep, delete or remap for gone pieces. Snap hints are not re-resolved (noted). Tests: 8 new (6 app, 2 GUI). All checks pass. Next: task 6 (stale-source detection on open).

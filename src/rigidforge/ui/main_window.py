@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from rigidforge.app import collision as collision_view
+from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
 from rigidforge.app.joints import JointSpec
 from rigidforge.app.mating import (
@@ -51,6 +52,7 @@ from rigidforge.app.mating import (
     pick_face,
     pick_origin,
 )
+from rigidforge.app.reimport import ReimportPlan
 from rigidforge.app.text import describe_face, geometry_failures, import_failure
 from rigidforge.app.workspace import (
     Workspace,
@@ -94,6 +96,7 @@ from rigidforge.ui.project_tree import (
     ProjectTree,
 )
 from rigidforge.ui.property_panel import PropertyPanel
+from rigidforge.ui.reimport import ReimportChoice, ReimportDialog, Reimporter
 from rigidforge.ui.selection import SelectionModel
 from rigidforge.ui.settings import (
     Settings,
@@ -254,6 +257,7 @@ class MainWindow(QMainWindow):
         self.files = ProjectFiles(self)
         self.exporter = Exporter(self)
         self.collisions = CollisionComputer(self)
+        self.reimporter = Reimporter(self)
         self._dirty = False
         self.document.undo_stack.on_clean_changed.connect(self._on_clean_changed)
         self.document.changed.connect(self._on_document_changed)
@@ -362,6 +366,23 @@ class MainWindow(QMainWindow):
         self.import_action.setShortcut(QKeySequence("Ctrl+I"))
         self.import_action.triggered.connect(self._choose_step_file)
         file_menu.addAction(self.import_action)
+        self.reimport_action = QAction("&Re-import Source File...", self)
+        self.reimport_action.setObjectName("action_reimport")
+        self.reimport_action.setShortcut(QKeySequence("Ctrl+Shift+I"))
+        self.reimport_action.setToolTip(
+            "Replace the STEP file the selected parts come from with a changed one, keeping "
+            "links, joints and settings"
+        )
+        self.reimport_action.triggered.connect(lambda _=False: self._reimport(refresh=False))
+        file_menu.addAction(self.reimport_action)
+        self.refresh_action = QAction("Re&fresh From Source File", self)
+        self.refresh_action.setObjectName("action_refresh_source")
+        self.refresh_action.setShortcut(QKeySequence("Ctrl+Alt+I"))
+        self.refresh_action.setToolTip(
+            "Re-read the selected parts' STEP file from where it was imported"
+        )
+        self.refresh_action.triggered.connect(lambda _=False: self._reimport(refresh=True))
+        file_menu.addAction(self.refresh_action)
         self.export_action = QAction("&Export...", self)
         self.export_action.setObjectName("action_export")
         self.export_action.setShortcut(QKeySequence("Ctrl+E"))
@@ -854,6 +875,26 @@ class MainWindow(QMainWindow):
 
     # -- importing (in worker processes) --------------------------------------------------
 
+    def _reimport(self, refresh: bool) -> int | None:
+        asset = reimport_view.selected_asset(self.document, self.selection.ids)
+        if asset is None:
+            return None
+        if refresh:
+            return self.reimporter.refresh(asset)
+        return self.reimporter.choose_and_start(asset)
+
+    def choose_reimport_file(self, start: Path | None) -> Path | None:
+        """The changed STEP file to re-import (tests replace this)."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Re-import Source File", str(start or self._dialog_start()), STEP_FILTER
+        )
+        return Path(path) if path else None
+
+    def choose_reimport(self, plan: ReimportPlan) -> ReimportChoice | None:
+        """The change report: ``None`` if cancelled (tests replace this)."""
+        dialog = ReimportDialog(plan, self)
+        return dialog.choice() if dialog.exec() == ReimportDialog.DialogCode.Accepted else None
+
     def _choose_step_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Import STEP", "", STEP_FILTER)
         if path:
@@ -1111,6 +1152,10 @@ class MainWindow(QMainWindow):
     def _on_selection_changed(self, ids: frozenset[UUID]) -> None:
         """Highlight selected parts, and every part of a selected link."""
         self._update_visibility_actions()
+        if hasattr(self, "reimport_action"):
+            asset = reimport_view.selected_asset(self.document, ids)
+            self.reimport_action.setEnabled(asset is not None)
+            self.refresh_action.setEnabled(asset is not None)
         if ids != self._logged_selection:  # the selection signal repeats on model changes
             self._logged_selection = ids
             names = sorted(self.document.display_name(i) for i in ids)

@@ -38,3 +38,5 @@ def _no_modal_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(MainWindow, "choose_directory", lambda self, title: None)
     monkeypatch.setattr(MainWindow, "choose_settings", lambda self, settings: None)
     monkeypatch.setattr(MainWindow, "choose_save_path", lambda self, title: None)
+    monkeypatch.setattr(MainWindow, "choose_reimport_file", lambda self, start: None)
+    monkeypatch.setattr(MainWindow, "choose_reimport", lambda self, plan: None)
