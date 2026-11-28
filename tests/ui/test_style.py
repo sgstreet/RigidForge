@@ -7,7 +7,14 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QMessageBox,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 
 from rigidforge.ui.main_window import ask_roles
@@ -65,3 +72,30 @@ def test_question_buttons_get_roles_for_the_desktop_order() -> None:
     assert ask_roles(1) == [role.AcceptRole]
     assert ask_roles(2) == [role.AcceptRole, role.RejectRole]
     assert ask_roles(3) == [role.AcceptRole, role.DestructiveRole, role.RejectRole]
+
+
+def test_spin_boxes_keep_room_for_their_text(qtbot: QtBot) -> None:
+    """A styled spin box without arrow buttons (the position and orientation fields) once
+    got a 1 px text field, so its value looked blank (user report, 2026-11-28)."""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    before = app.property(LOOK_PROPERTY)
+    try:
+        set_look(app, "gnome")
+        row = QWidget()
+        qtbot.addWidget(row)
+        layout = QHBoxLayout(row)
+        plain, arrows = QDoubleSpinBox(), QDoubleSpinBox()
+        plain.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        for spin in (plain, arrows):
+            spin.setMinimumWidth(48)
+            spin.setValue(-12.345)
+            layout.addWidget(spin)
+        row.resize(240, 50)
+        row.show()
+        qtbot.waitExposed(row)
+        width = plain.lineEdit().fontMetrics().horizontalAdvance("-12.35")
+        assert plain.lineEdit().width() >= width
+        assert arrows.lineEdit().width() >= width
+    finally:
+        set_look(app, before if isinstance(before, str) else "gnome")

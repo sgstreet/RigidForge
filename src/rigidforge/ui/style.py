@@ -142,6 +142,14 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
     background: transparent;
     width: 16px;
 }
+QAbstractSpinBox[buttonSymbols="NoButtons"] {
+    padding-right: 4px;
+}
+QAbstractSpinBox[buttonSymbols="NoButtons"]::up-button,
+QAbstractSpinBox[buttonSymbols="NoButtons"]::down-button {
+    subcontrol-origin: border;
+    width: 0;
+}
 QAbstractSpinBox::up-arrow {
     image: url("{arrow_up}");
     width: 10px;
