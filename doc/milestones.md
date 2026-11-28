@@ -162,7 +162,7 @@ Export SDF and USD from the same model, re-import a changed CAD file with a chan
 Golden files for SDF and USD, `gz sdf -k` and Isaac checks under their markers, re-import fixtures (moved, resized, removed and added parts), xacro round-trip to the model.
 
 ## Open before starting M3
-Isaac Sim version, xacro import semantics, re-import matching and change-report rules.
+Resolved by the user on 2026-11-28: target Isaac Sim 6.3 (not yet public that day; task 1 pins it once released), and the xacro import semantics and re-import rules confirmed as proposed in the design doc (sections 5 and 7).
 
 ---
 

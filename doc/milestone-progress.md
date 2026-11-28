@@ -4,20 +4,15 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M3 (remaining formats and CAD workflow)
 - **Branch:** `m3-formats`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-2026-11-28, before starting M3 ("Open before starting M3" in `doc/milestones.md`): please confirm or change these three. Each blocks its tasks; the rest (SDF export, collision workflow, loop closures) do not depend on them, but the plan says to settle them first.
-
-1. **Isaac Sim target** (task 1, USD export). The official release notes list 6.2.0 as the newest version (Kit SDK 110.4.0; page updated 2026-10-14; GA status not stated), and the design doc already targets "the latest Isaac Sim". 6.x splits a robot asset into layers (geometry in USDC; physics in `physics.usda`, with separate PhysX, MuJoCo and Newton variants). Recommended: pin 6.2.0, and have task 1 confirm its layer conventions from the docs' Asset Structure page and spike 1 (a hand-written 2-link USD). Is Isaac Sim installed here, so the `isaac` tests can open assets in it? If not, USD is checked with `Usd.Stage.Open` only, and you open the result in Isaac Sim yourself.
-2. **xacro import** (task 7): the proposal in design doc section 5. Import is one way: expand with `xacro`, parse into the model, copy meshes into `assets/`, and keep the original xacro and expanded URDF as provenance (no export back to xacro). The import dialog takes xacro args and package search paths, and fails clearly when `$(find pkg)` cannot be resolved. Imported links get meshes with their URDF mass and inertia as a manual override, marked "imported". Recommended: confirm as written.
-3. **CAD re-import** (tasks 5 and 6): the proposal in design doc section 7, "Re-import of CAD objects". Each part keeps an import record. Re-import takes a new file or refreshes from the original path, and is undoable. Parts are matched by XCAF name and path, then by volume and bounding box, then by asking you. Ids, joint frames, limits, mass sources and overrides are kept; tessellation, inertia and collision hulls are recomputed. A per-part change report warns when a joint frame now falls outside its part. Removed parts become orphans to delete or remap, new parts are offered as additions, and nothing is deleted silently. Stale sources are detected on open and offered for re-import. Recommended: confirm as written.
-
-Answer (for example "1 yes, Isaac not installed; 2 yes; 3 yes", or your changes):
+(none)
 
 ## Answered questions
 
+- 2026-11-28: M3 open items (Isaac Sim target, xacro import semantics, CAD re-import rules)? Answer (user, in chat): 1. target Isaac Sim 6.3; 2. confirm the xacro proposal; 3. confirm the re-import proposal. Note: 6.3 was not public on 2026-11-28 (newest public release 6.2.0, 2026-10-13; a `release/6.3` branch exists), so task 1 pins 6.3 only once it is released. Isaac Sim is installed (user, 2026-11-28) at `/home/stephen/Workspace/isaacsim`, version `6.2.0-rc.14+release.52805` (a 6.2.0 release candidate, not the 6.3 target); `isaac` tests run with `ISAAC_PATH=/home/stephen/Workspace/isaacsim`. Spike 1 can try the layer conventions in this 6.2 build now and recheck them in 6.3 once it is released and installed.
 - 2026-11-28: M2 close-out done; merge `m2-gui` into `main` and tag `m2`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m2-gui` and tagged `m2` (annotated, as `m1`). M3 needs its branch (`m3-formats`) and its open items settled first.
 - 2026-11-27: task 28 (GNOME-like look): how far should it go (a stylesheet and palette over Fusion, an Adwaita Qt theme package, or minimal)? Answer (user, in chat): stylesheet over Fusion.
 - 2026-11-26: task 22 (duplicate links and joints): tree design for repeated assemblies, where the copy attaches, and mirroring? Answer (user, in chat): plain independent copies for now, with an enhancement issue for one definition placed several times (sgstreet/RigidForge#3); the copy keeps the joint to the same parent, then is re-pointed with a new Parent origin choice on the joint; no mirroring now, with an enhancement issue for it (sgstreet/RigidForge#4).
@@ -72,7 +67,7 @@ Spikes (findings go in the design doc):
 
 | Item | Status |
 |---|---|
-| Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | TODO (needs question 1) |
+| Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | TODO (target 6.3, not yet released) |
 | Spike 2: re-import matching (modified STEP, name/path matching) | TODO |
 | Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | TODO |
 
@@ -80,13 +75,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (open: Isaac Sim version) |
+| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released) |
 | 2 | SDF exporter | TODO |
 | 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | TODO |
-| 5 | CAD re-import | TODO (open: re-import rules) |
+| 5 | CAD re-import | TODO |
 | 6 | Stale-source detection and re-import offer | TODO (-> 5) |
-| 7 | URDF/xacro import | TODO (open: xacro semantics) |
+| 7 | URDF/xacro import | TODO |
 | 8 | Loop-closure constraints | TODO |
 
 ## M2 status
@@ -654,3 +649,5 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: user request: panels can no longer be moved either (only resized), and tabbed panels lose their duplicate title bar (the tab names them). Test updated. All checks pass (726 passed, 1 skipped).
 - 2026-11-28: user: merge `m2-gui` into `main` and tag `m2`. Done by fast-forward, tag `m2` annotated; not pushed.
 - 2026-11-28: user: switch the loop to M3. Branch `m3-formats` created from `main` (751af00, tag `m2`); M3 status table added; the three "open before starting M3" items asked under Pending question (Isaac Sim 6.2.0 checked on the official release notes today). Status BLOCKED until answered.
+- 2026-11-28: answers applied: Isaac Sim 6.3 targeted (not yet public; task 1 waits for its release), xacro and re-import proposals confirmed. Design doc, milestones and CLAUDE.md updated. Status READY.
+- 2026-11-28: user: Isaac Sim is installed at `/home/stephen/Workspace/isaacsim` (VERSION 6.2.0-rc.14); recorded with how the `isaac` tests find it.

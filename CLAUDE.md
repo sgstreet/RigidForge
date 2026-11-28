@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-RigidForge is a desktop GUI for building robot models from CAD (STEP) and meshes and exporting them to URDF, MJCF, SDF and USD. Milestone M1 (headless core, STEP to URDF and MJCF, CLI, hexapod leg) is merged to `main` and tagged `m1`. M2 (the Qt GUI over a headless app layer, `rigidforge.app`) is merged to `main` and tagged `m2` (2026-11-28); its per-task GUI checklists in `doc/milestone-progress.md` are still open. M3 (remaining formats and CAD workflow) is next, after its open items below are settled. See `doc/milestone-progress.md`. The design document `doc/rigid-forge-software-stack.md`, which is the authoritative source for stack choices, versions, architecture and persistence format. Read the relevant section before implementing anything, and update the doc in the same change when a decision changes. The copies of this doc in the claude.ai Project are not authoritative; this repo copy is.
+RigidForge is a desktop GUI for building robot models from CAD (STEP) and meshes and exporting them to URDF, MJCF, SDF and USD. Milestone M1 (headless core, STEP to URDF and MJCF, CLI, hexapod leg) is merged to `main` and tagged `m1`. M2 (the Qt GUI over a headless app layer, `rigidforge.app`) is merged to `main` and tagged `m2` (2026-11-28); its per-task GUI checklists in `doc/milestone-progress.md` are still open. M3 (remaining formats and CAD workflow) is under way on `m3-formats`. See `doc/milestone-progress.md`. The design document `doc/rigid-forge-software-stack.md`, which is the authoritative source for stack choices, versions, architecture and persistence format. Read the relevant section before implementing anything, and update the doc in the same change when a decision changes. The copies of this doc in the claude.ai Project are not authoritative; this repo copy is.
 
 Licence: MPL-2.0.
 
@@ -12,9 +12,9 @@ Licence: MPL-2.0.
 
 These are unresolved in the design doc (section 8). Do not treat them as settled; ask the user first.
 
-- **Isaac Sim target version** and its USD layer conventions. Pin the version in `pyproject.toml` or a constants file once confirmed.
-- **Xacro import semantics** (section 5) are proposed, not confirmed: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance.
-- **CAD re-import matching and change-report rules** (section 7) are proposed, not confirmed. Re-import itself is a required feature.
+- **Isaac Sim 6.3** is the target (user, 2026-11-28), but it was not public that day (newest public release 6.2.0). Pin it in `pyproject.toml` or a constants file only once 6.3 is released and its USD layer conventions are confirmed from its docs; until then, ask.
+
+Settled on 2026-11-28 (user): the xacro import semantics (design doc section 5: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance) and the CAD re-import matching and change-report rules (section 7). Build them as written there.
 
 Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
 
