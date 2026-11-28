@@ -463,6 +463,12 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] Edit > Settings > Appearance > Look > Plain Qt (Fusion) switches at once to the old look, and back; the choice is kept after a restart.
 - [ ] Anything that looks wrong or worse than before (clipped text, oversized rows, a control that lost its arrow): say which and where.
 
+### Joint display setting (2026-11-28)
+
+- [ ] Edit > Settings > Viewport > Joints > "Motion axis only": joint triads disappear and only the white motion axes stay.
+- [ ] Selecting a joint (tree or viewport) shows its triad; deselecting hides it again. A fixed joint shows only while selected.
+- [ ] Switching back to "Frame and motion axis" shows every triad; the choice is kept after a restart.
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -601,3 +607,4 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-27: task 28 (GNOME look) has its open item "how far to go": asked under Pending question (recommended: a stylesheet and palette over Fusion, no new dependency). Status BLOCKED; nothing started.
 - 2026-11-27: answer "stylesheet over Fusion" applied. Task 28 done: GNOME-like stylesheet over Fusion built from the desktop palette (the portal already gives accent, font, icons and GNOME button order), arrow SVGs for combo and spin boxes, question-box buttons placed by role, themed folder icon, Settings > Appearance > Look to switch back to plain Fusion. Tests: 3 new (test_style), 3 updated. All checks pass (720 passed, 1 skipped). Every M2 task is now done: next run checks the M2 done definition and asks about merging.
 - 2026-11-28: user report: in the GNOME look the position and orientation fields were blank with a sliver at the left. Cause: Qt gives a styled spin box without arrow buttons a 1 px text field; fixed with explicit zero-width button subcontrols for `NoButtons` spin boxes. Test added. All checks pass (721 passed, 1 skipped). Uncommitted.
+- 2026-11-28: user request: a display setting for joints showing only the white motion axis. Added Settings > Viewport > Joints (`ViewOptions.joint_glyph`: frame and motion axis, or motion axis only with a selected joint's frame). Test added. All checks pass (722 passed, 1 skipped).

@@ -35,6 +35,7 @@ CHANGED = Settings(
         tint=0.2,
         projection="orthographic",
         rotate_style="turntable",
+        joint_glyph="axis",
     ),
     autosave_seconds=0,
     export_mesh_detail="coarse",

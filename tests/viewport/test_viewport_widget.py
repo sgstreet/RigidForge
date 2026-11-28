@@ -427,6 +427,31 @@ def test_joint_motion_axis_is_white_and_drawn_above_the_triad(viewport: Viewport
     assert axis_layer.GetActors().GetNumberOfItems() == 0
 
 
+def test_joints_can_show_only_their_motion_axis(viewport: Viewport) -> None:
+    from rigidforge.app.theme import ViewOptions
+    from rigidforge.viewport.scene import JointDisplay
+
+    moving, fixed = uuid.uuid4(), uuid.uuid4()
+    viewport.sync_joints(
+        [
+            JointDisplay(moving, np.eye(4), (0.0, 0.0, 1.0)),
+            JointDisplay(fixed, np.eye(4), (0.0, 0.0, 0.0)),
+        ]
+    )
+    assert all(actor.GetVisibility() for actor in viewport.joints.values())
+    viewport.set_options(ViewOptions(joint_glyph="axis"))
+    assert not any(actor.GetVisibility() for actor in viewport.joints.values())
+    assert viewport.joint_axes[moving].GetVisibility()  # the white axis stays
+    viewport.highlight_joints({fixed})  # a selected joint shows its frame
+    assert viewport.joints[fixed].GetVisibility() and not viewport.joints[moving].GetVisibility()
+    viewport.sync_joints(
+        [JointDisplay(moving, np.eye(4), (0.0, 0.0, 1.0))]
+    )  # redrawn: the option holds
+    assert not viewport.joints[moving].GetVisibility()
+    viewport.set_options(ViewOptions())
+    assert viewport.joints[moving].GetVisibility()
+
+
 def test_joint_origin_spheres_follow_frames_selection_and_option(
     viewport: Viewport, servo: LoadedStep
 ) -> None:

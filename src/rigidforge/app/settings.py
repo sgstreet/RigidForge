@@ -22,6 +22,7 @@ from typing import Any, Protocol, cast
 from rigidforge.app.joints import JointDefaults
 from rigidforge.app.mass_view import DEFAULT_DENSITY
 from rigidforge.app.theme import (
+    JOINT_GLYPHS,
     PROJECTIONS,
     ROTATE_STYLES,
     SELECTION_STYLES,
@@ -105,6 +106,10 @@ LOOK_LABELS = {
 }
 """The application look (M2 task 28); both follow the desktop's light/dark mode, accent
 colour, font and icon theme."""
+JOINT_GLYPH_LABELS = {
+    "frame_axis": "Frame and motion axis",
+    "axis": "Motion axis only (frame when selected)",
+}
 SELECTION_STYLE_LABELS = {
     "tint_outline": "Tint and outline",
     "outline": "Outline only",
@@ -195,6 +200,9 @@ def load_settings(store: SettingsStore) -> Settings:
         projection=cast(Any, _projection(store, v.projection)),
         rotate_style=cast(
             Any, _choice(store.value("view/rotate_style"), ROTATE_STYLES, v.rotate_style)
+        ),
+        joint_glyph=cast(
+            Any, _choice(store.value("view/joint_glyph"), JOINT_GLYPHS, v.joint_glyph)
         ),
     )
     j = d.joints

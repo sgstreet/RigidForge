@@ -77,6 +77,8 @@ def selected_tint(colour: Rgb, target: Rgb = SELECTED_COLOUR, amount: float = SE
 type SelectionStyle = Literal["tint_outline", "outline", "solid"]
 type RotateStyle = Literal["trackball", "turntable"]
 type Projection = Literal["perspective", "orthographic", "ortho_faces"]
+type JointGlyph = Literal["frame_axis", "axis"]
+JOINT_GLYPHS: tuple[JointGlyph, ...] = ("frame_axis", "axis")
 PROJECTIONS: tuple[Projection, ...] = ("ortho_faces", "perspective", "orthographic")
 ROTATE_STYLES: tuple[RotateStyle, ...] = ("trackball", "turntable")
 SELECTION_STYLES: tuple[SelectionStyle, ...] = ("tint_outline", "outline", "solid")
@@ -106,3 +108,6 @@ class ViewOptions:
     rotate_style: RotateStyle = "trackball"
     """``trackball``: drag tumbles freely; ``turntable``: drag orbits about the vertical,
     keeping it upright (VTK's terrain style)."""
+    joint_glyph: JointGlyph = "frame_axis"
+    """``frame_axis``: each joint's frame triad plus its white motion axis; ``axis``: only
+    the white motion axis, and the triad of a selected joint (user request, 2026-11-28)."""

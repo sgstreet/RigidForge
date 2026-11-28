@@ -530,6 +530,7 @@ class Viewport(QWidget):
 
     def sync_joints(self, displays: Sequence[JointDisplay]) -> None:
         """Draw a frame triad (x red, y green, z blue) and the motion axis (white) per joint.
+        With the ``axis`` joint glyph option, only a selected joint's triad shows.
 
         Triads draw in the overlay layer, on top of the parts; motion axes draw in the layer
         above that, on top of the triads. Sized to 6 % of the scene.
@@ -566,8 +567,11 @@ class Viewport(QWidget):
         return self._joint_highlight
 
     def _apply_joint_highlight(self) -> None:
+        """Selection widths, and which triads show (``ViewOptions.joint_glyph``)."""
+        all_frames = self.options.joint_glyph == "frame_axis"
         for joint_id, actor in self.joints.items():
             selected = joint_id in self._joint_highlight
+            actor.SetVisibility(all_frames or selected)
             actor.GetProperty().SetLineWidth(5.0 if selected else 2.5)
             actor.GetProperty().SetOpacity(1.0 if selected else 0.85)
             axis = self.joint_axes.get(joint_id)
@@ -597,6 +601,7 @@ class Viewport(QWidget):
             self.headlight.switch_off()
         self._apply_colours()
         self._apply_visibility()
+        self._apply_joint_highlight()
         self.plotter.render()
 
     def _apply_camera_options(self) -> None:

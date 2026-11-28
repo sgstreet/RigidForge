@@ -32,6 +32,7 @@ from rigidforge.app import settings as app_settings
 from rigidforge.app.joints import JointDefaults
 from rigidforge.app.settings import (
     APPLICATION,
+    JOINT_GLYPH_LABELS,
     LOOK_LABELS,
     MAX_AUTOSAVE_SECONDS,
     MAX_RECENT,
@@ -152,6 +153,14 @@ class SettingsDialog(QDialog):
         for key, label in ROTATE_STYLE_LABELS.items():
             self.rotate.addItem(label, key)
         form.addRow("Rotate with the mouse", self.rotate)
+        self.joint_glyph = QComboBox()
+        self.joint_glyph.setObjectName("settings_joint_glyph")
+        for key, label in JOINT_GLYPH_LABELS.items():
+            self.joint_glyph.addItem(label, key)
+        self.joint_glyph.setToolTip(
+            "Fixed joints have no motion axis, so with the axis only they show only when selected"
+        )
+        form.addRow("Joints", self.joint_glyph)
         self.tabs.addTab(viewport, "Viewport")
 
         modelling = QWidget()
@@ -270,6 +279,7 @@ class SettingsDialog(QDialog):
         self.tint.setValue(round(view.tint * 100))
         self.projection.setCurrentIndex(max(0, self.projection.findData(view.projection)))
         self.rotate.setCurrentIndex(max(0, self.rotate.findData(view.rotate_style)))
+        self.joint_glyph.setCurrentIndex(max(0, self.joint_glyph.findData(view.joint_glyph)))
         joints = settings.joints
         for spins, values in (
             (self.revolute, joints.revolute_deg),
@@ -301,6 +311,7 @@ class SettingsDialog(QDialog):
             tint=self.tint.value() / 100,
             projection=self.projection.currentData(),
             rotate_style=self.rotate.currentData(),
+            joint_glyph=self.joint_glyph.currentData(),
         )
         joints = JointDefaults(
             revolute_deg=_ordered(self.revolute[0].value(), self.revolute[1].value()),
