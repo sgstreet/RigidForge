@@ -12,6 +12,7 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-28: correction from the user: the Isaac Sim target is 6.2, not 6.3 ("I made a mistake with 6.3"); rewrite task 1 to use 6.2. Applied: task 1 now pins 6.2 and checks the 6.2.0 general release against the installed 6.2.0-rc.14; milestones, design doc, CLAUDE.md and the USD exporter's docstring updated. Earlier entries that name 6.3 are kept as history.
 - 2026-11-28: commit the uncommitted USD follow-up and the task 7 move first, then task 8? Answer (user, in chat): two commits, then task 8.
 - 2026-11-28: task 3 (USD exporter) waits for task 1, which waits for Isaac Sim 6.3; build it now? Answer (user, in chat): build against 6.2 (the installed 6.2.0-rc.14 and spike 1's layout); task 1 stays open to recheck and pin when 6.3 is released.
 - 2026-11-28: commit the uncommitted task 4 follow-up (collision status line and clearing) first, then task 5? Answer (user, in chat): commit, then task 5.
@@ -71,7 +72,7 @@ Spikes (findings go in the design doc):
 
 | Item | Status |
 |---|---|
-| Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | DONE in 6.2.0-rc.14 (design doc section 6, item 14; recheck in 6.3 at task 1; commit "M3 spike 1: USD layout for Isaac Sim") |
+| Spike 1: USD/Isaac conventions (hand-written 2-link USD with `UsdPhysics`) | DONE in 6.2.0-rc.14 (design doc section 6, item 14; commit "M3 spike 1: USD layout for Isaac Sim") |
 | Spike 2: re-import matching (modified STEP, name/path matching) | DONE (design doc section 6, item 15; commit "M3 spike 2: re-import matching") |
 | Spike 3: xacro resolution (`$(find pkg)` on a real xacro) | DONE (design doc section 6, item 16; commit "M3 spike 3: xacro resolution"; findings carried into sgstreet/RigidForge#5) |
 
@@ -79,9 +80,9 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released, then recheck task 3's export in 6.3) |
+| 1 | Pin Isaac Sim 6.2 and its USD layer conventions | TODO (target corrected to 6.2 by the user, 2026-11-28; ready) |
 | 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
-| 3 | USD exporter (geometry and physics layers) | DONE (needs GUI check; against Isaac Sim 6.2, recheck with task 1; commit "M3 task 3: USD exporter") |
+| 3 | USD exporter (geometry and physics layers) | DONE (needs GUI check; against Isaac Sim 6.2, the target; commit "M3 task 3: USD exporter") |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
 | 5 | CAD re-import | DONE (needs GUI check; commit "M3 task 5: CAD re-import") |
 | 6 | Stale-source detection and re-import offer | DONE (needs GUI check; commit "M3 task 6: changed sources on open") |
@@ -728,3 +729,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user: move task 7 (URDF/xacro import) to an enhancement issue and remove it from M3. Opened sgstreet/RigidForge#5 ("URDF and xacro import") with the confirmed rules and spike 3's findings; M3's done definition, task list and testing no longer include it. Next: task 8 (loop-closure constraints); task 1 waits for Isaac Sim 6.3.
 - 2026-11-28: run stopped before task 8: the uncommitted USD follow-up and task 7 move are not explained by an IN PROGRESS task; asked whether to commit them first. Changes left as they are.
 - 2026-11-28: M3 task 8 done: loops made from two joint origins on different links (`edits.add_loop_constraint`, Edit > Add Loop Constraint, Ctrl+Alt+L), Delete and Rename, a `loop_frames_apart` warning, a tree group, a property form (kind, links, gap) and a viewport line. MJCF, SDF and USD already wrote loops and URDF warns; tests on a four-bar linkage check MuJoCo keeps the loop closed and Gazebo accepts the SDF. Tests: 6 new. All checks pass. Every M3 task is done except task 1, which waits for the Isaac Sim 6.3 release (pin the version, recheck task 3's export).
+- 2026-11-28: user correction: Isaac Sim target is 6.2, not 6.3. Task 1 rewritten (pin 6.2, record it in a constant and the USD metadata, confirm the 6.2.0 general release matches the installed rc.14) and unblocked; docs updated. Next: task 1, then the M3 close-out.

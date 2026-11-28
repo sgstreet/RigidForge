@@ -5,8 +5,8 @@
 the model (never from URDF or another format).
 
 Layout (Isaac Sim 6.x asset structure as its own URDF importer writes it, checked in the
-installed 6.2.0-rc.14 by M3 spike 1, design doc section 6 item 14; the 6.3 target is to be
-rechecked by M3 task 1 when it is released)::
+installed 6.2.0-rc.14 by M3 spike 1, design doc section 6 item 14; Isaac Sim 6.2 is the target,
+pinned by M3 task 1)::
 
     usd/<name>.usda                  entry: units, default prim, Physics variant set
     usd/payloads/base.usda           structure: nested link Xforms, visual and collision prims

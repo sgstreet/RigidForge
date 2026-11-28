@@ -12,7 +12,7 @@ Licence: MPL-2.0.
 
 These are unresolved in the design doc (section 8). Do not treat them as settled; ask the user first.
 
-- **Isaac Sim 6.3** is the target (user, 2026-11-28), but it was not public that day (newest public release 6.2.0). Pin it in `pyproject.toml` or a constants file only once 6.3 is released and its USD layer conventions are confirmed from its docs; until then, ask.
+- **Isaac Sim 6.2** is the target (user, 2026-11-28; first given as 6.3, which was a mistake). M3 task 1 pins it in a constants file and confirms the 6.2.0 general release matches the installed 6.2.0-rc.14's layout. The USD exporter already follows 6.2 (design doc section 7, "USD exporter").
 
 Settled on 2026-11-28 (user): the xacro import semantics (design doc section 5: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance; the import is not in M3 but enhancement issue sgstreet/RigidForge#5) and the CAD re-import matching and change-report rules (section 7). Build them as written there.
 

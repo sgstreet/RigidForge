@@ -144,7 +144,7 @@ Starts after M2. Needs the open items below resolved first.
 Export SDF and USD from the same model, re-import a changed CAD file with a change report, and generate collision geometry, without losing joint frames or overrides. (URDF/xacro import was removed from M3 on 2026-11-28 at the user's request; it is enhancement issue sgstreet/RigidForge#5.)
 
 ## Tasks (`->` = depends on)
-1. Pin the Isaac Sim version and confirm its USD layer conventions (design doc verify item). Record in `pyproject.toml` or a constants file.
+1. Pin Isaac Sim 6.2 and confirm its USD layer conventions (design doc verify item). The target is 6.2, corrected by the user on 2026-11-28 (6.3 was a mistake). The conventions were found in the installed 6.2.0-rc.14 by spike 1 and built into the USD exporter by task 3. What is left: record the version in a constants file (for example `ISAAC_SIM_VERSION` in `exporters/usd.py`, also written into the package's layer metadata), and confirm against the 6.2.0 general release (2026-10-13) that the release candidate's layout and schema names did not change.
 2. SDF exporter (lxml, direct from the model); validate with `gz sdf -k` under the `gazebo` marker. -> M1
 3. USD exporter in its own module: geometry layer plus physics layer, tuning in `extensions.usd`; check with `Usd.Stage.Open`, and open in Isaac Sim under the `isaac` marker. -> 1
 4. Collision workflow: coacd in a worker process, hull cache keyed by hash, stale flags. -> M2
@@ -162,7 +162,7 @@ Export SDF and USD from the same model, re-import a changed CAD file with a chan
 Golden files for SDF and USD, `gz sdf -k` and Isaac checks under their markers, re-import fixtures (moved, resized, removed and added parts). (The xacro round-trip test goes with sgstreet/RigidForge#5.)
 
 ## Open before starting M3
-Resolved by the user on 2026-11-28: target Isaac Sim 6.3 (not yet public that day; task 1 pins it once released), and the xacro import semantics and re-import rules confirmed as proposed in the design doc (sections 5 and 7).
+Resolved by the user on 2026-11-28: target Isaac Sim 6.2 (first given as 6.3, corrected by the user the same day), and the xacro import semantics and re-import rules confirmed as proposed in the design doc (sections 5 and 7).
 
 ---
 
