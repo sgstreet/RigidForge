@@ -341,7 +341,7 @@ def main() -> None:
         raise SystemExit("usage: python -m rigidforge.testing.hexapod_leg OUT_DIR")
     out = Path(sys.argv[1])
     build = build_leg(out / "hexapod-leg.rforge")
-    result = export_project(build.model, build.project, out / "export", ("urdf", "mjcf"))
+    result = export_project(build.model, build.project, out / "export", ("urdf", "mjcf", "sdf"))
     for path in result.written:
         print(path)
     for warning in result.warnings:

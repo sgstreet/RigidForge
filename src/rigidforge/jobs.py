@@ -220,6 +220,10 @@ class ExportOutcome:
     mujoco_error: str | None
     """MuJoCo's compile error for the MJCF file, or ``None`` if it compiled (or no MJCF)."""
     mjcf_checked: bool
+    sdf_error: str | None = None
+    """``gz sdf -k``'s complaint about the SDF file, or ``None`` if valid (or not checked)."""
+    sdf_checked: bool = False
+    """The SDF file was checked; false without SDF, or when Gazebo is not installed."""
 
 
 def export_model(
@@ -233,10 +237,13 @@ def export_model(
     mesh_detail: str = "medium",
 ) -> ExportOutcome:
     """Export a model (as JSON) with ``pipeline.export_project``, then compile the MJCF in
-    MuJoCo. Raises ``pipeline.BuildError`` when the export cannot be made."""
+    MuJoCo and check the SDF with ``gz sdf -k`` (when Gazebo is installed). Raises
+    ``pipeline.BuildError`` when the export cannot be made."""
     from rigidforge.core.model import RobotModel
     from rigidforge.pipeline import (
+        FORMATS,
         check_mjcf,
+        check_sdf,
         export_project,
         parse_mesh_detail,
         parse_urdf_visual_format,
@@ -247,7 +254,7 @@ def export_model(
         model,
         Path(project) if project is not None else None,
         Path(out),
-        [f for f in ("urdf", "mjcf") if f in formats],
+        [f for f in FORMATS if f in formats],
         meshes=meshes,
         asset_files={name: Path(path) for name, path in asset_files.items()},
         urdf_visual_format=parse_urdf_visual_format(urdf_visual_format),
@@ -257,5 +264,21 @@ def export_model(
     report_progress("checking", 0.9)
     xml = [p for p in result.written if p.suffix == ".xml" and p.parent == Path(out)]
     error = check_mjcf(xml[0]) if xml else None
+    sdf = [p for p in result.written if p.suffix == ".sdf" and p.parent == Path(out)]
+    sdf_error: str | None = None
+    sdf_checked = False
+    if sdf:
+        try:
+            sdf_error = check_sdf(sdf[0])
+            sdf_checked = True
+        except FileNotFoundError:
+            pass  # Gazebo is not installed: the SDF is written but not checked
     report_progress("done", 1.0)
-    return ExportOutcome(tuple(str(p) for p in result.written), result.warnings, error, bool(xml))
+    return ExportOutcome(
+        tuple(str(p) for p in result.written),
+        result.warnings,
+        error,
+        bool(xml),
+        sdf_error,
+        sdf_checked,
+    )

@@ -76,7 +76,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | # | Task | Status |
 |---|---|---|
 | 1 | Pin the Isaac Sim version and its USD layer conventions | TODO (target 6.3; pin once released) |
-| 2 | SDF exporter | TODO |
+| 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
 | 3 | USD exporter (geometry and physics layers) | TODO (-> 1) |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | TODO |
 | 5 | CAD re-import | TODO |
@@ -503,6 +503,13 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - [ ] The Wayland warning "This plugin supports grabbing the mouse only for popup windows" no longer appears.
 - [ ] View menu panel toggles still hide and show panels; View > Reset Layout still works (also puts back a layout arranged before this change).
 
+### M3 task 2: SDF exporter
+
+- [ ] File > Export shows a third format box, "SDF (Gazebo)", off at first; ticking only SDF still enables Export.
+- [ ] Exporting SDF writes `<project>.sdf` (and STL meshes with meshes on); the report ends "Gazebo accepts the SDF (gz sdf -k)."
+- [ ] The SDF choice is remembered for the project the next time File > Export opens.
+- [ ] Optional: `gz sim <project>.sdf` from the export folder shows the robot fixed to the ground with its meshes (not checked headless).
+
 ## Run log
 
 - 2026-11-16: loop set up; waiting for the commit question above.
@@ -654,3 +661,5 @@ Compare side by side with a GNOME app such as Files, in light and dark mode (Edi
 - 2026-11-28: M3 spike 1 done in the installed Isaac Sim 6.2.0-rc.14: Isaac's URDF importer shows the 6.x package layout (entry layer with a `Physics` variant set, `payloads/base.usda` with nested link Xforms under `Geometry`, `robot.usda`, `Physics/physics.usda` plus `physx.usda`/`mujoco.usda`, and geometries/instances/materials for meshes); a hand-written plain-`UsdPhysics` arm in that layout simulates in PhysX like Isaac's own import. Findings in design doc section 6, item 14. Next: spike 2 (re-import matching).
 - 2026-11-28: M3 spike 2 done: path matching survives resize, move, reorder, removal and addition; renamed instances need the geometric fallback; swapped identical instances fool path matching (the change report must flag them); re-exports change the sha256 even when unchanged, so stale detection must compare content; XCAF keys are not identities. A real CAD case (coxa-frame edited between exports, +0.13 % volume) matches by name. Findings in design doc section 6, item 15. Next: spike 3 (xacro resolution).
 - 2026-11-28: M3 spike 3 done on the xacro robots shipped with Isaac Sim (Panda, Kaya, Cobotta): `$(find)` needs ROS 2's ament index, so the importer supplies its own package lookup (patching `xacro.substitution_args._eval_find` in the worker); `package://` URLs resolve through the package list, then an upward search from the file (Kaya's `package://meshes/` is a folder, not a package); macro-only files must be rejected. xacro 2.1.1 is BSD-3 (PyYAML MIT). Findings in design doc section 6, item 16. All spikes done; next: task 2 (SDF exporter), since task 1 waits for Isaac Sim 6.3.
+- 2026-11-28: user: Gazebo is installed. Found Gazebo Jetty (`gz-sim` 10.7.0, libsdformat 16.1.0) at `/usr/bin/gz`; `gz sdf -k` validates SDF 1.10 to 1.12 and rejects 1.13, so task 2 targets SDF 1.12 and its `gazebo` tests will run here. Recorded in design doc section 5.
+- 2026-11-28: M3 task 2 done: `exporters/sdf.py` writes SDF 1.12 directly from the model (root fixed to world, poses relative to parent link and joint, quaternion poses, loops as ball or fixed joints, name clashes refused); pipeline, CLI (default all formats now include SDF), export job (checks with `gz sdf -k`) and export dialog (SDF box, Gazebo report). Tests: 8 new (6 exporter, 1 leg, 1 dialog), including Gazebo's `--inertial-stats` matching RigidForge's kinematics; 1 updated. The Gazebo install note from this morning is in the same commit. All checks pass (735 passed). Next: task 4 (collision workflow), since task 1 waits for Isaac Sim 6.3 and task 3 depends on it.

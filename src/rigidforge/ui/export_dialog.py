@@ -3,8 +3,9 @@
 ``ExportDialog`` collects ``ExportSettings`` and lists what validation and the live mass
 properties report (errors block the export, warnings are listed). ``Exporter`` runs
 ``jobs.export_model`` in the worker service, so the window stays live while meshes are
-tessellated, then reports the files written, the exporters' warnings and whether MuJoCo
-compiles the MJCF. The last settings are kept per project in ``workspace.json``.
+tessellated, then reports the files written, the exporters' warnings, whether MuJoCo
+compiles the MJCF and whether Gazebo's ``gz sdf -k`` accepts the SDF (M3 task 2). The
+last settings are kept per project in ``workspace.json``.
 
 The window's ``choose_export_settings`` shows the dialog; tests replace it.
 """
@@ -42,6 +43,8 @@ EXPORT_DIR = "export"
 """The default export folder, inside the project directory."""
 URDF = "urdf"
 MJCF = "mjcf"
+SDF = "sdf"
+FORMATS = (URDF, MJCF, SDF)
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,7 @@ class ExportSettings:
     """Write visual and collision mesh files (``meshes/``) and reference them."""
     urdf_visual_format: str = "dae_link"
     """``"stl"``, ``"dae"`` or ``"dae_link"`` (one COLLADA per link) for URDF visuals.
-    MJCF and collision meshes are always STL, because MuJoCo does not read COLLADA."""
+    MJCF, SDF and collision meshes are always STL, because MuJoCo does not read COLLADA."""
     mesh_detail: str = "medium"
     """``"fine"``, ``"medium"`` or ``"coarse"`` STEP tessellation (``pipeline.MESH_DETAILS``)."""
 
@@ -78,9 +81,13 @@ class ExportDialog(QDialog):
         self.mjcf = QCheckBox("MJCF (MuJoCo)")
         self.mjcf.setObjectName("export_mjcf")
         self.mjcf.setChecked(MJCF in settings.formats)
+        self.sdf = QCheckBox("SDF (Gazebo)")
+        self.sdf.setObjectName("export_sdf")
+        self.sdf.setChecked(SDF in settings.formats)
         targets = QHBoxLayout()
         targets.addWidget(self.urdf)
         targets.addWidget(self.mjcf)
+        targets.addWidget(self.sdf)
         targets.addStretch()
         form.addRow("Formats", targets)
 
@@ -95,7 +102,7 @@ class ExportDialog(QDialog):
         index = self.urdf_mesh.findData(settings.urdf_visual_format)
         self.urdf_mesh.setCurrentIndex(max(0, index))
         self.urdf_mesh.setToolTip(
-            "MJCF and collision meshes are always STL (MuJoCo reads no COLLADA)"
+            "MJCF, SDF and collision meshes are always STL (MuJoCo reads no COLLADA)"
         )
         form.addRow("URDF visual meshes", self.urdf_mesh)
         self.detail = QComboBox()
@@ -134,7 +141,7 @@ class ExportDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self._blocked = blocked
-        for widget in (self.urdf, self.mjcf, self.meshes):
+        for widget in (self.urdf, self.mjcf, self.sdf, self.meshes):
             widget.toggled.connect(self._update)
         self.folder.textChanged.connect(self._update)
         self._update()
@@ -149,13 +156,14 @@ class ExportDialog(QDialog):
         self.detail.setEnabled(self.meshes.isChecked())
         ok = (
             not self._blocked
-            and (self.urdf.isChecked() or self.mjcf.isChecked())
+            and (self.urdf.isChecked() or self.mjcf.isChecked() or self.sdf.isChecked())
             and bool(self.folder.text().strip())
         )
         self.export_button.setEnabled(ok)
 
     def settings(self) -> ExportSettings:
-        formats = tuple(f for f, box in ((URDF, self.urdf), (MJCF, self.mjcf)) if box.isChecked())
+        boxes = ((URDF, self.urdf), (MJCF, self.mjcf), (SDF, self.sdf))
+        formats = tuple(f for f, box in boxes if box.isChecked())
         return ExportSettings(
             Path(self.folder.text().strip()).expanduser(),
             formats,
@@ -201,7 +209,7 @@ class Exporter(QObject):
             with contextlib.suppress(TypeError, ValueError):
                 settings = ExportSettings(
                     Path(str(stored.get("out", settings.out))),
-                    tuple(f for f in stored.get("formats", settings.formats) if f in (URDF, MJCF)),
+                    tuple(f for f in stored.get("formats", settings.formats) if f in FORMATS),
                     bool(stored.get("meshes", settings.meshes)),
                     str(stored["urdf_visual_format"])
                     if stored.get("urdf_visual_format") in MESH_FORMATS
@@ -315,9 +323,18 @@ class Exporter(QObject):
                 if result.mujoco_error is None
                 else f"MuJoCo could not compile the MJCF:\n{result.mujoco_error}"
             )
+        if result.sdf_checked:
+            lines.append(
+                "Gazebo accepts the SDF (gz sdf -k)."
+                if result.sdf_error is None
+                else f"Gazebo rejects the SDF (gz sdf -k):\n{result.sdf_error}"
+            )
+        elif any(Path(p).suffix == ".sdf" for p in result.written):
+            lines.append("The SDF was not checked: Gazebo's gz tool is not installed.")
         text = "\n".join(lines)
         self.window.log(text)
-        title = "Export Finished" if result.mujoco_error is None else "Export Has Problems"
+        ok = result.mujoco_error is None and result.sdf_error is None
+        title = "Export Finished" if ok else "Export Has Problems"
         self.window.ask(title, text, ["OK"])
 
     def _on_failed(self, job_id: int, message: str) -> None:

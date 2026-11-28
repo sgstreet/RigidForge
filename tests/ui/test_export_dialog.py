@@ -131,3 +131,34 @@ def test_default_folder_is_inside_the_project(qtbot: QtBot, tmp_path: Path) -> N
     names = sorted(p.name for p in (project / "export").iterdir() if p.is_file())
     assert names == ["walker.urdf", "walker.xml"]  # named after the project
     window.close()
+
+
+def test_sdf_is_offered_and_checked_by_gazebo(qtbot: QtBot, tmp_path: Path) -> None:
+    """M3 task 2: SDF is a third format; the report says whether ``gz sdf -k`` accepts it."""
+    import shutil
+
+    dialog = ExportDialog(ExportSettings(tmp_path), [], blocked=False)
+    qtbot.addWidget(dialog)
+    assert not dialog.sdf.isChecked()  # off by default
+    dialog.urdf.setChecked(False)
+    dialog.mjcf.setChecked(False)
+    assert not dialog.export_button.isEnabled()
+    dialog.sdf.setChecked(True)
+    assert dialog.export_button.isEnabled() and dialog.settings().formats == ("sdf",)
+
+    window, asked = _window_with_link(qtbot)
+    out = tmp_path / "out"
+    window.choose_export_settings = (  # type: ignore[method-assign]
+        lambda settings, issues, blocked: ExportSettings(out, ("sdf",), True, "stl", "coarse")
+    )
+    assert window.exporter.open_dialog() is not None
+    qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
+    name = window.document.model.name
+    assert (out / f"{name}.sdf").is_file() and any((out / "meshes").glob("*.stl"))
+    title, text = asked.asked[-1]
+    if shutil.which("gz"):
+        assert title == "Export Finished" and "Gazebo accepts the SDF" in text, text
+    else:
+        assert "not checked" in text
+    assert window.exporter.default_settings().formats == ("sdf",)  # remembered
+    window.close()

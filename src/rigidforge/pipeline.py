@@ -66,6 +66,7 @@ from rigidforge.exporters.mesh_files import (
     stl_bytes,
 )
 from rigidforge.exporters.mjcf import export_mjcf
+from rigidforge.exporters.sdf import export_sdf
 from rigidforge.exporters.urdf import export_urdf
 from rigidforge.importers import mesh as mesh_importer
 from rigidforge.importers import step as step_importer
@@ -550,7 +551,7 @@ def _link_meshes(
     visuals: dict[UUID, list[MeshRef]] = {}
     collisions: dict[UUID, list[MeshRef]] = {}
     urdf_visuals: dict[UUID, list[MeshRef]] = {}
-    mjcf = "mjcf" in formats
+    stl_visuals = "mjcf" in formats or "sdf" in formats
     urdf = "urdf" in formats
     dae = urdf and urdf_visual_format == "dae"
     per_link = urdf and urdf_visual_format == "dae_link"
@@ -591,7 +592,7 @@ def _link_meshes(
         if part.visual and per_link:
             link_parts.setdefault(part.link, []).append((part, key))
         stl_urdf = urdf and urdf_visual_format == "stl"
-        if part.collision or (part.visual and (mjcf or stl_urdf)):
+        if part.collision or (part.visual and (stl_visuals or stl_urdf)):
             uri, rgba = file(first, key, "stl")
             ref = MeshRef(uri, part.placement, rgba)
             if part.visual:
@@ -627,8 +628,8 @@ def _link_meshes(
 
 # --- Export ------------------------------------------------------------------------------
 
-FORMATS = ("urdf", "mjcf")
-type Format = Literal["urdf", "mjcf"]
+FORMATS = ("urdf", "mjcf", "sdf")
+type Format = Literal["urdf", "mjcf", "sdf"]
 type UrdfVisualFormat = Literal["stl", "dae", "dae_link"]
 URDF_VISUAL_FORMATS: tuple[UrdfVisualFormat, ...] = ("stl", "dae", "dae_link")
 DEFAULT_URDF_VISUAL_FORMAT: UrdfVisualFormat = "dae_link"
@@ -690,11 +691,13 @@ def export_project(
     :class:`BuildError` when the masses or meshes cannot be computed or an exporter rejects
     the model.
 
-    The URDF and MJCF files are named ``<name>.urdf`` and ``<name>.xml``: by default the
+    The URDF, MJCF and SDF files are named ``<name>.urdf``, ``<name>.xml`` and
+    ``<name>.sdf``: by default the
     project's name (its directory without ``.rforge``), or the model's name without a
     project. The robot name inside the files is always the model's.
     """
     from rigidforge.exporters.mjcf import MjcfExportError
+    from rigidforge.exporters.sdf import SdfExportError
     from rigidforge.exporters.urdf import UrdfExportError
 
     report = progress or (lambda phase, fraction: None)
@@ -723,7 +726,11 @@ def export_project(
             mjcf = export_mjcf(model, masses, visuals, collisions)
             files.update(_renamed(mjcf.files, stem))
             warnings.extend(mjcf.warnings)
-    except (UrdfExportError, MjcfExportError) as exc:
+        if "sdf" in formats:
+            sdf = export_sdf(model, masses, visuals, collisions)
+            files.update(_renamed(sdf.files, stem))
+            warnings.extend(sdf.warnings)
+    except (UrdfExportError, MjcfExportError, SdfExportError) as exc:
         raise BuildError(str(exc)) from exc
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -736,7 +743,7 @@ def export_project(
 
 
 def export_name(model: RobotModel, project: Path | None) -> str:
-    """The stem of exported URDF and MJCF files: the project's name, else the model's."""
+    """The stem of exported URDF, MJCF and SDF files: the project's name, else the model's."""
     if project is None:
         return _safe_name(model.name)
     return _safe_name(project.name.removesuffix(PROJECT_SUFFIX))
@@ -745,6 +752,28 @@ def export_name(model: RobotModel, project: Path | None) -> str:
 def _renamed(files: Mapping[str, bytes], stem: str) -> dict[str, bytes]:
     """Top-level files renamed to ``<stem><suffix>``; files in subdirectories unchanged."""
     return {(n if "/" in n else stem + Path(n).suffix): data for n, data in files.items()}
+
+
+GZ = "gz"
+"""Gazebo's command-line tool; ``gz sdf -k`` validates SDF when Gazebo is installed."""
+
+
+def check_sdf(path: Path, timeout: float = 60.0) -> str | None:
+    """Validate an exported SDF file with ``gz sdf -k``. Returns the error, or ``None`` if it
+    is valid. Raises ``FileNotFoundError`` when Gazebo's ``gz`` tool is not installed."""
+    import shutil
+    import subprocess
+
+    tool = shutil.which(GZ)
+    if tool is None:
+        raise FileNotFoundError(GZ)
+    done = subprocess.run(
+        [tool, "sdf", "-k", str(path)], capture_output=True, text=True, timeout=timeout
+    )
+    output = (done.stdout + done.stderr).strip()
+    if done.returncode == 0 and output.splitlines()[:1] == ["Valid."]:
+        return None
+    return output or f"gz sdf -k exited with {done.returncode}"
 
 
 def check_mjcf(path: Path) -> str | None:

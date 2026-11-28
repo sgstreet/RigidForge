@@ -161,12 +161,26 @@ def test_base_link_is_the_datasheet_servo(leg: LegBuild) -> None:
 
 
 def test_project_reload_exports_identically(leg: LegBuild, tmp_path: Path) -> None:
-    first = export_project(leg.model, leg.project, tmp_path / "a", ("urdf", "mjcf"))
+    first = export_project(leg.model, leg.project, tmp_path / "a", ("urdf", "mjcf", "sdf"))
     loaded = load_project(leg.project).model
-    second = export_project(loaded, leg.project, tmp_path / "b", ("urdf", "mjcf"))
+    second = export_project(loaded, leg.project, tmp_path / "b", ("urdf", "mjcf", "sdf"))
     assert [p.name for p in first.written] == [p.name for p in second.written]
     for a, b in zip(first.written, second.written, strict=True):
         assert a.read_bytes() == b.read_bytes()
+
+
+@pytest.mark.gazebo
+def test_sdf_with_meshes_passes_gazebo(leg: LegBuild, tmp_path: Path) -> None:
+    """M3 task 2: the leg's SDF, with its STL meshes, is valid for ``gz sdf -k``."""
+    from rigidforge.pipeline import check_sdf
+
+    out = tmp_path / "sdf"
+    result = export_project(
+        leg.model, leg.project, out, ("sdf",), meshes=True, mesh_detail="coarse"
+    )
+    sdf = [p for p in result.written if p.suffix == ".sdf"]
+    assert len(sdf) == 1 and any(p.suffix == ".stl" for p in result.written)
+    assert check_sdf(sdf[0]) is None
 
 
 # --- Placement ------------------------------------------------------------------------------
