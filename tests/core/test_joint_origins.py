@@ -56,7 +56,7 @@ def test_add_edit_and_name_joint_origins() -> None:
     model, a, _ = _two_links()
     first = edits.add_joint_origin(model, a.id, np.eye(4))
     second = edits.add_joint_origin(model, a.id, np.eye(4))
-    assert (first.name, second.name) == ("servo_origin", "servo_origin_2")
+    assert (first.name, second.name) == ("servo_origin", "servo_origin:2")
     edits.edit_joint_origin(model, first.id, name="shaft", adjust=_adjust((0, 0, 0), 0.5))
     found = find_joint_origin(model, first.id)
     assert found is not None and found[1].name == "shaft"

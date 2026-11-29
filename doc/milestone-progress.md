@@ -108,7 +108,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
 | 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
-| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; last: -> 8, 9) |
+| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; plus README with logo, CI, CLAUDE.md copy and refactor; last: -> 8, 9) |
 | 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
 | 8 | Flatpak | DONE (needs GUI check) (commit 5c5253b) |
 | 9 | UI bug fixes | DONE (needs GUI check) (commit 053bce5) |
@@ -228,6 +228,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] A thin line runs under the menu bar, in light and dark mode and in both looks (Edit > Settings > Appearance).
 - [ ] "Project", the selected tab ("Properties") and the tree's headings ("Links (4)", "Joints (3)") look the same in font, size and weight; still so after changing the interface font in Settings.
 - [ ] Open the hexapod leg with nothing selected and click empty space around the model several times: nothing is selected and no arrow appears. Clicking a part still selects it and highlights the face.
+- [ ] Ctrl+J, pick a link origin (O shows them) as a side and finish the joint: a joint origin "<link>_origin" appears under that link in the tree; with O off and J on its sphere still shows; Undo removes the joint and that joint origin together; joining from the same link origin again reuses it.
 - [ ] Clicking a face to select a part shows no normal arrow (flat face) and no axis line (round face). Ctrl+J, then pick faces: the arrows and axis lines show; Esc removes them. Add Joint Origin on a face shows them too.
 
 ### M4 task 8: the Flatpak (installed for your user here and in the VM)
@@ -857,3 +858,6 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-29: M4 task 9 (UI bug fixes, the user's five items) done: View menu panel toggles removed; line under the menu bar; one heading weight for panel titles, the selected tab and tree headings; empty-space clicks no longer pick a part (the picker's tolerance accepted far-off triangles; exact picks now, checked against a ray cast on the hexapod leg); normal arrow only while making a joint or joint origin. Needs GUI check (checklist added). Next: task 6 (release).
 - 2026-11-29: task 9 follow-up (user): a round face's axis line also shows only while making a joint or joint origin.
 - 2026-11-29: user request: a configurable splash screen time (Settings > Appearance, default 5 s); the window appears when the splash closes.
+- 2026-11-29: user added to task 6: a user-friendly README with the logo, CI, and a copy of CLAUDE.md in `doc/` with CLAUDE.md refactored for maintenance and feature work.
+- 2026-11-29: task 9 follow-up (user): a link origin used as a joint side becomes a linked joint origin at the link frame, so it shows with the joint origins.
+- 2026-11-29: user request: a taken joint origin name gets `:2` instead of `_2` (joint origins only; exported names keep `_2`).

@@ -135,9 +135,11 @@ def mate_edit(
     and the child's origin meets it, turned by Rotate and moved by Offset along z. Two
     joint origins meet with z opposed; with a link origin on either side the axes align
     (``origins_align``). Flip swaps the rule. Otherwise the features mate (face to
-    face or coaxial), with a parent origin's own frame as the joint frame. Joint origin
-    sides are linked: the joint follows later edits to them. A link origin never moves
-    in its link, so it needs no link.
+    face or coaxial), with a parent origin's own frame as the joint frame. Origin sides
+    are linked: the joint follows later edits to them. A link origin side becomes a joint
+    origin at the link's frame (``link_frame_origin``, in the same edit), so every joint
+    side is a joint origin, shown and edited as one (M4 task 9 follow-up, user decision
+    2026-11-29); the mate itself still follows the link-origin rule above.
     """
     world = doc.world()
     parent_world, child_world = world[parent.link], world[child.link]
@@ -181,6 +183,10 @@ def mate_edit(
     hints = (hint(parent), hint(child))
 
     def edit(model: RobotModel) -> UUID:
+        sides = [
+            link_frame_origin(model, side.link) if side.is_link_origin else side.origin
+            for side in (parent, child)
+        ]
         joint = edits.add_joint_frames(
             model,
             spec.parent,
@@ -191,8 +197,8 @@ def mate_edit(
             axis,
             spec.limits,
             spec.name,
-            parent_origin=parent.origin,
-            child_origin=child.origin,
+            parent_origin=sides[0],
+            child_origin=sides[1],
         )
         joint.snap_hint = hints[0]
         joint.child_snap_hint = hints[1]
@@ -202,6 +208,17 @@ def mate_edit(
 
 
 # -- joint origins ---------------------------------------------------------------------------
+
+
+def link_frame_origin(model: RobotModel, link_id: UUID) -> UUID:
+    """The joint origin at a link's own frame: one already there (snapped and adjusted to
+    the identity), or a new one named after the link. Used when a link origin is a joint's
+    side, so the joint links to a joint origin like any other."""
+    links = [lk for lk in model.links if lk.id == link_id]
+    for origin in links[0].joint_origins if links else []:
+        if np.allclose(joint_origin_frame(origin), np.eye(4), atol=1e-12):
+            return origin.id
+    return edits.add_joint_origin(model, link_id, np.eye(4)).id
 
 
 @dataclass(frozen=True)

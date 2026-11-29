@@ -14,7 +14,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QDoubleSpinBox, QPushButton
 from pytestqt.qtbot import QtBot
 
-from rigidforge.core.joint_origins import find_joint_origin
+from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms
 from rigidforge.core.model import JointType
 from rigidforge.core.transforms import matrix_from_pose
@@ -210,7 +210,13 @@ def test_link_origins_as_joint_sides(qtbot: QtBot) -> None:
     spec = JointSpec(servo_link, coxa_link, JointType.FIXED, "mount", None)
     joint_id = window.add_joint_by_mate(parent, child, spec)
     joint = doc.joint(joint_id)  # type: ignore[arg-type]
-    assert joint is not None and (joint.parent_origin, joint.child_origin) == (shaft, None)
+    # the link origin side became a joint origin at the coxa's frame, which the joint links
+    # to, so Show Joint Origins shows every joint side (M4 task 9 follow-up)
+    assert joint is not None and joint.parent_origin == shaft and joint.child_origin is not None
+    made = doc.joint_origin(joint.child_origin)
+    assert made is not None and made[0].id == coxa_link
+    assert np.allclose(joint_origin_frame(made[1]), np.eye(4))
+    assert joint.child_origin in doc.joint_origin_frames()
     s = _world(window, shaft)
     coxa = link_world_transforms(doc.model)[coxa_link]
     assert np.allclose(coxa[:3, 3], s[:3, 3], atol=1e-9)  # the coxa's origin is on the shaft
@@ -225,6 +231,19 @@ def test_link_origins_as_joint_sides(qtbot: QtBot) -> None:
     joint_id = window.add_joint_by_mate(parent, child, spec)
     joint = doc.joint(joint_id)  # type: ignore[arg-type]
     assert joint is not None and np.allclose(matrix_from_pose(joint.origin), np.eye(4))
+    assert joint.parent_origin is not None and joint.child_origin is None
+    servo_origins = doc.link(servo_link).joint_origins  # type: ignore[union-attr]
+    assert [o.id for o in servo_origins] == [shaft, joint.parent_origin]
+    # a link origin picked again reuses its joint origin
+    window.selection.set({joint.id})
+    window.edit_actions.do_remove()
+    coxa_origins = len(doc.link(coxa_link).joint_origins)  # type: ignore[union-attr]
+    parent = window.mate_pick(OriginPick(servo_link, link=True))
+    child = window.mate_pick(OriginPick(coxa_link, link=True))
+    assert parent is not None and child is not None
+    again = doc.joint(window.add_joint_by_mate(parent, child, spec))  # type: ignore[arg-type]
+    assert again is not None and again.parent_origin == joint.parent_origin
+    assert len(doc.link(coxa_link).joint_origins) == coxa_origins  # type: ignore[union-attr]
 
 
 def test_a_turned_origin_keeps_its_turn_against_a_link_origin(qtbot: QtBot) -> None:

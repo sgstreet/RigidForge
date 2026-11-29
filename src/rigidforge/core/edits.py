@@ -60,15 +60,20 @@ class EditError(ValueError):
 # --- helpers -------------------------------------------------------------------------------
 
 
-def unique_name(taken: Iterable[str], base: str) -> str:
-    """``base``, or ``base_2``, ``base_3``, ... whichever is not in ``taken``."""
+def unique_name(taken: Iterable[str], base: str, separator: str = "_") -> str:
+    """``base``, or ``base_2``, ``base_3``, ... whichever is not in ``taken``.
+
+    Exported names (links, joints, loop constraints) keep ``_``: USD prim names cannot
+    hold ``:`` and SDF reserves ``::``. Joint origins, which are never exported, use ``:``
+    (``servo_origin:2``, like the tree's numbered part instances; user request, 2026-11-29).
+    """
     names = set(taken)
     if base not in names:
         return base
     n = 2
-    while f"{base}_{n}" in names:
+    while f"{base}{separator}{n}" in names:
         n += 1
-    return f"{base}_{n}"
+    return f"{base}{separator}{n}"
 
 
 def _link(model: RobotModel, link_id: UUID) -> Link:
@@ -481,7 +486,7 @@ def add_joint_origin(
     link = _link(model, link_id)
     taken = [o.name for lk in model.links for o in lk.joint_origins]
     origin = JointOrigin(
-        name=unique_name(taken, name or f"{link.name}_origin"),
+        name=unique_name(taken, name or f"{link.name}_origin", separator=":"),
         snapped=_pose(np.asarray(snapped, dtype=np.float64)),
         snap_hint=hint,
     )

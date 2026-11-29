@@ -176,3 +176,24 @@ def test_joint_origins_by_face_and_between_faces(loaded: dict[str, LoadedStep]) 
     s.commands.do_unassign()
     assert face_origin(doc, *top) == NOT_IN_LINK
     assert pick_face(doc, *top) == NOT_IN_LINK
+
+
+def test_a_link_origin_side_becomes_a_joint_origin_in_one_undo_step(
+    loaded: dict[str, LoadedStep],
+) -> None:
+    """M4 task 9 follow-up (user, 2026-11-29): a joint made from a link origin links to a
+    joint origin at the link's frame, so it shows with the other joint origins."""
+    s = Setup(loaded)
+    doc = s.doc
+    servo, coxa = s.links
+    parent = pick_origin(doc, servo, link=True)
+    child = pick_face(doc, *s.flat("coxa", up=False))
+    assert parent is not None and isinstance(child, MatePick)
+    spec = JointSpec(servo, coxa, JointType.FIXED, "mount", None)
+    joint = doc.joint(doc.execute("Add joint", mate_edit(doc, parent, child, spec)))
+    assert joint is not None and joint.parent_origin is not None and joint.child_origin is None
+    origins = doc.link(servo).joint_origins  # type: ignore[union-attr]
+    assert [o.id for o in origins] == [joint.parent_origin]
+    assert origins[0].name == f"{doc.display_name(servo)}_origin"
+    doc.undo_stack.undo()  # the joint and its new joint origin go together
+    assert doc.model.joints == [] and doc.link(servo).joint_origins == []  # type: ignore[union-attr]
