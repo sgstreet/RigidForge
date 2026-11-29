@@ -4,11 +4,13 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M3 (remaining formats and CAD workflow)
 - **Branch:** `m3-formats`
-- **Status:** READY
+- **Status:** BLOCKED
 
 ## Pending question
 
-(none)
+2026-11-28, M3 close-out: every M3 task is done (1 to 6 and 8; task 7 moved to sgstreet/RigidForge#5) and the "Done =" definition passes end to end, headless (`tests/test_m3_done.py`; details in the run log). The GUI parts are your checks: the per-task checklists for tasks 2 to 6 and 8 below. Merge `m3-formats` into `main`, tag it `m3`, and start M4 (release hardening and Briefcase packaging, an outline in `doc/milestones.md`)? Recommended: look over the checklists for tasks 3 to 5 and 8 (USD in Isaac Sim, collision shapes, re-import, loops), then merge and tag (as for M2: fast-forward `main`, annotated tag), and create `m4-release` from `main`. M4 is only an outline, so its brief (tasks, open items) comes first.
+
+Answer:
 
 ## Answered questions
 
@@ -731,3 +733,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M3 task 8 done: loops made from two joint origins on different links (`edits.add_loop_constraint`, Edit > Add Loop Constraint, Ctrl+Alt+L), Delete and Rename, a `loop_frames_apart` warning, a tree group, a property form (kind, links, gap) and a viewport line. MJCF, SDF and USD already wrote loops and URDF warns; tests on a four-bar linkage check MuJoCo keeps the loop closed and Gazebo accepts the SDF. Tests: 6 new. All checks pass. Every M3 task is done except task 1, which waits for the Isaac Sim 6.3 release (pin the version, recheck task 3's export).
 - 2026-11-28: user correction: Isaac Sim target is 6.2, not 6.3. Task 1 rewritten (pin 6.2, record it in a constant and the USD metadata, confirm the 6.2.0 general release matches the installed rc.14) and unblocked; docs updated. Next: task 1, then the M3 close-out.
 - 2026-11-28: M3 task 1 done: the user installed the 6.2.0 release at `/home/stephen/Workspace/isaac-sim` (the old `isaacsim` folder is gone); it is build 52805, the same as 6.2.0-rc.14, so spike 1's and task 3's checks hold. Pinned as `exporters.usd.ISAAC_SIM_VERSION` = 6.2.0 (with the build) and written into the USD entry layer's `customLayerData`; both `isaac` tests pass with `ISAAC_PATH=/home/stephen/Workspace/isaac-sim`. CLAUDE.md and the design doc updated (no open items left). Every M3 task is done: next run is the M3 close-out.
+- 2026-11-28: M3 close-out. "Done =" checked in one headless test (`tests/test_m3_done.py`) on the gripper fixture: two links with a revolute joint, an inertial override, densities, and collision shapes (hulls, coacd pieces on the tip); SDF and USD (with URDF and MJCF) exported from the same model with meshes, MuJoCo compiles the MJCF, `Usd.Stage.Open` finds the articulation, Gazebo's `gz sdf -k` accepts the SDF, and the tip's pieces are computed; a changed CAD file (tip resized and moved, a finger removed) re-imported with a change report naming the tip and the gone finger; afterwards the joint frames, the override, the tip's ID, link, mass and collision settings are unchanged, its pieces read out of date, and the next export makes them again and passes the same checks. ruff, format, pyright and pytest pass (767 passed, 1 skipped); the Isaac Sim test passes on 6.2.0. Beyond the definition: loop constraints, Isaac's robot schema and materials, changed-source checks on open. Out of M3: URDF/xacro import (sgstreet/RigidForge#5). CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
