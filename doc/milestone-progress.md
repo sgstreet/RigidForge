@@ -12,6 +12,15 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-28: M4 task 4 (clean-machine test) needs SSH into the VM `ubuntu26.04`. It is running at 10.0.0.35 (bridge `br0`, virtio GPU with 3D acceleration and SPICE GL), but port 22 refuses connections and the QEMU guest agent is not running, so nothing can be copied or run in it. `scripts/vm-test.sh user@host` is ready (uncommitted). It copies both packages and a test project, installs the `.deb` with apt, runs a headless export from the `.deb` and from the AppImage, checks FUSE 2, and compares the exports byte for byte with the source tree (the AppImage already matches here). In the VM, please:
+    1. `sudo apt install openssh-server`
+    2. Add this machine's key (`~/.ssh/id_rsa.pub`) to `~/.ssh/authorized_keys` in the VM, for example by running `ssh-copy-id <user>@10.0.0.35` from this machine.
+    3. For `apt install` of the `.deb`, either allow passwordless sudo for apt (the script then runs unattended), or run step 2 of the script yourself (`sudo apt install ~/rf-test/rigidforge_*.deb`).
+
+  Which VM user should the script log in as, and which sudo option do you want?
+  Recommended: your own user; passwordless sudo for apt only, removed after the test (`echo "$USER ALL=(root) NOPASSWD: /usr/bin/apt-get" | sudo tee /etc/sudoers.d/rf-test`).
+
+  Answer (user, in chat): SSH works as `ssh stephen@stephen-Standard-PC-Q35-ICH9-2009` with a key; sudo then made passwordless; FUSE installed.
 - 2026-11-28: M4 open items (package formats, clean machine, sample project, version)? Answer (user, in chat): 1. deb and AppImage; 2. virt-manager; 3. hexapod leg; 4. 0.5.0 as a GitHub release, tagged (`v0.5.0`, as recommended). Applied to the M4 done definition and tasks 1, 4 and 6, and the design doc's packaging row.
 - 2026-11-28: M3 close-out done; merge `m3-formats` into `main` and tag `m3`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m3-formats` and tagged `m3` (annotated, as `m1` and `m2`). M4 needs its branch (`m4-release`) and its brief.
 - 2026-11-28: correction from the user: the Isaac Sim target is 6.2, not 6.3 ("I made a mistake with 6.3"); rewrite task 1 to use 6.2. Applied: task 1 now pins 6.2 and checks the 6.2.0 general release against the installed 6.2.0-rc.14; milestones, design doc, CLAUDE.md and the USD exporter's docstring updated. Earlier entries that name 6.3 are kept as history.
@@ -82,8 +91,8 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 |---|---|---|
 | 1 | Packaging spike | DONE (commit "M4 task 1: packaging spike") |
 | 2 | Briefcase config, build and run scripts | DONE (needs GUI check) (commit 8caac21) |
-| 3 | Fix bundling gaps, licence notices | DONE (commit "M4 task 3: bundling gaps and licence notices") |
-| 4 | Clean-machine test | TODO (Ubuntu 26.04 VM in virt-manager) |
+| 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
+| 4 | Clean-machine test | DONE (needs GUI check) (commit "M4 task 4: clean-machine test") |
 | 5 | Migration tests, crash recovery, performance | TODO |
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`) |
 | 7 | Icons and splash screen | TODO (-> 2) |
@@ -196,6 +205,15 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 4: in the clean VM (`ubuntu26.04`)
+
+`scripts/vm-test.sh` installed the `.deb` there and left the AppImage in `~/rf-test/`; the scripted exports and a GUI start over SSH passed. In the VM's desktop:
+
+- [ ] RigidForge is in the app menu (from the `.deb`) and starts; the window is sharp and the viewport renders (virtio 3D).
+- [ ] Open `~/rf-test/project.rforge`: the gripper shows, orbit, pan, zoom and picking work.
+- [ ] File > Export all four formats into a new folder; the export dialog's checks pass (SDF check skipped: no Gazebo in the VM).
+- [ ] Close the window, then run `~/rf-test/RigidForge-0.1.0-x86_64.AppImage ~/rf-test/project.rforge`: same results.
 
 ### M4 task 2: the packages (`scripts/package.sh deb`, `scripts/package.sh appimage`)
 
@@ -770,3 +788,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M4 task 2 (Briefcase config, build and run scripts) done: `[tool.briefcase]` in `pyproject.toml`, `scripts/package.sh`, `python -m rigidforge`, workers started with the real interpreter inside a bundle (`worker_python`), USD plugin path in an AppImage, `tests/test_packaging.py`. `.deb` 303 MB and AppImage 586 MB (Docker, manylinux_2_34, template pinned by a local clone, pip path linked) both pass a headless export with all checks and open a project in the GUI. Found: SIGTERM to the AppImage does not reach the app (task 3). `author_email` was a placeholder to confirm before release. Needs GUI check (checklist added).
 - 2026-11-28: user confirmed `author_email = "sgstreet@users.noreply.github.com"` for the packages (already set in `[tool.briefcase]`); no change to `pyproject.toml`.
 - 2026-11-28: M4 task 3 (bundling gaps, licence notices) done: `rigidforge.app.notices` and `rforge licences` build the third-party notices from the bundle's own metadata (55 components with licence texts in both packages; shipped LGPL-3.0/GPL-3.0, OCCT LGPL-2.1 and exception, OCP Apache-2.0 and PyOpenGL texts for the four wheels without one; AppImage `usr/lib` listed); the AppImage launcher `exec`s Python, so SIGTERM now closes it cleanly. Both packages rebuilt and checked. Next: task 4 (clean-machine VM), which needs the user's VM.
+- 2026-11-28: M4 task 4 started (VM `ubuntu26.04`, found at 10.0.0.35 by its MAC); `scripts/vm-test.sh` and `scripts/package_smoke.py` written (AppImage exports match the source tree byte for byte here). Paused: the VM has no SSH server. Work left uncommitted, task IN PROGRESS.
+- 2026-11-28: M4 task 4 (clean-machine test) done in the `ubuntu26.04` VM over SSH: `apt install` of the `.deb` pulled in its missing libraries; installed `.deb` and AppImage both export a source-built project byte for byte as the source tree (23 files), checks and notices (55) pass, and the GUI opens, loads geometry and closes cleanly on SIGTERM in the VM's Wayland session. The AppImage runs with FUSE 3 only. Packages rebuilt (the earlier ones predated the task 3 notices fix). Needs the GUI checklist in the VM.

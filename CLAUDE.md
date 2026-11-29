@@ -89,6 +89,7 @@ scripts/package.sh deb        # dist/rigidforge_<version>-1~ubuntu-resolute_amd6
 scripts/package.sh appimage   # dist/RigidForge-<version>-x86_64.AppImage (needs Docker)
 scripts/package.sh run-deb    # build and start the .deb build without packaging
 uv run rforge licences        # third-party licence notices (rigidforge.app.notices)
+scripts/vm-test.sh stephen@stephen-Standard-PC-Q35-ICH9-2009   # clean-machine test in the ubuntu26.04 VM (SSH key, passwordless sudo)
 dist/RigidForge-0.1.0-x86_64.AppImage [path/to/project.rforge]   # run the AppImage (FUSE 2, or APPIMAGE_EXTRACT_AND_RUN=1)
 ```
 
