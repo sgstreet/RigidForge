@@ -108,7 +108,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
 | 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
-| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; plus README with logo, CI, CLAUDE.md copy and refactor; last: -> 8, 9) |
+| 6 | Sample project, user docs, release notes, version tag | DONE (needs GUI check; the release itself awaits the go-ahead) (commit "M4 task 6: sample project, docs, CI and release workflow") |
 | 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
 | 8 | Flatpak | DONE (needs GUI check) (commit 5c5253b) |
 | 9 | UI bug fixes | DONE (needs GUI check) (commit 053bce5) |
@@ -221,6 +221,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 6: sample project and release
+
+- [ ] Help > Open Sample Project: the hexapod leg opens from `~/RigidForge/hexapod-leg.rforge` with geometry; the title shows that path.
+- [ ] Choose it again: it asks Open Copy / New Copy / Cancel; Open Copy keeps your changes, New Copy opens `hexapod-leg-2.rforge`.
+- [ ] Help > About shows version 0.5.0.
+- [ ] Read `README.md` on GitHub (light and dark mode) once pushed: the logo shows, and the CI badge turns green after the first run.
 
 ### M4 task 9: UI bug fixes (from the source tree, `uv run rforge-gui`)
 
@@ -861,3 +868,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-29: user added to task 6: a user-friendly README with the logo, CI, and a copy of CLAUDE.md in `doc/` with CLAUDE.md refactored for maintenance and feature work.
 - 2026-11-29: task 9 follow-up (user): a link origin used as a joint side becomes a linked joint origin at the link frame, so it shows with the joint origins.
 - 2026-11-29: user request: a taken joint origin name gets `:2` instead of `_2` (joint origins only; exported names keep `_2`).
+- 2026-11-29: M4 task 6 done: hexapod leg sample shipped (Help > Open Sample Project copies it to ~/RigidForge), version 0.5.0, README with logo, user guide, release notes, CI (dry run green in ubuntu:24.04 after adding libraries and Xvfb), release workflow (a v* tag drafts the release; its .deb route checked in Docker here), CLAUDE.md archived and refactored. The clean-VM test found saved files were owner-only (atomic writes); fixed. All three 0.5.0 packages export the shipped sample identically to the source tree in the VM. Release not done: it needs the user's go-ahead.

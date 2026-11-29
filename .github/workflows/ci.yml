@@ -1,0 +1,58 @@
+# Lint, type check and test on every push and pull request (M4 task 6).
+# The same commands as CLAUDE.md "Commands". Qt runs headless (QT_QPA_PLATFORM=offscreen),
+# under Xvfb because Qt's offscreen platform makes its OpenGL context through an X display
+# (the viewport tests need one; found in an ubuntu:24.04 dry run). The gazebo and isaac
+# tests skip, as neither is installed.
+# Package builds (scripts/package.sh) are not run here.
+name: CI
+
+on:
+  push:
+    branches: [main, "m*-*"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:  # the release workflow runs these checks first
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_API: pyside6
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Libraries for Qt and VTK without a display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libglx-mesa0 libopengl0 libxkbcommon0 libxkbcommon-x11-0 \
+            libfontconfig1 libdbus-1-3 libx11-6 libxrender1 libxcursor1 libxt6t64 \
+            libglib2.0-0t64 libatomic1 libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core \
+            xvfb xauth
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Ruff
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+
+      - name: Pyright
+        run: uv run pyright
+
+      - name: Pytest
+        run: xvfb-run -a uv run pytest -q

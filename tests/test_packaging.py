@@ -75,3 +75,47 @@ def test_flatpak_settings_follow_the_user_s_choices() -> None:
     assert granted == {"socket=wayland", "socket=fallback-x11", "filesystem=home"}
     assert flatpak["finish_arg"]["nosocket=wayland"] is False
     assert flatpak["finish_arg"]["share=network"] is False
+
+
+def _release_notes():  # type: ignore[no-untyped-def]
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "release_notes", ROOT / "scripts" / "release_notes.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_release_notes_come_from_the_changelog() -> None:
+    """M4 task 6: the release workflow takes the GitHub release text from CHANGELOG.md, and
+    fails without a section for the version being released."""
+    release_notes = _release_notes()
+    text = (
+        "# Changelog\n\n## Unreleased\n\n- next\n\n"
+        "## 1.2.0 (2026-12-01)\n\nBody.\n\n## 1.1.0\n\nOld.\n"
+    )
+    assert release_notes.notes("1.2.0", text) == "Body.\n"
+    assert release_notes.notes("1.1.0", text) == "Old.\n"
+    with pytest.raises(SystemExit):
+        release_notes.notes("1.2", text)  # 1.2 is not 1.2.0
+    version = PYPROJECT["project"]["version"]
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    assert "Install" in release_notes.notes(version, changelog)  # this version has notes
+
+
+def test_the_workflows_run_the_checks_and_build_every_package() -> None:
+    """CI runs the four checks; a v* tag runs them again, builds the three packages and
+    drafts the release (the user publishes it)."""
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    for command in ("ruff check", "ruff format --check", "pyright", "pytest"):
+        assert f"uv run {command}" in ci
+    assert "workflow_call:" in ci
+    assert 'tags: ["v*"]' in release
+    assert "uses: ./.github/workflows/ci.yml" in release
+    assert "format: [deb, appimage, flatpak]" in release
+    assert "scripts/package.sh ${{ matrix.format }}" in release
+    assert "--draft" in release and "scripts/release_notes.py" in release

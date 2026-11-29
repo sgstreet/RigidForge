@@ -493,3 +493,33 @@ def test_property_save_load_equal(model: RobotModel) -> None:
         assert loaded.model == model
         save_project(loaded.model, project)
         assert (project / "project.json").read_bytes() == first
+
+
+def test_saved_files_get_a_normal_mode(tmp_path: Path) -> None:
+    """M4 task 6 (found by the clean-machine test): files were written owner-only (the temp
+    file's 0600), so the installed sample, saved projects and exports were unreadable to
+    anyone else. New files take 0666 less the umask; a replaced file keeps its mode."""
+    import stat
+
+    from rigidforge.core.project import atomic_write_bytes
+
+    def mode(path: Path) -> int:
+        return stat.S_IMODE(path.stat().st_mode)
+
+    old = os.umask(0o022)
+    try:
+        new = tmp_path / "new.json"
+        atomic_write_bytes(new, b"{}")
+        assert mode(new) == 0o644
+        os.umask(0o077)
+        atomic_write_bytes(tmp_path / "private.json", b"{}")
+        assert mode(tmp_path / "private.json") == 0o600  # the umask is respected
+        new.chmod(0o640)
+        atomic_write_bytes(new, b"{ }")
+        assert mode(new) == 0o640 and new.read_bytes() == b"{ }"  # replaced: mode kept
+        project = tmp_path / "robot.rforge"
+        os.umask(0o022)
+        save_project(RobotModel(name="r"), project)
+        assert mode(project / "project.json") == 0o644
+    finally:
+        os.umask(old)

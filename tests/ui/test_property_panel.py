@@ -206,13 +206,18 @@ def test_long_names_wrap_and_rows_get_their_full_height(qtbot: QtBot) -> None:
     doc, selection, panel = _setup(qtbot)
     long_path = ["xl330-servo:1", "XL330_B3B_EH:1", "94387A515-M2-8-JIS-Steel-PHS:1"]
     part = doc.model.parts[2]
+    panel.resize(240, 600)
+    panel.show()
+    qtbot.waitExposed(panel)
+    selection.set({part.id})
+    # the panel's width without the long names: wider fonts (DejaVu Sans in CI) need more
+    # than 240 px for the fields alone, which is not what this test is about
+    base = panel.horizontalScrollBar().maximum()
     source = part.source.model_copy(
         update={"assembly_path": long_path, "original_path": "/cad/coxa-link.step"}
     )
     doc.execute("src", lambda m: edits.set_fields(m, part.id, source=source))
-    panel.resize(240, 600)
-    panel.show()
-    qtbot.waitExposed(panel)
+    selection.set(set())
     selection.set({part.id})
     body = panel.widget()
     assert body is not None
@@ -221,7 +226,7 @@ def test_long_names_wrap_and_rows_get_their_full_height(qtbot: QtBot) -> None:
     instance = labels[" / ".join(long_path)]
     qtbot.waitUntil(lambda: instance.height() >= instance.heightForWidth(instance.width()))
     assert instance.heightForWidth(instance.width()) > instance.fontMetrics().height() * 2
-    assert panel.horizontalScrollBar().maximum() == 0
+    assert panel.horizontalScrollBar().maximum() <= base  # the long names wrap
 
 
 def test_link_form_edits_the_mass_of_all_its_parts(qtbot: QtBot) -> None:

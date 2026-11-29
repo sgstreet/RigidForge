@@ -1,9 +1,10 @@
 """Headless smoke test of an installed RigidForge package (M4 task 4).
 
-    package_smoke.py OUT [PROJECT]
+    package_smoke.py OUT [PROJECT | sample]
 
 Run with the package's own Python and paths (``scripts/vm-test.sh`` does this). It builds
-the gripper fixture as a project in OUT (or uses a copy of PROJECT), exports URDF, MJCF, SDF
+the gripper fixture as a project in OUT, or uses a copy of PROJECT, or with ``sample`` a copy
+of the sample project the package ships (``rigidforge.samples``; M4 task 6), exports URDF, MJCF, SDF
 and USD, checks them (MuJoCo, USD, and ``gz sdf -k`` when Gazebo is installed), writes the
 licence notices, and prints a SHA-256 manifest of the exports. Exports of the same project
 from a package and from the source tree should be byte-identical.
@@ -27,7 +28,13 @@ def main() -> int:
     print("rigidforge", rigidforge.__version__, "from", Path(rigidforge.__file__).parent)
     project = out / "arm.rforge"
     if len(sys.argv) > 2:
-        shutil.copytree(sys.argv[2], project, ignore=shutil.ignore_patterns("cache", "*.lock"))
+        source = sys.argv[2]
+        if source == "sample":
+            from rigidforge.samples import HEXAPOD_LEG
+
+            print("sample:", HEXAPOD_LEG)
+            source = HEXAPOD_LEG
+        shutil.copytree(source, project, ignore=shutil.ignore_patterns("cache", "*.lock"))
         model = load_project(project).model
     else:
         model = build_project(write_step(gripper_arm(), out / "gripper.step"), project)

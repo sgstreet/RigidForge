@@ -1,8 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-11-29)
 
-- Briefcase packaging: a `.deb` for Ubuntu 26.04 and an AppImage (M4).
+The first release: a desktop app for Linux that builds robot models from STEP assemblies and exports URDF, MJCF, SDF and USD. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).
+
+### Install
+
+- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.5.0-1~ubuntu-resolute_amd64.deb`.
+- **AppImage**: `chmod +x RigidForge-0.5.0-x86_64.AppImage` and run it. It needs FUSE (`sudo apt install libfuse2t64`), or `APPIMAGE_EXTRACT_AND_RUN=1`. It adds no menu entry by itself (sgstreet/RigidForge#6).
+- **Flatpak**: `flatpak install --user RigidForge-0.5.0-x86_64.flatpak`. The first time, install Flatpak and add Flathub, where its runtime (freedesktop 26.08) comes from:
+  `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`. It can read and write your home folder, and keeps its settings in `~/.var/app/io.github.sgstreet.rigidforge`.
+
+### What it does
+
+- **Import** STEP assemblies with their structure, names and colours, converted to metres and kilograms; meshes (STL, OBJ, DAE, 3MF) from the command line.
+- **Links** from picked parts, link groups in the tree, duplicate links with their joints.
+- **Joints** made by picking faces, joint origins or link origins on the model, with a live preview: face to face, coaxial or frame to frame; fixed, revolute, continuous and prismatic; joint sliders to pose the robot. Loop constraints for closed chains (kept by MJCF, SDF and USD).
+- **Mass properties** from a material library, a density, a measured mass (for one part or several weighed together) or a datasheet override; live mass, centre of mass and inertia, with inertia ellipsoids in the viewport.
+- **Collision shapes** per part: a convex hull, convex pieces (approximate convex decomposition) or the mesh.
+- **Validation** before export: one root, no loops in the tree, unique names, valid inertia, closed meshes.
+- **Export** to URDF (ROS), MJCF (MuJoCo), SDF (Gazebo) and USD (Isaac Sim 6.2), each written directly from the model, with meshes at a chosen detail.
+- **CAD re-import** keeps links, joints and settings when a STEP file changes, with a report of what moved.
+- **Projects** as folders (`*.rforge`) with the CAD copied in, atomic saves, crash recovery (also for never-saved projects), and a lock against opening a project twice.
+- A **sample project** (Help > Open Sample Project): a hexapod leg with three Dynamixel XL330 servos.
+
+### Known limits
+
+- Linux only (Ubuntu 26.04 tested). Windows and macOS are planned.
+- The `rforge` command line comes only with a source checkout.
+- URDF/xacro import is not in this release (sgstreet/RigidForge#5).
 
 ## Milestones before the first release
 

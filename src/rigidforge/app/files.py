@@ -37,6 +37,7 @@ Rules (design doc section 7, "Save mechanics"):
 """
 
 import hashlib
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
@@ -79,6 +80,8 @@ OK = "OK"
 READ_ONLY = "Open Read-Only"
 OPEN_ANYWAY = "Open Anyway"
 RECOVER = "Recover"
+OPEN_COPY = "Open Copy"
+NEW_COPY = "New Copy"
 DISCARD = "Discard"
 OVERWRITE = "Overwrite"
 
@@ -229,6 +232,36 @@ class ProjectFiles:
     def open_dialog(self) -> bool:
         path = self.window.choose_directory("Open Project")
         return self.open(path) if path is not None else False
+
+    def open_sample(self, sample: Path, folder: Path) -> Path | None:
+        """Copy the sample project ``sample`` into ``folder`` and open the copy (M4 task 6;
+        the installed sample may be read-only). If a copy is already there, ask whether to
+        open it or make a new one beside it; a copy is never overwritten. Returns the
+        project opened, or ``None``."""
+        if not (sample / PROJECT_FILE).is_file():
+            self.window.ask("Sample Project", f"The sample project is missing ({sample}).", [OK])
+            return None
+        target = folder / sample.name
+        if target.exists():
+            choice = self.window.ask(
+                "Sample Project",
+                f"{target} already holds a copy of the sample.\n\n"
+                "Open that copy (with any changes you made), or make a new copy?",
+                [OPEN_COPY, NEW_COPY, CANCEL],
+            )
+            action(f"sample project: {choice}")
+            if choice == CANCEL:
+                return None
+            if choice == NEW_COPY:
+                n = 2
+                while (folder / f"{sample.stem}-{n}{sample.suffix}").exists():
+                    n += 1
+                target = folder / f"{sample.stem}-{n}{sample.suffix}"
+        if not target.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(sample, target, ignore=shutil.ignore_patterns("cache", "*.lock"))
+            self.window.log(f"Copied the sample project to {target}")
+        return target if self.open(target) else None
 
     def open(self, path: Path, create: bool = False) -> bool:
         """Open the project directory ``path``. ``create`` (the command line) accepts a

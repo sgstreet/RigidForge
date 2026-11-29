@@ -78,6 +78,7 @@ from rigidforge.importers.snap_points import snap_points as face_snap_points
 from rigidforge.importers.tessellation import DEFAULT_ANGULAR_DEFLECTION, DEFAULT_LINEAR_DEFLECTION
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
+from rigidforge.samples import HEXAPOD_LEG, copy_folder
 from rigidforge.ui.about import AboutDialog
 from rigidforge.ui.actions import EditActions
 from rigidforge.ui.branding import close_splash, splash_message
@@ -394,7 +395,7 @@ class MainWindow(QMainWindow):
         self.export_action = QAction("&Export...", self)
         self.export_action.setObjectName("action_export")
         self.export_action.setShortcut(QKeySequence("Ctrl+E"))
-        self.export_action.setToolTip("Write URDF and MJCF files, with meshes")
+        self.export_action.setToolTip("Write URDF, MJCF, SDF and USD files, with meshes")
         self.export_action.triggered.connect(lambda _=False: self.exporter.open_dialog())
         file_menu.addAction(self.export_action)
         file_menu.addSeparator()
@@ -499,7 +500,7 @@ class MainWindow(QMainWindow):
         self.collision_action.setCheckable(True)
         self.collision_action.setShortcut(QKeySequence("C"))
         self.collision_action.setToolTip(
-            "Each part's computed convex hull or pieces, drawn see-through (M3 task 4)"
+            "Each part's computed convex hull or pieces, drawn see-through"
         )
         self.collision_action.toggled.connect(lambda _on: self.update_collision_shapes())
         view_menu.addAction(self.collision_action)
@@ -522,6 +523,11 @@ class MainWindow(QMainWindow):
         shortcuts.setShortcut(QKeySequence("Ctrl+?"))
         shortcuts.triggered.connect(lambda _=False: self.show_shortcuts())
         help_menu.addAction(shortcuts)
+        sample = QAction("Open &Sample Project", self)
+        sample.setObjectName("action_open_sample")
+        sample.setToolTip("Copy the hexapod leg sample to ~/RigidForge and open it")
+        sample.triggered.connect(lambda _=False: self.open_sample())
+        help_menu.addAction(sample)
         help_menu.addSeparator()
         about = QAction("&About RigidForge", self)
         about.setObjectName("action_about")
@@ -860,6 +866,12 @@ class MainWindow(QMainWindow):
     def note_recent(self, path: Path) -> None:
         """A project was opened or saved: put it first in File > Open Recent."""
         add_recent(path, self.settings.recent_count)
+
+    def open_sample(self, folder: Path | None = None) -> Path | None:
+        """Help > Open Sample Project: a copy of the hexapod leg, in ``~/RigidForge`` unless
+        ``folder`` is given (M4 task 6)."""
+        action("open sample project")
+        return self.files.open_sample(HEXAPOD_LEG, folder or copy_folder())
 
     def show_about(self) -> AboutDialog:
         """Help > About RigidForge: logo, version and licences (M4 task 7)."""

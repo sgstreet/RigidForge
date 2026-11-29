@@ -69,7 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     build.add_argument("--format", action="append", choices=_FORMATS, help="default: all")
     _mesh_arguments(build)
 
-    export = sub.add_parser("export", help="export URDF and MJCF from a saved project")
+    export = sub.add_parser("export", help="export URDF, MJCF, SDF and USD from a saved project")
     export.add_argument("project", type=Path)
     export.add_argument("--out", type=Path, required=True)
     export.add_argument("--format", action="append", choices=_FORMATS, help="default: all")

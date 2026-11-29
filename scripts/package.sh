@@ -8,7 +8,9 @@
 #   scripts/package.sh all        all three packages
 #
 # Briefcase runs on the system Python (/usr/bin/python3): a system package must use the
-# interpreter it will depend on. Set BRIEFCASE to override the Briefcase command.
+# interpreter it will depend on. Set BRIEFCASE to override the Briefcase command, and
+# DEB_TARGET (for example ubuntu:resolute) to build the .deb in a Docker image of that
+# distribution instead of for this machine (the release workflow does both).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,6 +19,23 @@ BRIEFCASE=${BRIEFCASE:-"uvx --python /usr/bin/python3 --from briefcase==${BRIEFC
 TEMPLATE_URL="https://github.com/beeware/briefcase-linux-appimage-template.git"
 TEMPLATE_COMMIT="7f4202ff08129a086ac76a171826c71b54e9e679"
 TEMPLATE_DIR="build/templates/briefcase-linux-appimage-template"
+
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+
+fresh() {
+    # Briefcase's --update refreshes the app code but not a build folder made for another
+    # version (paths such as rigidforge-0.1.0/ stay, and the .deb build then fails to find
+    # its launcher): start the format's build folder afresh when the version changes.
+    local dir="build/rigidforge/$1"
+    if [ -d "$dir" ] && [ "$(cat "$dir/.rigidforge-version" 2>/dev/null)" != "$VERSION" ]; then
+        echo "== $1: build folder is for another version; starting afresh"
+        rm -rf "$dir"
+    fi
+}
+
+stamp() {
+    echo "$VERSION" > "build/rigidforge/$1/.rigidforge-version"
+}
 
 appimage_template() {
     # Briefcase 0.4.6/0.4.7 and their AppImage template disagree (host_arch): use the
@@ -54,18 +73,28 @@ WRAP
 
 flatpak_bundle() {
     flatpak_builder
+    fresh linux/flatpak
     $BRIEFCASE build linux flatpak --update --update-requirements --no-input
+    stamp linux/flatpak
     $BRIEFCASE package linux flatpak --no-input --adhoc-sign
 }
 
 deb() {
-    $BRIEFCASE build linux system --update --update-requirements --no-input
-    $BRIEFCASE package linux system --no-input --adhoc-sign
+    local target=()
+    if [ -n "${DEB_TARGET:-}" ]; then
+        target=(--target "$DEB_TARGET")
+    fi
+    fresh ubuntu
+    $BRIEFCASE build linux system "${target[@]}" --update --update-requirements --no-input
+    stamp ubuntu
+    $BRIEFCASE package linux system "${target[@]}" --no-input --adhoc-sign
 }
 
 appimage() {
     appimage_template
+    fresh linux/appimage
     $BRIEFCASE build linux appimage --update --update-requirements --no-input
+    stamp linux/appimage
     $BRIEFCASE package linux appimage --no-input --adhoc-sign
 }
 

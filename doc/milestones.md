@@ -182,6 +182,7 @@ A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a
     1. A user-friendly `README.md` (now empty), with the logo (from `src/rigidforge/ui/brand/`): what RigidForge does, install from the `.deb`, AppImage or Flatpak, a first robot from the sample project, the export formats, building from source, and the licence.
     2. CI: GitHub Actions on sgstreet/RigidForge running `ruff check`, `ruff format --check`, `pyright` and `pytest` headless (`QT_QPA_PLATFORM=offscreen`; the `gazebo` and `isaac` tests skip). Package builds in CI are not part of this unless the user asks.
     3. Keep a copy of the current `CLAUDE.md` in `doc/` (the repo's docs folder), then refactor `CLAUDE.md` for future maintenance and feature work: the milestone-by-milestone history and settled decisions move to the design doc or the copy, and it keeps the rules, layering, commands and workflow a new session needs.
+    4. (Added later the same day.) A release workflow: a `v*` tag builds the three packages on GitHub and drafts the release with them.
 7. Icons and splash screen (added 2026-11-28 at the user's request). Source: the user's brand kit, kept outside the repo at `~/Documents/rigid-forge-brand`, which holds:
     - SVG masters (the icon, a simplified small icon for 32 px and below, and horizontal and stacked logos for dark and light backgrounds, with and without a solid background);
     - PNG renders (icon at 16 to 1024 px, plus the logos);

@@ -304,3 +304,15 @@ def test_the_normal_arrow_shows_only_while_making_a_joint(qtbot: QtBot) -> None:
     assert window.viewport.face_aid is not None  # making a joint: the arrow
     window.cancel_joint()
     assert window.viewport.face_aid is None
+
+
+def test_help_opens_the_sample_project(qtbot: QtBot, tmp_path: Path) -> None:
+    """M4 task 6: Help > Open Sample Project copies the hexapod leg and opens it."""
+    from PySide6.QtGui import QAction
+
+    window = _window(qtbot)
+    assert window.findChild(QAction, "action_open_sample") is not None
+    opened = window.open_sample(tmp_path)
+    assert opened == tmp_path / "hexapod-leg.rforge"
+    assert window.document.project_dir == opened and len(window.document.model.links) == 4
+    qtbot.waitUntil(lambda: len(window.viewport.parts) == 64, timeout=60_000)
