@@ -24,7 +24,11 @@ appimage_template() {
         mkdir -p "$(dirname "$TEMPLATE_DIR")"
         git clone --quiet "$TEMPLATE_URL" "$TEMPLATE_DIR"
     fi
-    git -C "$TEMPLATE_DIR" checkout --quiet "$TEMPLATE_COMMIT"
+    git -C "$TEMPLATE_DIR" checkout --quiet --force "$TEMPLATE_COMMIT"
+    # The template's launcher starts Python as a child of bash, so a SIGTERM to the AppImage
+    # never reaches the app (M4 task 3): exec Python instead.
+    sed -i 's|^"${APPDIR}/usr/python/bin/python3"|exec &|' \
+        "$TEMPLATE_DIR/{{ cookiecutter.format }}/{{ cookiecutter.formal_name }}.AppDir/usr/bin/"*
 }
 
 deb() {

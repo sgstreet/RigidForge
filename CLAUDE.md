@@ -88,6 +88,7 @@ Packages (M4; Briefcase 0.4.7 on the system Python, AppImage in Docker; design d
 scripts/package.sh deb        # dist/rigidforge_<version>-1~ubuntu-resolute_amd64.deb
 scripts/package.sh appimage   # dist/RigidForge-<version>-x86_64.AppImage (needs Docker)
 scripts/package.sh run-deb    # build and start the .deb build without packaging
+uv run rforge licences        # third-party licence notices (rigidforge.app.notices)
 dist/RigidForge-0.1.0-x86_64.AppImage [path/to/project.rforge]   # run the AppImage (FUSE 2, or APPIMAGE_EXTRACT_AND_RUN=1)
 ```
 

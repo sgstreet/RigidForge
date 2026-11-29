@@ -1,4 +1,5 @@
-"""Command line interface: ``rforge build``, ``rforge export`` and ``rforge validate`` (M1 task 12).
+"""Command line interface: ``rforge build``, ``rforge export`` and ``rforge validate`` (M1 task 12),
+and ``rforge licences`` (M4 task 3).
 
 Exit codes: 0 success, 1 the model or input has errors, 2 bad usage (argparse).
 """
@@ -76,6 +77,9 @@ def _parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("validate", help="validate a saved project")
     check.add_argument("project", type=Path)
+
+    licences = sub.add_parser("licences", help="print the third-party licence notices")
+    licences.add_argument("--out", type=Path, help="write them to this file instead")
     return parser
 
 
@@ -150,9 +154,26 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if problems == 0 else 1
 
 
+def _cmd_licences(args: argparse.Namespace) -> int:
+    from rigidforge.app.notices import notices_text
+
+    text = notices_text()
+    if args.out is None:
+        sys.stdout.write(text)
+    else:
+        args.out.write_text(text, encoding="utf-8")
+        print(f"wrote {args.out}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    commands = {"build": _cmd_build, "export": _cmd_export, "validate": _cmd_validate}
+    commands = {
+        "build": _cmd_build,
+        "export": _cmd_export,
+        "validate": _cmd_validate,
+        "licences": _cmd_licences,
+    }
     try:
         return commands[args.command](args)
     except (BuildError, ProjectError) as exc:
