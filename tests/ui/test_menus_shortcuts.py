@@ -18,7 +18,7 @@ from rigidforge.ui.shortcuts_dialog import MOUSE, menu_shortcuts
 
 pytestmark = pytest.mark.gui
 
-NO_KEY = {"Clear Recent"}
+NO_KEY = {"Clear Recent", "About RigidForge"}
 """Menu actions allowed without a key."""
 
 

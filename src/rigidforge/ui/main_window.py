@@ -78,7 +78,9 @@ from rigidforge.importers.snap_points import snap_points as face_snap_points
 from rigidforge.importers.tessellation import DEFAULT_ANGULAR_DEFLECTION, DEFAULT_LINEAR_DEFLECTION
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.physics.live import ModelMass, equivalent_ellipsoid
+from rigidforge.ui.about import AboutDialog
 from rigidforge.ui.actions import EditActions
+from rigidforge.ui.branding import close_splash, splash_message
 from rigidforge.ui.collision import CollisionComputer
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.export_dialog import ExportDialog, Exporter, ExportSettings
@@ -294,6 +296,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Ready")
         self.update_title()
         if project_dir is not None:
+            splash_message(f"Opening {project_dir.name}")
             self.files.open(project_dir, create=True)
         else:  # an untitled project a crashed session left unsaved (M4 task 5)
             self.files.offer_untitled_recovery()
@@ -523,6 +526,11 @@ class MainWindow(QMainWindow):
         shortcuts.setShortcut(QKeySequence("Ctrl+?"))
         shortcuts.triggered.connect(lambda _=False: self.show_shortcuts())
         help_menu.addAction(shortcuts)
+        help_menu.addSeparator()
+        about = QAction("&About RigidForge", self)
+        about.setObjectName("action_about")
+        about.triggered.connect(lambda _=False: self.show_about())
+        help_menu.addAction(about)
         self._annotate_tooltips()
 
     def _build_status_bar(self) -> None:
@@ -577,7 +585,9 @@ class MainWindow(QMainWindow):
         choice is the default; closing the box picks the last (Cancel or OK).
 
         Each button gets a role (``ask_roles``), so the style places them in the desktop's
-        order: on GNOME, Cancel left of the default, which sits on the right (M2 task 28)."""
+        order: on GNOME, Cancel left of the default, which sits on the right (M2 task 28).
+        A splash screen still up at start-up closes first, so it cannot hide the question."""
+        close_splash()
         box = QMessageBox(self)
         box.setWindowTitle(title)
         box.setText(text)
@@ -854,6 +864,12 @@ class MainWindow(QMainWindow):
     def note_recent(self, path: Path) -> None:
         """A project was opened or saved: put it first in File > Open Recent."""
         add_recent(path, self.settings.recent_count)
+
+    def show_about(self) -> AboutDialog:
+        """Help > About RigidForge: logo, version and licences (M4 task 7)."""
+        dialog = AboutDialog(self)
+        dialog.show()
+        return dialog
 
     def show_shortcuts(self) -> ShortcutsDialog:
         dialog = ShortcutsDialog(self.menuBar(), self)

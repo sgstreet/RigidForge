@@ -14,7 +14,15 @@ from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
 from rigidforge.app.action_log import start_session_log
+from rigidforge.ui.branding import (
+    close_splash,
+    set_desktop_file_name,
+    set_identity,
+    show_splash,
+    splash_message,
+)
 from rigidforge.ui.main_window import APP_NAME, MainWindow
+from rigidforge.ui.settings import load_settings
 from rigidforge.ui.style import apply_style, install_logging_rules
 
 
@@ -93,15 +101,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         _parser().error(f"not a project directory: {project}")
     os.environ.setdefault("QT_QPA_PLATFORMTHEME", PLATFORM_THEME)  # before QApplication
     install_logging_rules()
+    set_desktop_file_name()  # before QApplication: the portal registers the app ID then
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication([sys.argv[0]])
     apply_style(app)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
+    set_identity(app)
+    if load_settings().splash:
+        show_splash(app)
+        splash_message("Building the window")
     log_path = start_session_log()
     window = MainWindow(project.resolve() if project is not None else None)
     window.log(f"Action log: {log_path}")
     window.show()
+    close_splash(window)
     bridge = SignalBridge(window.quit_quietly, parent=window)
     try:
         return app.exec()

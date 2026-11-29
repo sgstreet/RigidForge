@@ -1,0 +1,97 @@
+"""Icon, splash screen and About box (M4 task 7), headless (pixels are not checked)."""
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
+
+from rigidforge import __version__
+from rigidforge.ui import branding
+from rigidforge.ui.main_window import MainWindow
+from rigidforge.ui.settings import Settings, SettingsDialog
+
+pytestmark = pytest.mark.gui
+
+
+def _app() -> QApplication:
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    return app
+
+
+def test_the_icon_has_every_size_and_names_the_desktop_entry(qtbot: QtBot) -> None:
+    icon = branding.app_icon()
+    sizes = {s.width() for s in icon.availableSizes()}
+    assert sizes == set(branding.ICON_SIZES)
+    assert not icon.pixmap(QSize(32, 32)).isNull()
+    branding.set_identity(_app())
+    assert not _app().windowIcon().isNull()
+
+
+def test_the_app_id_is_set_only_with_an_installed_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = QGuiApplication.desktopFileName()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "system"))
+    assert branding.installed_desktop_entry() is None
+    assert not branding.set_desktop_file_name()  # no entry: the portal would refuse the ID
+    entry = tmp_path / "system" / "applications" / "io.github.sgstreet.rigidforge.desktop"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("[Desktop Entry]\n")
+    assert branding.installed_desktop_entry() == entry
+    try:
+        assert branding.set_desktop_file_name()
+        assert QGuiApplication.desktopFileName() == "io.github.sgstreet.rigidforge"
+    finally:
+        QGuiApplication.setDesktopFileName(before)
+
+
+def test_logos_for_dark_and_light(qtbot: QtBot) -> None:
+    for dark in (True, False):
+        for background in (True, False):
+            assert branding.logo_path(dark, background).is_file()
+            pixmap = branding.logo_pixmap(300, dark, background, ratio=2.0)
+            assert pixmap.width() == 600 and pixmap.deviceIndependentSize().width() == 300
+
+
+def test_the_splash_shows_messages_and_closes(qtbot: QtBot) -> None:
+    splash = branding.show_splash(_app())
+    assert branding.current_splash() is splash and splash.isVisible()
+    branding.splash_message("Opening robot.rforge")
+    assert splash.message() == "Opening robot.rforge…"
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    branding.close_splash(window)
+    assert branding.current_splash() is None
+    branding.splash_message("ignored")  # no splash: nothing happens
+    branding.close_splash()
+
+
+def test_about_shows_the_version_and_the_licences(qtbot: QtBot) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    action = window.findChild(type(window.export_action), "action_about")
+    assert action is not None
+    about = window.show_about()
+    qtbot.addWidget(about)
+    assert about.version.text() == f"Version {__version__}"
+    assert about.logo.pixmap() is not None and not about.logo.pixmap().isNull()
+    licences = about.show_licences()
+    assert licences.text.toPlainText().startswith("RigidForge third-party notices")
+    assert about.show_licences() is licences  # one licences window
+
+
+def test_the_splash_can_be_turned_off(qtbot: QtBot) -> None:
+    dialog = SettingsDialog(Settings())
+    qtbot.addWidget(dialog)
+    assert dialog.splash.isChecked()
+    dialog.splash.setChecked(False)
+    assert dialog.settings() == Settings(splash=False)

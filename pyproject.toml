@@ -66,6 +66,8 @@ author_email = "sgstreet@users.noreply.github.com"
 
 [tool.briefcase.app.rigidforge]
 formal_name = "RigidForge"
+# The icon PNGs from the user's brand kit (M4 task 7): rigidforge-icon-<size>.png
+icon = "src/rigidforge/ui/brand/rigidforge-icon"
 description = "Build robot models from CAD and meshes; export URDF, MJCF, SDF and USD."
 long_description = """RigidForge builds robot models from CAD (STEP) and meshes: links,
 joints and mass properties, and exports them to URDF, MJCF, SDF and USD (Isaac Sim)."""

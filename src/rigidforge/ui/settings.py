@@ -272,6 +272,9 @@ class SettingsDialog(QDialog):
         font_row.addWidget(self.font_family, 1)
         font_row.addWidget(self.font_size)
         form.addRow("Custom font", font_row)
+        self.splash = QCheckBox("Show the splash screen at start")
+        self.splash.setObjectName("settings_splash")
+        form.addRow("", self.splash)
         self.tabs.addTab(appearance, "Appearance")
 
         self.buttons = QDialogButtonBox(
@@ -320,6 +323,7 @@ class SettingsDialog(QDialog):
         self.look.setCurrentIndex(max(0, self.look.findData(settings.look)))
         self.font_choice.setCurrentIndex(max(0, self.font_choice.findData(settings.font)))
         self._family, self._size = settings.font_family, settings.font_size
+        self.splash.setChecked(settings.splash)
         self.font_family.setCurrentFont(QFont(settings.font_family))
         self.font_size.setValue(settings.font_size)
         self.autosave.setValue(settings.autosave_seconds)
@@ -364,6 +368,7 @@ class SettingsDialog(QDialog):
             # lacks would otherwise come back as the nearest one it has)
             font_family=self.font_family.currentFont().family() if custom else self._family,
             font_size=self.font_size.value() if custom else self._size,
+            splash=self.splash.isChecked(),
         )
 
     @staticmethod

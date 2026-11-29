@@ -177,7 +177,7 @@ A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a
 3. Fix bundling gaps found in the spike (data files, plugin paths, licence notices for LGPL PySide6 and TOST usd-core).
 4. Clean-machine test: a fresh Ubuntu 26.04 virtual machine in virt-manager (the user's choice), with a virtio GPU with 3D acceleration so OpenGL works. Install the `.deb`, and separately run the AppImage, then open the sample project and export all four formats. Script the install and the export without a window; the user runs the GUI checklist in the VM.
 5. Schema-migration tests for every version, crash-recovery polish, performance pass on large assemblies.
-6. Sample project: the hexapod leg (the user agreed to ship its CAD; built by `rigidforge.testing.hexapod_leg` from `tests/data/hexapod-leg`), installed with the package and offered from the GUI (for example Help > Open Sample Project). Then user docs and release notes, and the version: 0.5.0 (in `pyproject.toml` and `rigidforge.__version__`, now 0.1.0), released as a GitHub release on sgstreet/RigidForge tagged `v0.5.0` with the `.deb` and the AppImage attached. Creating the release, tagging and pushing are the user's go-ahead.
+6. Sample project: the hexapod leg (the user agreed to ship its CAD; built by `rigidforge.testing.hexapod_leg` from `tests/data/hexapod-leg`), installed with the package and offered from the GUI (for example Help > Open Sample Project). Then user docs and release notes, and the version: 0.5.0 (in `pyproject.toml` and `rigidforge.__version__`, now 0.1.0), released as a GitHub release on sgstreet/RigidForge tagged `v0.5.0` with the `.deb` and the AppImage attached. Creating the release, tagging and pushing are the user's go-ahead. Done last: -> 8, 9.
 7. Icons and splash screen (added 2026-11-28 at the user's request). Source: the user's brand kit, kept outside the repo at `~/Documents/rigid-forge-brand`, which holds:
     - SVG masters (the icon, a simplified small icon for 32 px and below, and horizontal and stacked logos for dark and light backgrounds, with and without a solid background);
     - PNG renders (icon at 16 to 1024 px, plus the logos);
@@ -191,6 +191,8 @@ A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a
     - **About:** Help > About shows the logo, the version and the licences.
 
     Untested in the GUI by Claude; checklist for the user. -> 2
+8. Flatpak (added 2026-11-29 at the user's request, reversing the 2026-11-28 "no Flatpak"). Build a Flatpak with Briefcase (`briefcase build linux flatpak`) beside the `.deb` and the AppImage: pick the runtime (Briefcase's default freedesktop runtime, or KDE's, which carries Qt) and check what the earlier formats needed (Wayland and OpenGL through the sandbox, USD's plugin path, spawned workers, the portal theme and file chooser, the desktop's GLib). Add it to `scripts/package.sh` and the clean-VM test, and attach it to the release. Flathub submission is out of scope. Open before starting: the runtime choice, the app ID (`io.github.sgstreet.rigidforge`, as now), and the sandbox permissions (home folder access, or only through the portal file chooser). -> 2
+9. UI bug fixes (added 2026-11-29 at the user's request): the user lists the GUI problems to fix before the release; each fix gets a regression test where it can be tested headless and a GUI checklist entry. The list is recorded here when the user gives it.
 
 ## Risks
 - **Bundle size and missing data files** (VTK, USD plugin metadata). Spike first.
@@ -198,7 +200,7 @@ A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a
 - **conda-forge fallback** if OCP or VTK wheels conflict with the bundle.
 
 ## Open before starting M4
-Resolved by the user on 2026-11-28: Linux packages as a `.deb` and an AppImage (no Flatpak; Windows and macOS later); the clean machine is an Ubuntu 26.04 virtual machine in virt-manager; the sample project is the hexapod leg; the first release is 0.5.0, a GitHub release tagged `v0.5.0`.
+Resolved by the user on 2026-11-28: Linux packages as a `.deb` and an AppImage (no Flatpak, reversed on 2026-11-29: task 8 adds one; Windows and macOS later); the clean machine is an Ubuntu 26.04 virtual machine in virt-manager; the sample project is the hexapod leg; the first release is 0.5.0, a GitHub release tagged `v0.5.0`.
 
 ## Testing
 Smoke test of the built package on a clean machine; exports from the bundle compared against the source-installed app; licence-file check. The packaged app shows the RigidForge icon in the dock and window list, and the splash screen at start.

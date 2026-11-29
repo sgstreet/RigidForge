@@ -93,9 +93,11 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 2 | Briefcase config, build and run scripts | DONE (needs GUI check) (commit 8caac21) |
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
-| 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit "M4 task 5: migrations, untitled recovery, large assemblies") |
-| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`) |
-| 7 | Icons and splash screen | TODO (-> 2) |
+| 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
+| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; last: -> 8, 9) |
+| 7 | Icons and splash screen | DONE (needs GUI check) (commit "M4 task 7: icons, splash screen and About") |
+| 8 | Flatpak | TODO (-> 2; runtime, app ID and sandbox permissions to settle first) |
+| 9 | UI bug fixes | TODO (the user's list) |
 
 ## M3 status
 
@@ -205,6 +207,15 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 7: icons, splash screen and About
+
+- [ ] Installed `.deb` (in the VM or here): the dock, the Activities overview and the window list show the RigidForge icon, not a generic one.
+- [ ] Start it: the splash (logo on dark steel in dark mode, on off-white in light mode) shows "Building the window…" and, with a project, "Opening <name>…", and closes as the window appears; start-up is not slower than before.
+- [ ] Start it on a project another RigidForge holds open (or with an untitled project left for recovery): the question is not hidden behind the splash.
+- [ ] Edit > Settings > Appearance > untick "Show the splash screen at start": the next start shows no splash.
+- [ ] Help > About RigidForge: the logo suits the theme, the version reads 0.1.0, the link opens the GitHub page, and Third-Party Licences shows the notices.
+- [ ] From the source tree (`uv run rforge-gui`) and the AppImage: the window works as before (they show the generic dock icon until the AppImage is integrated into the desktop).
 
 ### M4 task 5: untitled recovery and a large assembly
 
@@ -807,3 +818,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user: the AppImage's highlight is blue, not the desktop's orange (and its font differs). Cause: linuxdeploy bundled AlmaLinux 9's GLib, which broke Qt's GTK3 theme plugin once QtDBus was imported. Fixed by excluding the GLib family from linuxdeploy (`LINUXDEPLOY_EXCLUDED_LIBRARIES` in the build image); AppImage rebuilt and checked here and in the VM (orange, Ubuntu Sans 11). Uncommitted, awaiting the user.
 - 2026-11-28: user: add a setting for the compact font. Edit > Settings > Appearance > Interface font: Desktop font (default) or Custom (family and size, starting at Sans Serif 9 pt). Uncommitted, with the GLib fix; needs GUI check (checklist added).
 - 2026-11-28: M4 task 5 done: migration tests for every version and step (goldens and migrations complete, each step alone, extension keys through the chain, recovery files of every version); untitled projects autosave to `~/.config/RigidForge/recovery/` and are offered at the next start; a 5000-part benchmark (`scripts/benchmark.py`) found quadratic id lookups and slow undo snapshots, fixed (a GUI edit 10.2 s to about 1.5 s, tree rebuild 1.9 s to 0.1 s). Needs GUI check (checklist added).
+- 2026-11-29: user: add a Flatpak task and a UI bug fix task. Added as tasks 8 (Flatpak, reversing the 2026-11-28 "no Flatpak") and 9 (UI bug fixes, list from the user); task 6 (the release) now comes after both.
+- 2026-11-29: M4 task 7 (icons and splash screen) done: brand assets in `ui/brand/` (icon PNGs 16 to 512 px, logo SVGs), window icon, Briefcase `icon` (hicolor PNGs in the `.deb`), the Wayland app ID set before Qt starts and only with an installed desktop entry (checked in the VM: no portal warning), a splash screen with status lines (Settings can turn it off; a start-up question closes it first), and Help > About with the version and the third-party licences. This commit also carries the plan changes for tasks 8 and 9. Needs GUI check (checklist added).

@@ -153,6 +153,8 @@ class Settings:
     """The custom font's family (used when ``font`` is ``"custom"``)."""
     font_size: float = CUSTOM_FONT_SIZE
     """The custom font's size in points (used when ``font`` is ``"custom"``)."""
+    splash: bool = True
+    """Show the splash screen while the window builds (M4 task 7)."""
 
 
 def _bool(value: object, default: bool) -> bool:
@@ -249,6 +251,7 @@ def load_settings(store: SettingsStore) -> Settings:
         font=_choice(store.value("font"), FONT_LABELS, d.font),
         font_family=_family(store.value("font_family"), d.font_family),
         font_size=_float(store.value("font_size"), d.font_size, *FONT_SIZE_RANGE),
+        splash=_bool(store.value("splash"), d.splash),
     )
 
 
@@ -301,6 +304,7 @@ def save_settings(settings: Settings, store: SettingsStore) -> None:
     store.setValue("font", settings.font)
     store.setValue("font_family", settings.font_family)
     store.setValue("font_size", settings.font_size)
+    store.setValue("splash", settings.splash)
     store.sync()
 
 

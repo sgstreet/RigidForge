@@ -57,3 +57,9 @@ def test_appimage_leaves_glib_to_the_desktop() -> None:
     assert "LINUXDEPLOY_EXCLUDED_LIBRARIES" in extra
     for lib in ("glib", "gobject", "gio", "gmodule", "gthread"):
         assert f"lib{lib}-2.0.so*" in extra
+
+
+def test_briefcase_finds_an_icon_for_every_linux_size() -> None:
+    icon = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["icon"]
+    for size in (16, 32, 64, 128, 256, 512):  # Briefcase's Linux sizes (hicolor)
+        assert (ROOT / f"{icon}-{size}.png").is_file()
