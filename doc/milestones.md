@@ -169,15 +169,15 @@ Resolved by the user on 2026-11-28: target Isaac Sim 6.2 (first given as 6.3, co
 # Milestone 4 (outline): Release hardening and Briefcase packaging
 
 ## Done =
-A Briefcase-built Linux package installs and runs on a clean Ubuntu 26.04 Wayland machine, opens a sample project, and exports all four formats.
+A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a clean Ubuntu 26.04 Wayland virtual machine, opens the hexapod leg sample project, and exports all four formats; it is published as RigidForge 0.5.0, a GitHub release tagged `v0.5.0`.
 
 ## Tasks
-1. Packaging spike: build a minimal Briefcase app bundling PySide6, VTK, cadquery-ocp-novtk and usd-core. Check that the Wayland plugin, the OpenGL context and USD `plugInfo.json` resources work from the bundle.
+1. Packaging spike: build a minimal Briefcase app bundling PySide6, VTK, cadquery-ocp-novtk and usd-core, as both a `.deb` (Briefcase's system package) and an AppImage. Check that the Wayland plugin, the OpenGL context and USD `plugInfo.json` resources work from each. (Briefcase's docs call system packages and Flatpaks more reliable than AppImages for distribution; the spike says whether the AppImage holds up.)
 2. Briefcase config in `pyproject.toml`; build and run scripts. Record the exact commands in CLAUDE.md.
 3. Fix bundling gaps found in the spike (data files, plugin paths, licence notices for LGPL PySide6 and TOST usd-core).
-4. Clean-machine test: fresh Ubuntu 26.04 VM or container, install the package, run an end-to-end export.
+4. Clean-machine test: a fresh Ubuntu 26.04 virtual machine in virt-manager (the user's choice), with a virtio GPU with 3D acceleration so OpenGL works. Install the `.deb`, and separately run the AppImage, then open the sample project and export all four formats. Script the install and the export without a window; the user runs the GUI checklist in the VM.
 5. Schema-migration tests for every version, crash-recovery polish, performance pass on large assemblies.
-6. Sample project, user docs, release notes, version tag.
+6. Sample project: the hexapod leg (the user agreed to ship its CAD; built by `rigidforge.testing.hexapod_leg` from `tests/data/hexapod-leg`), installed with the package and offered from the GUI (for example Help > Open Sample Project). Then user docs and release notes, and the version: 0.5.0 (in `pyproject.toml` and `rigidforge.__version__`, now 0.1.0), released as a GitHub release on sgstreet/RigidForge tagged `v0.5.0` with the `.deb` and the AppImage attached. Creating the release, tagging and pushing are the user's go-ahead.
 7. Icons and splash screen (added 2026-11-28 at the user's request). Source: the user's brand kit, kept outside the repo at `~/Documents/rigid-forge-brand`, which holds:
     - SVG masters (the icon, a simplified small icon for 32 px and below, and horizontal and stacked logos for dark and light backgrounds, with and without a solid background);
     - PNG renders (icon at 16 to 1024 px, plus the logos);
@@ -198,7 +198,7 @@ A Briefcase-built Linux package installs and runs on a clean Ubuntu 26.04 Waylan
 - **conda-forge fallback** if OCP or VTK wheels conflict with the bundle.
 
 ## Open before starting M4
-Package formats and platforms; the clean machine for the install test; the sample project; the version number and where releases go. Asked under Pending question in `doc/milestone-progress.md` (2026-11-28).
+Resolved by the user on 2026-11-28: Linux packages as a `.deb` and an AppImage (no Flatpak; Windows and macOS later); the clean machine is an Ubuntu 26.04 virtual machine in virt-manager; the sample project is the hexapod leg; the first release is 0.5.0, a GitHub release tagged `v0.5.0`.
 
 ## Testing
 Smoke test of the built package on a clean machine; exports from the bundle compared against the source-installed app; licence-file check. The packaged app shows the RigidForge icon in the dock and window list, and the splash screen at start.

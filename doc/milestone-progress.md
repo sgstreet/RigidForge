@@ -4,21 +4,15 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M4 (release hardening and Briefcase packaging)
 - **Branch:** `m4-release`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-2026-11-28, before starting M4 (its outline has no "open before starting" items yet; these four decide what the tasks build). Please answer each:
-
-1. **Package formats and platforms.** Briefcase builds Linux apps as a system package (`.deb`, its default), an AppImage or a Flatpak; its docs recommend the first or the last for distribution (latest release 0.4.6, 2026-10-13). Recommended: Linux only for M4, a `.deb` for Ubuntu 26.04 first, Flatpak second if time allows; Windows and macOS later (the `.ico`/`.icns` icons are ready for them).
-2. **Clean machine for the install test (task 4).** A container has no Wayland or GPU, so it cannot open the GUI. Recommended: a fresh Ubuntu 26.04 virtual machine (or a spare machine) that you run the checklist on; I can script the install and the headless export there.
-3. **Sample project (task 6).** Recommended: the hexapod leg (built by `rigidforge.testing.hexapod_leg` from the STEP files in `tests/data/hexapod-leg`), if you are happy for that CAD to ship with the app; otherwise a generated arm made of simple shapes.
-4. **Version and releases.** Recommended: 0.1.0 for the first package, as a GitHub release on sgstreet/RigidForge with the `.deb` attached and the tag `v0.1.0`.
-
-Answer (for example "1 yes; 2 a VM; 3 hexapod; 4 yes", or your changes):
+(none)
 
 ## Answered questions
 
+- 2026-11-28: M4 open items (package formats, clean machine, sample project, version)? Answer (user, in chat): 1. deb and AppImage; 2. virt-manager; 3. hexapod leg; 4. 0.5.0 as a GitHub release, tagged (`v0.5.0`, as recommended). Applied to the M4 done definition and tasks 1, 4 and 6, and the design doc's packaging row.
 - 2026-11-28: M3 close-out done; merge `m3-formats` into `main` and tag `m3`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m3-formats` and tagged `m3` (annotated, as `m1` and `m2`). M4 needs its branch (`m4-release`) and its brief.
 - 2026-11-28: correction from the user: the Isaac Sim target is 6.2, not 6.3 ("I made a mistake with 6.3"); rewrite task 1 to use 6.2. Applied: task 1 now pins 6.2 and checks the 6.2.0 general release against the installed 6.2.0-rc.14; milestones, design doc, CLAUDE.md and the USD exporter's docstring updated. Earlier entries that name 6.3 are kept as history.
 - 2026-11-28: commit the uncommitted USD follow-up and the task 7 move first, then task 8? Answer (user, in chat): two commits, then task 8.
@@ -80,18 +74,18 @@ Spikes (findings go in the design doc):
 
 | Item | Status |
 |---|---|
-| Spike: Briefcase bundle with PySide6, VTK, OCP and usd-core (task 1) | TODO |
+| Spike: Briefcase bundle with PySide6, VTK, OCP and usd-core (task 1) | DONE (design doc section 6, item 17) |
 
 Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Packaging spike | TODO (open: formats and platforms) |
+| 1 | Packaging spike | DONE (commit "M4 task 1: packaging spike") |
 | 2 | Briefcase config, build and run scripts | TODO |
 | 3 | Fix bundling gaps, licence notices | TODO |
-| 4 | Clean-machine test | TODO (open: which machine) |
+| 4 | Clean-machine test | TODO (Ubuntu 26.04 VM in virt-manager) |
 | 5 | Migration tests, crash recovery, performance | TODO |
-| 6 | Sample project, user docs, release notes, version tag | TODO (open: sample, version) |
+| 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`) |
 | 7 | Icons and splash screen | TODO (-> 2) |
 
 ## M3 status
@@ -762,3 +756,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M3 close-out. "Done =" checked in one headless test (`tests/test_m3_done.py`) on the gripper fixture: two links with a revolute joint, an inertial override, densities, and collision shapes (hulls, coacd pieces on the tip); SDF and USD (with URDF and MJCF) exported from the same model with meshes, MuJoCo compiles the MJCF, `Usd.Stage.Open` finds the articulation, Gazebo's `gz sdf -k` accepts the SDF, and the tip's pieces are computed; a changed CAD file (tip resized and moved, a finger removed) re-imported with a change report naming the tip and the gone finger; afterwards the joint frames, the override, the tip's ID, link, mass and collision settings are unchanged, its pieces read out of date, and the next export makes them again and passes the same checks. ruff, format, pyright and pytest pass (767 passed, 1 skipped); the Isaac Sim test passes on 6.2.0. Beyond the definition: loop constraints, Isaac's robot schema and materials, changed-source checks on open. Out of M3: URDF/xacro import (sgstreet/RigidForge#5). CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
 - 2026-11-28: user: merge `m3-formats` into `main` and tag `m3`. Done by fast-forward, tag `m3` annotated; not pushed.
 - 2026-11-28: user: start M4. Branch `m4-release` (from `main` at tag `m3`); task 7 (icons and splash screen, from the user's brand kit) added to the plan; M4 status table added; four open items asked under Pending question (package formats, clean machine, sample project, version). Status BLOCKED until answered.
+- 2026-11-28: M4 answers applied (`.deb` and AppImage, a virt-manager VM, the hexapod leg sample, 0.5.0 tagged `v0.5.0`); plan, design doc and status table updated. Status READY; next: the packaging spike (task 1).
+- 2026-11-28: M4 task 1 (packaging spike) done with Briefcase 0.4.7 on the system Python 3.14.4: the `.deb` (256 MB, 1.6 GB installed) and the AppImage (625 MB, built without Docker) both run with Qt on Wayland, OpenGL 4.6, USD and OCP. Needed: a changelog file; for the AppImage, the template commit before `host_arch` (a Briefcase/template mismatch) and `PXR_PLUGINPATH_NAME` set at start-up (linuxdeploy moves USD's library away from its plugInfo files). FUSE 2 needed or extract-and-run. Findings in design doc section 6, item 17. The M4 answers recorded earlier are in this commit. Next: task 2 (Briefcase config in pyproject.toml).
