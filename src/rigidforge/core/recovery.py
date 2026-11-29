@@ -24,7 +24,8 @@ import getpass
 import json
 import os
 import socket
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -167,6 +168,9 @@ class Recovery:
     """ISO 8601 time of the autosave."""
     base_hash: str | None
     """sha256 of the ``project.json`` the edits started from (``None`` if there was none)."""
+    pending_assets: dict[str, Path] = field(default_factory=dict[str, Path])
+    """An untitled project's imported files not yet copied into a project: asset name to the
+    original file (``Document.pending_assets``; M4 task 5)."""
 
     def base_changed(self, project: Path) -> bool:
         """Whether ``project.json`` is no longer the file these edits started from."""
@@ -176,16 +180,28 @@ class Recovery:
 
 
 def write_recovery(project: Path, model: RobotModel, base_hash: str | None) -> None:
-    """Write the unsaved model to the recovery file, atomically."""
-    data = {
+    """Write the unsaved model to the project's recovery file, atomically."""
+    write_recovery_file(project / RECOVERY_FILE, model, base_hash)
+
+
+def write_recovery_file(
+    path: Path,
+    model: RobotModel,
+    base_hash: str | None,
+    pending_assets: Mapping[str, Path] | None = None,
+) -> None:
+    """Write a recovery file at ``path``, atomically (its folder must exist)."""
+    data: dict[str, Any] = {
         "format": RECOVERY_FORMAT,
         "version": RECOVERY_VERSION,
         "written": _now(),
         "base_hash": base_hash,
         "model": model.model_dump(mode="json"),
     }
+    if pending_assets:
+        data["pending_assets"] = {name: str(src) for name, src in sorted(pending_assets.items())}
     text = json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
-    atomic_write_bytes(project / RECOVERY_FILE, text.encode())
+    atomic_write_bytes(path, text.encode())
 
 
 def has_recovery(project: Path) -> bool:
@@ -193,12 +209,16 @@ def has_recovery(project: Path) -> bool:
 
 
 def read_recovery(project: Path) -> Recovery | None:
+    """The project's recovery file, or ``None`` if there is none (see ``read_recovery_file``)."""
+    return read_recovery_file(project / RECOVERY_FILE)
+
+
+def read_recovery_file(path: Path) -> Recovery | None:
     """The recovery file's model, or ``None`` if there is none.
 
     Raises ``ProjectError`` if it cannot be read or does not hold a valid model. The model
     goes through the same schema migrations as ``project.json``.
     """
-    path = project / RECOVERY_FILE
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -221,11 +241,51 @@ def read_recovery(project: Path) -> Recovery | None:
     except ValidationError as exc:
         raise ProjectError(f"{path} holds an invalid model: {exc.error_count()} error(s)") from exc
     base = data.get("base_hash")
-    return Recovery(model, str(data.get("written", "")), base if isinstance(base, str) else None)
+    pending_data = data.get("pending_assets")
+    pending: dict[str, Path] = {}
+    if isinstance(pending_data, dict):
+        for name, src in cast("dict[Any, Any]", pending_data).items():
+            if isinstance(name, str) and isinstance(src, str):
+                pending[name] = Path(src)
+    return Recovery(
+        model, str(data.get("written", "")), base if isinstance(base, str) else None, pending
+    )
 
 
 def remove_recovery(project: Path) -> None:
     (project / RECOVERY_FILE).unlink(missing_ok=True)
+
+
+# --- Untitled projects (M4 task 5) --------------------------------------------------------
+
+UNTITLED_PREFIX = "untitled-"
+UNTITLED_SUFFIX = ".recovery.json"
+
+
+def untitled_recovery_path(folder: Path, pid: int | None = None) -> Path:
+    """Where this process (or ``pid``) autosaves an untitled project's unsaved edits.
+
+    An untitled project has no directory of its own, so its recovery file lives in a
+    per-user folder, one file per running RigidForge, named by its process id."""
+    return folder / f"{UNTITLED_PREFIX}{os.getpid() if pid is None else pid}{UNTITLED_SUFFIX}"
+
+
+def left_untitled_recoveries(folder: Path) -> list[Path]:
+    """Untitled recovery files whose process no longer runs (it ended without saving),
+    newest first. A file of a running RigidForge is its own business."""
+    found: list[tuple[float, Path]] = []
+    for path in folder.glob(f"{UNTITLED_PREFIX}*{UNTITLED_SUFFIX}"):
+        pid_text = path.name.removeprefix(UNTITLED_PREFIX).removesuffix(UNTITLED_SUFFIX)
+        if not pid_text.isdigit():
+            continue
+        pid = int(pid_text)
+        if pid == os.getpid() or _pid_alive(pid):
+            continue
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    return [path for _mtime, path in sorted(found, reverse=True)]
 
 
 # --- Outside edits -----------------------------------------------------------------------

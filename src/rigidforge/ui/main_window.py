@@ -295,6 +295,8 @@ class MainWindow(QMainWindow):
         self.update_title()
         if project_dir is not None:
             self.files.open(project_dir, create=True)
+        else:  # an untitled project a crashed session left unsaved (M4 task 5)
+            self.files.offer_untitled_recovery()
 
     # -- construction --------------------------------------------------------------------
 
@@ -949,16 +951,21 @@ class MainWindow(QMainWindow):
 
     def load_project_geometry(self) -> int:
         """Load every source file the opened model uses from ``assets/``, in worker
-        processes. Returns the number of files submitted."""
+        processes; for an untitled project (a recovered one, M4 task 5), from the files it
+        imported. Returns the number of files submitted."""
         directory = self.project_dir
-        if directory is None:
-            return 0
         count = 0
         for digest, (asset, scale) in sorted(self.document.geometry_sources().items()):
-            try:
-                file = asset_path(directory, asset)
-            except ProjectError:
-                continue
+            if directory is None:
+                pending = self.document.pending_assets.get(asset)
+                if pending is None:
+                    continue
+                file = pending
+            else:
+                try:
+                    file = asset_path(directory, asset)
+                except ProjectError:
+                    continue
             if not file.is_file():
                 continue  # reported when the project was opened
             job_id = self.worker.submit(

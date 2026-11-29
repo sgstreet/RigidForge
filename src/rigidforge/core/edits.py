@@ -78,11 +78,18 @@ def _link(model: RobotModel, link_id: UUID) -> Link:
         raise EditError(f"no link {link_id}") from None
 
 
-def _part(model: RobotModel, part_id: UUID) -> Part:
-    for part in model.parts:
-        if part.id == part_id:
-            return part
-    raise EditError(f"no part {part_id}")
+def _parts(model: RobotModel, part_ids: Iterable[UUID]) -> list[Part]:
+    """The parts with these ids, in order: one pass over the model, so an edit of many parts
+    stays linear in a large assembly (M4 task 5: a search per part made a 5000-part
+    "make links" take seconds)."""
+    by_id = {part.id: part for part in model.parts}
+    found: list[Part] = []
+    for part_id in part_ids:
+        part = by_id.get(part_id)
+        if part is None:
+            raise EditError(f"no part {part_id}")
+        found.append(part)
+    return found
 
 
 def _joint(model: RobotModel, joint_id: UUID) -> Joint:
@@ -215,8 +222,7 @@ def assign_parts(model: RobotModel, part_ids: Iterable[UUID], link_id: UUID | No
         _link(model, link_id)
         target = world[link_id]
     inverse = np.linalg.inv(target)
-    for part_id in ids:
-        part = _part(model, part_id)
+    for part in _parts(model, ids):
         placed = part_world_transform(part, world)
         part.link = link_id
         part.placement = _pose(inverse @ placed)
@@ -261,7 +267,7 @@ def make_link_from_parts(model: RobotModel, part_ids: Iterable[UUID], name: str 
     ids = list(dict.fromkeys(part_ids))
     if not ids:
         raise EditError("select at least one part")
-    parts = [_part(model, i) for i in ids]
+    parts = _parts(model, ids)
     link = add_link(model, name or suggest_link_name(parts))
     assign_parts(model, ids, link.id)
     return link
@@ -285,14 +291,13 @@ def reorient_link_geometry(
 
 def set_part_placements(model: RobotModel, placements: Mapping[UUID, NDArray[np.float64]]) -> None:
     """Set parts' placements (4x4 in their link frames), for example back to their CAD ones."""
-    for part_id, matrix in placements.items():
-        _part(model, part_id).placement = _pose(np.asarray(matrix, dtype=np.float64))
+    for part, matrix in zip(_parts(model, placements), placements.values(), strict=True):
+        part.placement = _pose(np.asarray(matrix, dtype=np.float64))
 
 
 def remove_parts(model: RobotModel, part_ids: Iterable[UUID]) -> None:
     ids = set(part_ids)
-    for part_id in ids:
-        _part(model, part_id)
+    _parts(model, ids)  # every one must exist
     model.parts = [p for p in model.parts if p.id not in ids]
     leave_mass_groups(model, ids)
 
@@ -324,7 +329,7 @@ def set_mass_group(
     ids = list(dict.fromkeys(part_ids))
     if len(ids) < 2:
         raise EditError("a measured group needs at least two parts")
-    parts = [_part(model, pid) for pid in ids]
+    parts = _parts(model, ids)
     if not (math.isfinite(mass) and mass > 0.0):
         raise EditError(f"measured mass must be positive, not {mass}")
     group = model.mass_group_of(ids[0])
@@ -713,5 +718,5 @@ def use_material(model: RobotModel, part_ids: Iterable[UUID], material_id: UUID)
     material = _material(model, material_id)
     ids = list(part_ids)
     leave_mass_groups(model, ids)
-    for part_id in ids:
-        _part(model, part_id).mass = Density(density=material.density, material=material.id)
+    for part in _parts(model, ids):
+        part.mass = Density(density=material.density, material=material.id)

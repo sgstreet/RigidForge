@@ -312,3 +312,37 @@ def test_opening_a_project_fills_its_geometry_cache(qtbot: QtBot, tmp_path: Path
         qtbot.waitUntil(lambda: not window._geometry_jobs, timeout=60_000)
         assert window.document.geometry and len(window.viewport.parts) == 1
         assert len(list(cache.glob("*.pickle"))) == 1
+
+
+def test_a_new_window_offers_an_untitled_project_left_unsaved(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M4 task 5: an untitled project's edits survive a quit without saving (SIGTERM, a
+    crash) and come back, with their geometry, when RigidForge starts again."""
+    import subprocess
+    import sys
+
+    from rigidforge.core.recovery import untitled_recovery_path
+    from rigidforge.ui.project_files import untitled_recovery_folder
+
+    window = _window(qtbot)
+    _import(qtbot, window)
+    parts = len(window.document.model.parts)
+    assert "kept for recovery" in window.files.close_quietly()
+    folder = untitled_recovery_folder()
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    untitled_recovery_path(folder).rename(untitled_recovery_path(folder, gone.pid))
+    window.document.undo_stack.clear()  # this window closes quietly at teardown
+
+    answers = Answers(Recover_Unsaved_Project=RECOVER)
+    monkeypatch.setattr(
+        MainWindow, "ask", lambda self, title, text, choices: answers(title, text, choices)
+    )
+    again = MainWindow()
+    qtbot.addWidget(again)
+    assert answers.titles() == ["Recover Unsaved Project"]
+    assert again.document.project_dir is None and len(again.document.model.parts) == parts
+    assert again.files.model_dirty
+    qtbot.waitUntil(lambda: bool(again.document.geometry), timeout=60_000)
+    again.document.undo_stack.clear()

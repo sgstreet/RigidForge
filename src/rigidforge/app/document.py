@@ -28,8 +28,9 @@ from numpy.typing import NDArray
 
 from rigidforge.app.action_log import action
 from rigidforge.app.events import Event
+from rigidforge.app.model_index import ModelIndex
 from rigidforge.app.scene import JointDisplay, PartDisplay
-from rigidforge.app.undo import Step, UndoStack
+from rigidforge.app.undo import Step, UndoStack, snapshot
 from rigidforge.core.joint_origins import find_joint_origin, joint_origin_frame
 from rigidforge.core.kinematics import link_world_transforms, part_world_transform
 from rigidforge.core.materials import preset_materials
@@ -84,6 +85,8 @@ class Document:
         self.model = RobotModel(name=name or "robot", materials=preset_materials())
         self.geometry: dict[str, LoadedStep] = {}
         self.pending_assets: dict[str, Path] = {}
+        self._index = ModelIndex()
+        """Id lookups into ``model`` (M4 task 5)."""
         """Asset name to source file, for files imported before the project had a directory."""
         self.undo_stack = UndoStack(self.set_model)
         self.units: dict[str, UnitMassProperties] = {}
@@ -147,9 +150,9 @@ class Document:
 
     def replace_model(self, text: str, model: RobotModel) -> None:
         """Replace the whole model as one undoable step (recovered edits)."""
-        before = self.model.model_copy(deep=True)
+        before = snapshot(self.model)
         action(f"edit: {text}", *describe_changes(before, model))
-        self.undo_stack.push(Step(text, before, model.model_copy(deep=True)))
+        self.undo_stack.push(Step(text, before, snapshot(model)))
 
     def geometry_sources(self) -> dict[str, tuple[str, float]]:
         """Asset name and scale by sha256, for every source file whose geometry is not
@@ -222,8 +225,8 @@ class Document:
         If the edit raises (for example ``EditError``), nothing changes and the error
         propagates. Returns what the edit returned.
         """
-        before = self.model.model_copy(deep=True)
-        after = self.model.model_copy(deep=True)
+        before = snapshot(self.model)
+        after = snapshot(self.model)
         try:
             result = edit(after)
         except Exception as exc:
@@ -271,13 +274,13 @@ class Document:
         }
 
     def part(self, part_id: UUID) -> Part | None:
-        return next((p for p in self.model.parts if p.id == part_id), None)
+        return self._index.part(self.model, part_id)
 
     def link(self, link_id: UUID) -> Link | None:
-        return next((lk for lk in self.model.links if lk.id == link_id), None)
+        return self._index.link(self.model, link_id)
 
     def joint(self, joint_id: UUID) -> Joint | None:
-        return next((j for j in self.model.joints if j.id == joint_id), None)
+        return self._index.joint(self.model, joint_id)
 
     def link_group(self, group_id: UUID) -> LinkGroup | None:
         return next((g for g in self.model.link_groups if g.id == group_id), None)

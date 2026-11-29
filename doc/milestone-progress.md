@@ -93,7 +93,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 2 | Briefcase config, build and run scripts | DONE (needs GUI check) (commit 8caac21) |
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
-| 5 | Migration tests, crash recovery, performance | TODO |
+| 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit "M4 task 5: migrations, untitled recovery, large assemblies") |
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`) |
 | 7 | Icons and splash screen | TODO (-> 2) |
 
@@ -205,6 +205,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 5: untitled recovery and a large assembly
+
+- [ ] Start RigidForge without a project, import a STEP file and make a link, then end it from the terminal (Ctrl+C or `kill <pid>`): it says the untitled project's edits were kept for recovery.
+- [ ] Start it again without a project: it offers "Recover Unsaved Project"; Recover shows the parts and link, with geometry, as unsaved changes; Save As then makes a project with the file in `assets/`.
+- [ ] Start once more: nothing is offered (the recovered project's file was removed when saved). Repeat with Discard: the offer does not come back.
+- [ ] A large assembly (for example `uv run python scripts/benchmark.py` sizes, or your largest STEP file): editing a part's name or density, selecting, hiding and undoing respond without long pauses.
 
 ### Interface font setting (2026-11-28, user request)
 
@@ -799,3 +806,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M4 task 4 (clean-machine test) done in the `ubuntu26.04` VM over SSH: `apt install` of the `.deb` pulled in its missing libraries; installed `.deb` and AppImage both export a source-built project byte for byte as the source tree (23 files), checks and notices (55) pass, and the GUI opens, loads geometry and closes cleanly on SIGTERM in the VM's Wayland session. The AppImage runs with FUSE 3 only. Packages rebuilt (the earlier ones predated the task 3 notices fix). Needs the GUI checklist in the VM.
 - 2026-11-28: user: the AppImage's highlight is blue, not the desktop's orange (and its font differs). Cause: linuxdeploy bundled AlmaLinux 9's GLib, which broke Qt's GTK3 theme plugin once QtDBus was imported. Fixed by excluding the GLib family from linuxdeploy (`LINUXDEPLOY_EXCLUDED_LIBRARIES` in the build image); AppImage rebuilt and checked here and in the VM (orange, Ubuntu Sans 11). Uncommitted, awaiting the user.
 - 2026-11-28: user: add a setting for the compact font. Edit > Settings > Appearance > Interface font: Desktop font (default) or Custom (family and size, starting at Sans Serif 9 pt). Uncommitted, with the GLib fix; needs GUI check (checklist added).
+- 2026-11-28: M4 task 5 done: migration tests for every version and step (goldens and migrations complete, each step alone, extension keys through the chain, recovery files of every version); untitled projects autosave to `~/.config/RigidForge/recovery/` and are offered at the next start; a 5000-part benchmark (`scripts/benchmark.py`) found quadratic id lookups and slow undo snapshots, fixed (a GUI edit 10.2 s to about 1.5 s, tree rebuild 1.9 s to 0.1 s). Needs GUI check (checklist added).

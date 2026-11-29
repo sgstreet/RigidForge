@@ -2,9 +2,10 @@
 
 All the rules (open, save, save as, recovery, closing) are in ``rigidforge.app.files``; this
 adds the ``QTimer`` that writes the recovery file every ``AUTOSAVE_MS`` (Edit > Settings
-changes the interval).
+changes the interval) and the per-user folder for untitled projects' recovery files.
 """
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
@@ -22,6 +23,7 @@ from rigidforge.app.files import (
     SAVE,
 )
 from rigidforge.app.files import ProjectFiles as FilesBase
+from rigidforge.ui.settings import settings_store
 
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
@@ -40,9 +42,16 @@ __all__ = [
 ]
 
 
+def untitled_recovery_folder() -> Path:
+    """``recovery/`` beside the settings file (``~/.config/RigidForge/recovery``): where an
+    untitled project's unsaved edits are autosaved (M4 task 5). Tests redirect the settings
+    folder, so they never touch the user's."""
+    return Path(settings_store().fileName()).parent / "recovery"
+
+
 class ProjectFiles(FilesBase):
     def __init__(self, window: "MainWindow") -> None:
-        super().__init__(window.document, window)
+        super().__init__(window.document, window, untitled_recovery_folder())
         self.timer = QTimer(window)
         self.timer.setInterval(AUTOSAVE_MS)
         self.timer.timeout.connect(self.autosave)

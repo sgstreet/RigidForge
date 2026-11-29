@@ -12,12 +12,14 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from rigidforge.app.events import Event
+from rigidforge.app.model_index import ModelIndex
 from rigidforge.core.model import RobotModel
 
 
 class Visibility:
     def __init__(self) -> None:
         self._hidden: frozenset[UUID] = frozenset()
+        self._index = ModelIndex()
         self.on_changed = Event[()]()
 
     @property
@@ -56,13 +58,18 @@ class Visibility:
         self.set_hidden(hidden)
 
     def is_shown(self, model: RobotModel, part_id: UUID) -> bool:
-        part = next((p for p in model.parts if p.id == part_id), None)
+        part = self._index.part(model, part_id)
         if part is None or part_id in self._hidden:
             return False
         return part.link is None or part.link not in self._hidden
 
     def visible_parts(self, model: RobotModel) -> set[UUID]:
-        return {p.id for p in model.parts if self.is_shown(model, p.id)}
+        hidden = self._hidden
+        return {
+            p.id
+            for p in model.parts
+            if p.id not in hidden and (p.link is None or p.link not in hidden)
+        }
 
     def prune(self, valid: Iterable[UUID]) -> None:
         self.set_hidden(self._hidden & frozenset(valid))

@@ -24,6 +24,10 @@ Rules (design doc section 7, "Save mechanics"):
 - **Autosave** writes the recovery file every ``AUTOSAVE_MS`` while there are unsaved
   edits (only for a project with a directory, opened read-write). Saving, discarding the
   edits, or undoing back to the saved state removes it.
+- **An untitled project** (M4 task 5) has no directory, so it autosaves to
+  ``untitled_folder`` instead, one file per running RigidForge (named by its process id),
+  with the original paths of the files it imported. A file whose process no longer runs is
+  offered at the next start (``offer_untitled_recovery``), before any project is opened.
 - Leaving a project (New, Open, close) asks to save unsaved edits first, then saves
   ``workspace.json``, removes the recovery file and releases the lock.
 - **The joint slider pose** is view state kept in ``workspace.json``, not an undo step,
@@ -54,12 +58,16 @@ from rigidforge.core.recovery import (
     StaleSource,
     acquire_lock,
     held_by_other,
+    left_untitled_recoveries,
     project_file_hash,
     read_recovery,
+    read_recovery_file,
     release_lock,
     remove_recovery,
     stale_sources,
+    untitled_recovery_path,
     write_recovery,
+    write_recovery_file,
 )
 
 AUTOSAVE_MS = 30_000
@@ -95,8 +103,12 @@ class FilesHost(Protocol):
 
 
 class ProjectFiles:
-    def __init__(self, document: Document, host: FilesHost) -> None:
+    def __init__(
+        self, document: Document, host: FilesHost, untitled_folder: Path | None = None
+    ) -> None:
         self.window = host
+        self.untitled_folder = untitled_folder
+        """Where an untitled project's unsaved edits are autosaved (``None``: nowhere)."""
         """The front end (named for the Qt GUI's main window)."""
         self.document = document
         self._autosaved: str | None = None
@@ -159,7 +171,17 @@ class ProjectFiles:
             self.window.save_workspace()
             remove_recovery(directory)
             release_lock(directory)
+        self._remove_untitled_recovery()
         self._autosaved = None
+
+    def _untitled_path(self) -> Path | None:
+        folder = self.untitled_folder
+        return untitled_recovery_path(folder) if folder is not None else None
+
+    def _remove_untitled_recovery(self) -> None:
+        path = self._untitled_path()
+        if path is not None:
+            path.unlink(missing_ok=True)
 
     def close_quietly(self) -> str:
         """Let go of the project without asking (Ctrl+C or SIGTERM, M2 task 24): unsaved
@@ -168,10 +190,16 @@ class ProjectFiles:
         self.window.cancel_imports()
         doc = self.document
         directory = doc.project_dir
-        if directory is None or doc.read_only or not directory.is_dir():
+        if directory is None:
+            kept = self.autosave() or self._autosaved is not None
             self._autosaved = None
-            lost = self.model_dirty and directory is None
-            return "unsaved edits to the untitled project were lost" if lost else ""
+            if kept:
+                where = self._untitled_path()
+                return f"unsaved edits to the untitled project kept for recovery in {where}"
+            return "unsaved edits to the untitled project were lost" if self.model_dirty else ""
+        if doc.read_only or not directory.is_dir():
+            self._autosaved = None
+            return ""
         self.window.save_workspace()
         kept = self.autosave() or self._autosaved is not None
         release_lock(directory)
@@ -372,6 +400,8 @@ class ProjectFiles:
             if old is not None and not was_read_only:
                 remove_recovery(old)
                 release_lock(old)
+            if old is None:  # an untitled project saved for the first time
+                self._remove_untitled_recovery()
             holder = acquire_lock(path, force=True)
             if holder is not None:
                 self.window.log(f"Could not take the lock of {path.name}")
@@ -413,7 +443,9 @@ class ProjectFiles:
         whether it wrote."""
         doc = self.document
         directory = doc.project_dir
-        if directory is None or doc.read_only or not directory.is_dir():
+        if directory is None:
+            return self._autosave_untitled()
+        if doc.read_only or not directory.is_dir():
             return False
         if not self.model_dirty:  # a moved pose alone is not worth recovering
             if self._autosaved is not None:
@@ -430,3 +462,70 @@ class ProjectFiles:
             return False
         self._autosaved = digest
         return True
+
+    def _autosave_untitled(self) -> bool:
+        path = self._untitled_path()
+        if path is None:
+            return False
+        doc = self.document
+        if not self.model_dirty:
+            if self._autosaved is not None:
+                path.unlink(missing_ok=True)
+                self._autosaved = None
+            return False
+        digest = hashlib.sha256(dumps_model(doc.model)).hexdigest()
+        if digest == self._autosaved:
+            return False
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_recovery_file(path, doc.model, None, doc.pending_assets)
+        except OSError as exc:
+            self.window.log(f"Autosave failed: {exc}")
+            return False
+        self._autosaved = digest
+        return True
+
+    def offer_untitled_recovery(self) -> bool:
+        """At start, before a project opens: offer an untitled project that a session left
+        unsaved (newest first). Recover opens it as unsaved changes of a new untitled
+        project; Discard deletes it; Cancel keeps it for the next start. Returns whether one
+        was recovered."""
+        folder = self.untitled_folder
+        if folder is None or self.document.project_dir is not None or self.dirty:
+            return False
+        for path in left_untitled_recoveries(folder):
+            try:
+                recovery = read_recovery_file(path)
+            except ProjectError as exc:
+                self.window.log(f"Recovery file not usable, left in place: {exc}")
+                continue
+            if recovery is None:
+                continue
+            parts = len(recovery.model.parts)
+            choice = self.window.ask(
+                "Recover Unsaved Project",
+                f"An untitled project ({parts} parts) has unsaved changes from "
+                f"{recovery.written}, kept when RigidForge last closed without saving.\n\n"
+                "Recover it? It opens as an untitled project with unsaved changes.",
+                [RECOVER, DISCARD, CANCEL],
+            )
+            action(f"untitled recovery: {choice}")
+            if choice == DISCARD:
+                path.unlink(missing_ok=True)
+                continue
+            if choice != RECOVER:
+                return False
+            doc = self.document
+            doc.reset(None)
+            doc.replace_model("Recover unsaved changes", recovery.model)
+            doc.pending_assets.update(recovery.pending_assets)
+            missing = [str(src) for src in recovery.pending_assets.values() if not src.is_file()]
+            path.unlink(missing_ok=True)
+            self.autosave()  # under this process's name from now on
+            self.window.log(f"Recovered an untitled project from {recovery.written}")
+            if missing:
+                self.window.log("Imported files no longer there: " + ", ".join(missing))
+            self.window.update_title()
+            self.window.load_project_geometry()
+            return True
+        return False

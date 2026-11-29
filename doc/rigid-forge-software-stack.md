@@ -183,7 +183,7 @@ myrobot.rforge/
 - **Canonical units** are SI.
 - **Simulator-specific data.** Core model plus namespaced extension blocks (`extensions.mjcf`, `.sdf`, `.usd`, `.urdf`), each its own pydantic model, for things like MJCF actuators and solver parameters, SDF friction and plugins, USD drive stiffness and physics-backend tuning. Per-target export config (output directory, mesh format, naming) is stored alongside.
 - **Schema evolution.** `schema_version` in the file; a chain of dict-to-dict migrations runs before pydantic validation. Keep one fixture file per past version in tests. Newer-than-known files open read-only with a warning. Unknown extension keys round-trip rather than being dropped.
-- **Save mechanics.** Atomic write (temp file, fsync, rename) with one rotating backup. Autosave to a recovery file beside the project and offer recovery after a crash. Undo is session-only (`QUndoStack` over model commands). A lock file (PID and host) warns about a second instance, and the on-disk hash is compared with the hash at load to catch outside edits.
+- **Save mechanics.** Atomic write (temp file, fsync, rename) with one rotating backup. Autosave to a recovery file beside the project and offer recovery after a crash. An untitled project, which has no directory yet, autosaves to `~/.config/RigidForge/recovery/untitled-<pid>.recovery.json` (beside the settings file), with the original paths of the files it imported; a file whose process no longer runs is offered when RigidForge next starts without a project (M4 task 5, `core.recovery.left_untitled_recoveries`, `app.files.ProjectFiles.offer_untitled_recovery`). Before M4 task 5 those edits were lost. Undo is session-only (`QUndoStack` over model commands). A lock file (PID and host) warns about a second instance, and the on-disk hash is compared with the hash at load to catch outside edits.
 - **Tests.** Round-trip property tests (save, load, equal); golden project files per schema version; exporting a loaded project gives byte-identical output to exporting the original in-memory model.
 
 **Model shape (implemented 2026-11-16, `rigidforge.core.model`).** `RobotModel` holds flat, ordered lists of links, joints, parts and loop constraints, each with a UUID; references are by ID. A part points to its link (`None` while it is an unassigned import candidate), carries its source file, a placement in the link frame, an optional mirror plane in its own file coordinates, a mass source (`density` or `measured_mass`, a discriminated union) and an optional inertial override. A link may also carry an inertial override. Quaternions are scalar first (w, x, y, z). The pydantic layer checks structure only (types, vector lengths, unknown core fields rejected); semantic checks (single root, positive mass, unit quaternions, finite and ordered limits) belong to validation, so that a bad file loads and gets reported rather than failing to open. Extension blocks and the extension container allow extra keys so they round-trip.
@@ -368,6 +368,21 @@ Not checked: loading in Gazebo Sim itself (`gz sim`), mesh URIs resolving there,
 6. After matching, show a change report per part: volume, CoM shift and bounding-box change. Warn when a joint frame now lies outside the part's bounding box (likely the part moved in CAD). Snap hints are re-resolved where possible; where they fail, keep the numeric frame and mark the hint as unresolved.
 7. Parts removed from the new file are shown as orphans for the user to delete or remap, and new parts are offered as additions. Nothing is deleted silently.
 8. Detect stale sources on project open by comparing hashes against the original path, and offer a re-import without forcing it.
+
+**Performance on large assemblies (M4 task 5, 2026-11-28).** `scripts/benchmark.py MODULES PARTS_PER_MODULE` builds a synthetic STEP assembly in which every part has its own shape, makes a link per module with revolute joints between them, and times each headless stage; a probe of the GUI (offscreen) timed an edit through every panel. Results at 5000 parts (56 MB STEP), before and after the fixes:
+
+| Stage | Before | After |
+|---|---|---|
+| Read and tessellate the STEP file | 17.0 s | 17.0 s (OCCT; in worker processes in the GUI) |
+| Make 100 links and joints (one edit) | 2.35 s | 0.50 s |
+| One edit (rename a part) | 0.46 s | 0.12 s |
+| One edit through the GUI (tree, panels, viewport) | 10.2 s | about 1.5 s |
+| Project tree rebuild | 1.9 s | 0.10 s |
+| Mass properties | 9.0 s | 9.0 s (OCCT volume integration, linear) |
+| Export URDF, MJCF, SDF and USD (coarse, hulls computed) | 41 s | 41 s (linear; hulls cached for the next export) |
+| Save, load, validate | under 0.05 s each | the same |
+
+The fixes: id lookups that searched the whole parts list inside loops over parts (`core.edits._parts`, `app.model_index.ModelIndex` for `Document.part/link/joint` and `Visibility.is_shown`, a path index in `LoadedStep.leaf_at`), which made those steps quadratic; and the undo snapshots (`app.undo.snapshot`), which validate a dump instead of pydantic's deep copy (38 ms against 118 ms for a 5000-part model; an edit makes three). What remains grows linearly and is spent in OCCT, trimesh and USD.
 
 ## 8. Open items
 

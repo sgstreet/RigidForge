@@ -13,7 +13,7 @@ OCCT calls cannot report progress from inside, so jobs report per phase.
 import contextlib
 import signal
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -112,14 +112,19 @@ class LoadedStep:
     scale_to_si: float
     products: dict[str, LoadedProduct]
     leaves: list[StepLeaf]
+    _by_path: dict[tuple[str, ...], StepLeaf] = field(
+        default_factory=dict[tuple[str, ...], StepLeaf], init=False, repr=False, compare=False
+    )
+    """``leaf_at``'s index, built on first use (M4 task 5: a search per part was quadratic)."""
 
     def product_of(self, leaf: StepLeaf) -> LoadedProduct:
         return self.products[leaf.product]
 
     def leaf_at(self, path: tuple[str, ...] | list[str]) -> StepLeaf | None:
         """The leaf with this instance-name path (``PartSource.assembly_path``), if any."""
-        key = tuple(path)
-        return next((leaf for leaf in self.leaves if leaf.path == key), None)
+        if not self._by_path:  # the leaves never change once loaded
+            self._by_path.update((leaf.path, leaf) for leaf in reversed(self.leaves))
+        return self._by_path.get(tuple(path))
 
     @property
     def triangle_count(self) -> int:
