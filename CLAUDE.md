@@ -82,11 +82,12 @@ uv run pytest tests/test_scaffold.py::test_ocp_available_without_vtk_pin   # one
 uv run rforge-gui [path/to/project.rforge]   # the GUI (Wayland; tests use QT_QPA_PLATFORM=offscreen)
 ```
 
-Packages (M4; Briefcase 0.4.7 on the system Python, AppImage in Docker; design doc section 6, item 17). Output goes to `dist/`; `build/`, `logs/` and `.briefcase/` are gitignored.
+Packages (M4; Briefcase 0.4.7 on the system Python, AppImage in Docker, Flatpak on the freedesktop 26.08 runtime; design doc section 6, item 17, and the Flatpak notes in section 7). Output goes to `dist/`; `build/`, `logs/` and `.briefcase/` are gitignored.
 
 ```bash
 scripts/package.sh deb        # dist/rigidforge_<version>-1~ubuntu-resolute_amd64.deb
 scripts/package.sh appimage   # dist/RigidForge-<version>-x86_64.AppImage (needs Docker)
+scripts/package.sh flatpak    # dist/RigidForge-<version>-x86_64.flatpak (org.flatpak.Builder from Flathub)
 scripts/package.sh run-deb    # build and start the .deb build without packaging
 uv run rforge licences        # third-party licence notices (rigidforge.app.notices)
 uv run python scripts/benchmark.py 100 50   # time each stage on a 5000-part assembly (M4 task 5)

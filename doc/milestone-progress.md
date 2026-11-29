@@ -12,6 +12,16 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-29: M4 task 8 (Flatpak) has three open items. Briefcase 0.4.7 needs the runtime named explicitly (`flatpak_runtime`, `flatpak_runtime_version`, `flatpak_sdk`), so the task cannot start on a default.
+    1. **Runtime:** `org.freedesktop.Platform` (and its Sdk), or `org.kde.Platform`? The PySide6 wheel bundles its own Qt (as in the `.deb` and AppImage), so KDE's Qt would go unused, and the freedesktop runtime is smaller. Recommended: freedesktop, at its current stable branch, checked on Flathub when the task starts.
+    2. **App ID:** `io.github.sgstreet.rigidforge`, the same as the `.deb`'s desktop entry? Recommended: yes.
+    3. **Sandbox file access:** the home folder (`--filesystem=home`), or only what the portal file chooser grants? A project is a directory (`project.json`, `assets/`, the lock, the recovery file, `cache/`), opened again from Open Recent or the command line, and an export writes a folder of files. The portal's document store grants single files or folders per pick, so reopening recent projects and writing beside them would fail or need a pick every time. Recommended: home folder access (plus the Wayland, X11 fallback, GPU (`--device=dri`) and IPC permissions the GUI needs); the files stay under the user's own control, as with the `.deb`.
+
+  Also: `flatpak` 1.16.6 is installed with the Flathub remote, but `flatpak-builder` is not. Briefcase uses it, so the task will install `org.flatpak.Builder` from Flathub as a user install (`flatpak install --user flathub org.flatpak.Builder`), unless you prefer the distribution package (`sudo apt install flatpak-builder`).
+
+  Recommended answer: "1. freedesktop 2. yes 3. home folder; Builder from Flathub".
+
+  Answer (user, in chat): 1. freedesktop 2. keep 3. home folder access 4. install for the user.
 - 2026-11-28: M4 task 4 (clean-machine test) needs SSH into the VM `ubuntu26.04`. It is running at 10.0.0.35 (bridge `br0`, virtio GPU with 3D acceleration and SPICE GL), but port 22 refuses connections and the QEMU guest agent is not running, so nothing can be copied or run in it. `scripts/vm-test.sh user@host` is ready (uncommitted). It copies both packages and a test project, installs the `.deb` with apt, runs a headless export from the `.deb` and from the AppImage, checks FUSE 2, and compares the exports byte for byte with the source tree (the AppImage already matches here). In the VM, please:
     1. `sudo apt install openssh-server`
     2. Add this machine's key (`~/.ssh/id_rsa.pub`) to `~/.ssh/authorized_keys` in the VM, for example by running `ssh-copy-id <user>@10.0.0.35` from this machine.
@@ -95,8 +105,8 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
 | 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; last: -> 8, 9) |
-| 7 | Icons and splash screen | DONE (needs GUI check) (commit "M4 task 7: icons, splash screen and About") |
-| 8 | Flatpak | TODO (-> 2; runtime, app ID and sandbox permissions to settle first) |
+| 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
+| 8 | Flatpak | DONE (needs GUI check) (commit "M4 task 8: Flatpak") |
 | 9 | UI bug fixes | TODO (the user's list) |
 
 ## M3 status
@@ -207,6 +217,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 8: the Flatpak (installed for your user here and in the VM)
+
+- [ ] Start RigidForge from the Activities overview (the Flatpak's entry; the `.deb`'s is named the same, so check `flatpak ps` shows it running): the window, icon and orange accent are right.
+- [ ] Open the sample or test project from your home folder, then File > Open Recent reopens it; File > Export writes all four formats beside it.
+- [ ] Import a STEP file through the file chooser from another folder in home: it loads, with geometry.
+- [ ] Remove it when done: `flatpak uninstall --user io.github.sgstreet.rigidforge`.
 
 ### M4 task 7: icons, splash screen and About
 
@@ -820,3 +837,6 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M4 task 5 done: migration tests for every version and step (goldens and migrations complete, each step alone, extension keys through the chain, recovery files of every version); untitled projects autosave to `~/.config/RigidForge/recovery/` and are offered at the next start; a 5000-part benchmark (`scripts/benchmark.py`) found quadratic id lookups and slow undo snapshots, fixed (a GUI edit 10.2 s to about 1.5 s, tree rebuild 1.9 s to 0.1 s). Needs GUI check (checklist added).
 - 2026-11-29: user: add a Flatpak task and a UI bug fix task. Added as tasks 8 (Flatpak, reversing the 2026-11-28 "no Flatpak") and 9 (UI bug fixes, list from the user); task 6 (the release) now comes after both.
 - 2026-11-29: M4 task 7 (icons and splash screen) done: brand assets in `ui/brand/` (icon PNGs 16 to 512 px, logo SVGs), window icon, Briefcase `icon` (hicolor PNGs in the `.deb`), the Wayland app ID set before Qt starts and only with an installed desktop entry (checked in the VM: no portal warning), a splash screen with status lines (Settings can turn it off; a start-up question closes it first), and Help > About with the version and the third-party licences. This commit also carries the plan changes for tasks 8 and 9. Needs GUI check (checklist added).
+- 2026-11-29: user: an AppImage that integrates itself into the desktop (menu entry and icons) is enhancement issue sgstreet/RigidForge#6, not part of M4.
+- 2026-11-29: next is task 8 (Flatpak; task 6 waits on 8 and 9). Paused: runtime, app ID and sandbox permissions are the user's choice (the plan's open items). Nothing started; the uncommitted lines are the issue #6 notes and the task 7 hash.
+- 2026-11-29: M4 task 8 (Flatpak) done: freedesktop 26.08 runtime, app ID as the `.deb`, Wayland with X11 fallback, GPU, home folder, no network or sound; built with Flathub's org.flatpak.Builder (installed for the user, through a wrapper without rofiles-fuse); export byte-identical to the source tree here and in the clean VM (Flatpak from apt, runtime from Flathub); GUI starts workers, loads geometry, gets the desktop's accent and app ID, closes cleanly on SIGTERM to the app. Needs GUI check (checklist added).

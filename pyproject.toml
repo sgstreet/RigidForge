@@ -127,6 +127,29 @@ RUN ln -sf /app/RigidForge.AppDir/usr/python/bin/python3.14 /usr/bin/python3.14
 USER brutus
 """
 
+[tool.briefcase.app.rigidforge.linux.flatpak]
+# M4 task 8 (settled by the user on 2026-11-29): the freedesktop runtime, whose 26.08 branch
+# has Python 3.14 (PySide6 brings its own Qt, so KDE's runtime would add nothing), the same
+# app ID as the .deb, and home folder access (a project is a directory reopened by path).
+flatpak_runtime_repo_alias = "flathub"
+flatpak_runtime_repo_url = "https://flathub.org/repo/flathub.flatpakrepo"
+flatpak_runtime = "org.freedesktop.Platform"
+flatpak_runtime_version = "26.08"
+flatpak_sdk = "org.freedesktop.Sdk"
+# Replace Briefcase's defaults: Wayland (X11 only as a fallback), the GPU, home, and no
+# network or sound (RigidForge uses neither).
+finish_arg."nosocket=wayland" = false
+finish_arg."socket=wayland" = true
+finish_arg."socket=x11" = false
+finish_arg."socket=fallback-x11" = true
+finish_arg."share=network" = false
+finish_arg."socket=pulseaudio" = false
+finish_arg."filesystem=xdg-cache" = false
+finish_arg."filesystem=xdg-config" = false
+finish_arg."filesystem=xdg-data" = false
+finish_arg."filesystem=xdg-documents" = false
+finish_arg."filesystem=home" = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

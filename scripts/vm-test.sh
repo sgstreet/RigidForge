@@ -3,16 +3,17 @@
 #
 #   scripts/vm-test.sh user@host
 #
-# Copies the .deb, the AppImage and scripts/package_smoke.py to the VM, installs the .deb with
-# apt (with passwordless sudo there; otherwise it tests an unpacked copy), runs the smoke test
-# headless from the installed .deb and from the AppImage on one project built here, and checks
-# that both export it byte for byte as this source tree does. The GUI checklist is run by hand
-# in the VM.
+# Copies the .deb, the AppImage, the Flatpak (when built) and scripts/package_smoke.py to the
+# VM, installs the .deb with apt (with passwordless sudo there; otherwise it tests an unpacked
+# copy) and the Flatpak for the user (Flatpak itself from apt, its runtime from Flathub), runs
+# the smoke test headless from each on one project built here, and checks that all export it
+# byte for byte as this source tree does. The GUI checklist is run by hand in the VM.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST=${1:?usage: $0 user@host}
 DEB=$(ls dist/rigidforge_*_amd64.deb | tail -1)
 APPIMAGE=$(ls dist/RigidForge-*-x86_64.AppImage | tail -1)
+FLATPAK=$(ls dist/RigidForge-*-x86_64.flatpak 2>/dev/null | tail -1 || true)
 WORK=build/vm-test
 rm -rf "$WORK"; mkdir -p "$WORK"
 
@@ -23,7 +24,7 @@ grep -E "^(check|notices|RESULT)" "$WORK/source.log"
 
 echo "== copy to $HOST"
 ssh "$HOST" 'rm -rf ~/rf-test && mkdir -p ~/rf-test'
-scp -q "$DEB" "$APPIMAGE" scripts/package_smoke.py "$HOST:rf-test/"
+scp -q "$DEB" "$APPIMAGE" $FLATPAK scripts/package_smoke.py "$HOST:rf-test/"
 scp -qr "$WORK/build/arm.rforge" "$HOST:rf-test/project.rforge"
 
 echo "== install the .deb"
@@ -61,9 +62,23 @@ ssh "$HOST" "cd ~/rf-test && chmod +x $(basename "$APPIMAGE") && rm -rf squashfs
 grep -E "^(rigidforge|check|notices|RESULT|mounted run)" "$WORK/appimage.log"
 grep -q "^mounted run: ok" "$WORK/appimage.log" || status_appimage=1
 
+if [ -n "$FLATPAK" ]; then
+    echo "== smoke test: Flatpak"
+    # As a user would: Flatpak from apt, Flathub for the runtime, the bundle for this user.
+    ssh "$HOST" "command -v flatpak >/dev/null || sudo -n apt-get install -y flatpak >/dev/null; \
+        flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && \
+        flatpak install --user -y --noninteractive --reinstall ~/rf-test/$(basename "$FLATPAK") >/dev/null && \
+        flatpak info --user --show-permissions io.github.sgstreet.rigidforge | tr '\n' ' '; echo; \
+        flatpak run --user --command=sh io.github.sgstreet.rigidforge -c \
+        'cd ~/rf-test && PYTHONPATH=/app/briefcase/app:/app/briefcase/app_packages /app/bin/python3 -s package_smoke.py flatpak project.rforge'" \
+        > "$WORK/flatpak.log" 2>&1 || true
+    grep -E "^(\[Context\]|rigidforge|check|notices|RESULT)" "$WORK/flatpak.log"
+    RUNS="deb appimage flatpak"
+fi
+
 echo "== exports compared with the source tree"
 status=${status_appimage:-0}
-for run in deb appimage; do
+for run in ${RUNS:-deb appimage}; do
     if diff <(grep '^sha256' "$WORK/source.log") <(grep '^sha256' "$WORK/$run.log") > "$WORK/$run.diff"; then
         echo "$run: identical ($(grep -c '^sha256' "$WORK/$run.log") files)"
     else

@@ -63,3 +63,15 @@ def test_briefcase_finds_an_icon_for_every_linux_size() -> None:
     icon = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["icon"]
     for size in (16, 32, 64, 128, 256, 512):  # Briefcase's Linux sizes (hicolor)
         assert (ROOT / f"{icon}-{size}.png").is_file()
+
+
+def test_flatpak_settings_follow_the_user_s_choices() -> None:
+    """M4 task 8 (2026-11-29): freedesktop runtime, Wayland with an X11 fallback, the GPU,
+    the home folder, and nothing else from Briefcase's defaults (no network, no sound)."""
+    flatpak = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["linux"]["flatpak"]
+    assert flatpak["flatpak_runtime"] == "org.freedesktop.Platform"
+    assert flatpak["flatpak_sdk"] == "org.freedesktop.Sdk"
+    granted = {k for k, v in flatpak["finish_arg"].items() if v}
+    assert granted == {"socket=wayland", "socket=fallback-x11", "filesystem=home"}
+    assert flatpak["finish_arg"]["nosocket=wayland"] is False
+    assert flatpak["finish_arg"]["share=network"] is False

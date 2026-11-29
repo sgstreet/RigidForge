@@ -3,8 +3,9 @@
 #
 #   scripts/package.sh deb        the .deb (Briefcase "system" package) in dist/
 #   scripts/package.sh appimage   the AppImage in dist/ (built in Docker)
+#   scripts/package.sh flatpak    a single-file Flatpak bundle in dist/
 #   scripts/package.sh run-deb    build and start the .deb build without packaging it
-#   scripts/package.sh all        both packages
+#   scripts/package.sh all        all three packages
 #
 # Briefcase runs on the system Python (/usr/bin/python3): a system package must use the
 # interpreter it will depend on. Set BRIEFCASE to override the Briefcase command.
@@ -31,6 +32,32 @@ appimage_template() {
         "$TEMPLATE_DIR/{{ cookiecutter.format }}/{{ cookiecutter.formal_name }}.AppDir/usr/bin/"*
 }
 
+flatpak_builder() {
+    # Briefcase runs `flatpak-builder`; without the distribution package, use the Flathub
+    # build of it (org.flatpak.Builder, installed for the user) through a wrapper on PATH.
+    if command -v flatpak-builder > /dev/null; then
+        return
+    fi
+    local tools="$PWD/build/tools"
+    mkdir -p "$tools"
+    # The Flathub build cannot start rofiles-fuse inside its own sandbox: build without it.
+    cat > "$tools/flatpak-builder" <<'WRAP'
+#!/bin/sh
+case "$1" in
+    --version) exec flatpak run --user org.flatpak.Builder "$@" ;;
+    *) exec flatpak run --user org.flatpak.Builder --disable-rofiles-fuse "$@" ;;
+esac
+WRAP
+    chmod +x "$tools/flatpak-builder"
+    export PATH="$tools:$PATH"
+}
+
+flatpak_bundle() {
+    flatpak_builder
+    $BRIEFCASE build linux flatpak --update --update-requirements --no-input
+    $BRIEFCASE package linux flatpak --no-input --adhoc-sign
+}
+
 deb() {
     $BRIEFCASE build linux system --update --update-requirements --no-input
     $BRIEFCASE package linux system --no-input --adhoc-sign
@@ -45,7 +72,8 @@ appimage() {
 case "${1:-}" in
     deb) deb ;;
     appimage) appimage ;;
+    flatpak) flatpak_bundle ;;
     run-deb) $BRIEFCASE run linux system --update --no-input ;;
-    all) deb; appimage ;;
-    *) echo "usage: $0 {deb|appimage|run-deb|all}" >&2; exit 2 ;;
+    all) deb; appimage; flatpak_bundle ;;
+    *) echo "usage: $0 {deb|appimage|flatpak|run-deb|all}" >&2; exit 2 ;;
 esac
