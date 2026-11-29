@@ -10,7 +10,7 @@ dialog; tests replace it.
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFontComboBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -32,6 +33,8 @@ from rigidforge.app import settings as app_settings
 from rigidforge.app.joints import JointDefaults
 from rigidforge.app.settings import (
     APPLICATION,
+    FONT_LABELS,
+    FONT_SIZE_RANGE,
     JOINT_GLYPH_LABELS,
     LOOK_LABELS,
     MAX_AUTOSAVE_SECONDS,
@@ -248,6 +251,27 @@ class SettingsDialog(QDialog):
             "Both follow the desktop's light or dark mode, accent colour, font and icons"
         )
         form.addRow("Look", self.look)
+        desktop = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
+        self.font_choice = QComboBox()
+        self.font_choice.setObjectName("settings_font")
+        for key, label in FONT_LABELS.items():
+            if key == "desktop":
+                label = f"{label} ({desktop.family()} {desktop.pointSizeF():g} pt)"
+            self.font_choice.addItem(label, key)
+        self.font_choice.setToolTip("The font of menus, panels and dialogs")
+        form.addRow("Interface font", self.font_choice)
+        self.font_family = QFontComboBox()
+        self.font_family.setObjectName("settings_font_family")
+        self.font_size = QDoubleSpinBox()
+        self.font_size.setObjectName("settings_font_size")
+        self.font_size.setRange(*FONT_SIZE_RANGE)
+        self.font_size.setDecimals(1)
+        self.font_size.setSingleStep(0.5)
+        self.font_size.setSuffix(" pt")
+        font_row = QHBoxLayout()
+        font_row.addWidget(self.font_family, 1)
+        font_row.addWidget(self.font_size)
+        form.addRow("Custom font", font_row)
         self.tabs.addTab(appearance, "Appearance")
 
         self.buttons = QDialogButtonBox(
@@ -263,6 +287,7 @@ class SettingsDialog(QDialog):
 
         self.headlight.toggled.connect(self._update_enabled)
         self.selection_style.currentIndexChanged.connect(self._update_enabled)
+        self.font_choice.currentIndexChanged.connect(self._update_enabled)
         self._colour: Rgb = settings.view.selection_colour
         self.set_settings(settings)
 
@@ -293,6 +318,10 @@ class SettingsDialog(QDialog):
         self.workers.setValue(settings.workers)
         self.recent.setValue(settings.recent_count)
         self.look.setCurrentIndex(max(0, self.look.findData(settings.look)))
+        self.font_choice.setCurrentIndex(max(0, self.font_choice.findData(settings.font)))
+        self._family, self._size = settings.font_family, settings.font_size
+        self.font_family.setCurrentFont(QFont(settings.font_family))
+        self.font_size.setValue(settings.font_size)
         self.autosave.setValue(settings.autosave_seconds)
         self.detail.setCurrentIndex(max(0, self.detail.findData(settings.export_mesh_detail)))
         self.urdf_mesh.setCurrentIndex(
@@ -301,6 +330,7 @@ class SettingsDialog(QDialog):
         self._update_enabled()
 
     def settings(self) -> Settings:
+        custom = self.font_choice.currentData() == "custom"
         view = ViewOptions(
             show_edges=self.show_edges.isChecked(),
             edge_width=self.edge_width.value(),
@@ -329,6 +359,11 @@ class SettingsDialog(QDialog):
             workers=self.workers.value(),
             recent_count=self.recent.value(),
             look=self.look.currentData(),
+            font="custom" if custom else "desktop",
+            # with the desktop font, keep the custom one as stored (a family this machine
+            # lacks would otherwise come back as the nearest one it has)
+            font_family=self.font_family.currentFont().family() if custom else self._family,
+            font_size=self.font_size.value() if custom else self._size,
         )
 
     @staticmethod
@@ -356,6 +391,9 @@ class SettingsDialog(QDialog):
     def _update_enabled(self) -> None:
         self.intensity.setEnabled(self.headlight.isChecked())
         self.tint.setEnabled(self.selection_style.currentData() == "tint_outline")
+        custom = self.font_choice.currentData() == "custom"
+        self.font_family.setEnabled(custom)
+        self.font_size.setEnabled(custom)
 
 
 def _ordered(a: float, b: float) -> tuple[float, float]:

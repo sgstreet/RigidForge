@@ -92,7 +92,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 1 | Packaging spike | DONE (commit "M4 task 1: packaging spike") |
 | 2 | Briefcase config, build and run scripts | DONE (needs GUI check) (commit 8caac21) |
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
-| 4 | Clean-machine test | DONE (needs GUI check) (commit "M4 task 4: clean-machine test") |
+| 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
 | 5 | Migration tests, crash recovery, performance | TODO |
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`) |
 | 7 | Icons and splash screen | TODO (-> 2) |
@@ -205,6 +205,13 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### Interface font setting (2026-11-28, user request)
+
+- [ ] Edit > Settings > Appearance: Interface font shows "Desktop font (Ubuntu Sans 11 pt)"; the family and size fields are greyed out.
+- [ ] Choose Custom: the fields start at Sans Serif 9 pt; OK changes menus, panels, the tree and the property fields at once, with no clipped text (position and orientation fields, sliders, tabs).
+- [ ] Reopen the app: the custom font stays. Switch back to Desktop font: Ubuntu Sans 11 returns.
+- [ ] Same in the AppImage (after the GLib fix, it shows the orange accent).
 
 ### M4 task 4: in the clean VM (`ubuntu26.04`)
 
@@ -790,3 +797,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M4 task 3 (bundling gaps, licence notices) done: `rigidforge.app.notices` and `rforge licences` build the third-party notices from the bundle's own metadata (55 components with licence texts in both packages; shipped LGPL-3.0/GPL-3.0, OCCT LGPL-2.1 and exception, OCP Apache-2.0 and PyOpenGL texts for the four wheels without one; AppImage `usr/lib` listed); the AppImage launcher `exec`s Python, so SIGTERM now closes it cleanly. Both packages rebuilt and checked. Next: task 4 (clean-machine VM), which needs the user's VM.
 - 2026-11-28: M4 task 4 started (VM `ubuntu26.04`, found at 10.0.0.35 by its MAC); `scripts/vm-test.sh` and `scripts/package_smoke.py` written (AppImage exports match the source tree byte for byte here). Paused: the VM has no SSH server. Work left uncommitted, task IN PROGRESS.
 - 2026-11-28: M4 task 4 (clean-machine test) done in the `ubuntu26.04` VM over SSH: `apt install` of the `.deb` pulled in its missing libraries; installed `.deb` and AppImage both export a source-built project byte for byte as the source tree (23 files), checks and notices (55) pass, and the GUI opens, loads geometry and closes cleanly on SIGTERM in the VM's Wayland session. The AppImage runs with FUSE 3 only. Packages rebuilt (the earlier ones predated the task 3 notices fix). Needs the GUI checklist in the VM.
+- 2026-11-28: user: the AppImage's highlight is blue, not the desktop's orange (and its font differs). Cause: linuxdeploy bundled AlmaLinux 9's GLib, which broke Qt's GTK3 theme plugin once QtDBus was imported. Fixed by excluding the GLib family from linuxdeploy (`LINUXDEPLOY_EXCLUDED_LIBRARIES` in the build image); AppImage rebuilt and checked here and in the VM (orange, Ubuntu Sans 11). Uncommitted, awaiting the user.
+- 2026-11-28: user: add a setting for the compact font. Edit > Settings > Appearance > Interface font: Desktop font (default) or Custom (family and size, starting at Sans Serif 9 pt). Uncommitted, with the GLib fix; needs GUI check (checklist added).

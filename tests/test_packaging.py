@@ -49,3 +49,11 @@ def test_usd_plugin_path_is_set_only_inside_an_appimage(tmp_path: Path) -> None:
     assert found.name == "pluginfo" and found.is_dir()
     mine = {**base, "APPDIR": str(tmp_path), "PXR_PLUGINPATH_NAME": "/custom"}
     assert _plugin_path(mine) == "/custom"  # the user's own setting is kept
+
+
+def test_appimage_leaves_glib_to_the_desktop() -> None:
+    appimage = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["linux"]["appimage"]
+    extra = appimage["dockerfile_extra_content"]
+    assert "LINUXDEPLOY_EXCLUDED_LIBRARIES" in extra
+    for lib in ("glib", "gobject", "gio", "gmodule", "gthread"):
+        assert f"lib{lib}-2.0.so*" in extra

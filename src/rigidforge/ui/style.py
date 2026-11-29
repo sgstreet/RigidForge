@@ -22,7 +22,7 @@ The viewport's own colours live in ``rigidforge.app.theme``.
 from pathlib import Path
 
 from PySide6.QtCore import QLoggingCategory
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
 LOGGING_RULES = (
@@ -405,3 +405,22 @@ def set_look(app: QApplication, look: str, force: bool = False) -> None:
 def _reapply(app: QApplication) -> None:
     look = app.property(LOOK_PROPERTY)
     set_look(app, look if isinstance(look, str) else "gnome", force=True)
+
+
+def interface_font(font: str, family: str, size: float) -> QFont:
+    """The interface font for the ``font`` setting: the desktop's (from the platform theme,
+    through the XDG desktop portal), or ``family`` at ``size`` points."""
+    if font != "custom":
+        return QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
+    chosen = QFont(family)
+    chosen.setPointSizeF(size)
+    return chosen
+
+
+def set_font(app: QApplication, font: str, family: str, size: float) -> None:
+    """Switch the interface font, then rebuild the stylesheet so styled widgets take it."""
+    chosen = interface_font(font, family, size)
+    if app.font() == chosen:
+        return
+    app.setFont(chosen)
+    _reapply(app)

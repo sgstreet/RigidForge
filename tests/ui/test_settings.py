@@ -20,7 +20,7 @@ from rigidforge.ui.settings import (
     save_settings,
     settings_store,
 )
-from rigidforge.ui.style import PANELS, gnome_stylesheet
+from rigidforge.ui.style import PANELS, gnome_stylesheet, interface_font
 
 pytestmark = pytest.mark.gui
 
@@ -46,6 +46,9 @@ CHANGED = Settings(
     density=1270.0,
     workers=1,
     look="fusion",
+    font="custom",
+    font_family="Sans Serif",
+    font_size=10.5,
 )
 
 
@@ -113,11 +116,13 @@ def test_settings_action_applies_and_keeps_the_choice(
     assert window.worker.max_workers == 1
     app = QApplication.instance()
     assert isinstance(app, QApplication) and app.styleSheet() == PANELS  # plain Fusion look
+    assert app.font().family() == "Sans Serif" and app.font().pointSizeF() == 10.5
     assert load_settings() == CHANGED
     defaults = window.exporter.default_settings()
     assert (defaults.mesh_detail, defaults.urdf_visual_format) == ("coarse", "stl")
     window.apply_settings(Settings())
     assert app.styleSheet() == gnome_stylesheet(app.palette())
+    assert app.font() == interface_font("desktop", "", 0.0)  # back to the desktop's font
     assert window.files.timer.isActive() and window.files.timer.interval() == 30_000
 
 
@@ -208,3 +213,18 @@ def test_dialog_offers_three_projections(qtbot: QtBot) -> None:
     assert dialog.settings().view.projection == "ortho_faces"
     dialog.projection.setCurrentIndex(dialog.projection.findData("perspective"))
     assert dialog.settings().view.projection == "perspective"
+
+
+def test_the_custom_font_fields_follow_the_choice(qtbot: QtBot) -> None:
+    dialog = SettingsDialog(Settings())
+    qtbot.addWidget(dialog)
+    assert dialog.font_choice.currentData() == "desktop"
+    assert dialog.font_choice.currentText().startswith("Desktop font (")
+    assert not dialog.font_family.isEnabled() and not dialog.font_size.isEnabled()
+    dialog.font_choice.setCurrentIndex(dialog.font_choice.findData("custom"))
+    assert dialog.font_family.isEnabled() and dialog.font_size.isEnabled()
+    chosen = dialog.settings()
+    assert (chosen.font, chosen.font_family, chosen.font_size) == ("custom", "Sans Serif", 9.0)
+    dialog.font_size.setValue(12.0)
+    dialog.font_choice.setCurrentIndex(dialog.font_choice.findData("desktop"))
+    assert dialog.settings() == Settings()  # the stored custom font is kept as it was

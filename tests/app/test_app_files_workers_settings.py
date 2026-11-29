@@ -148,10 +148,14 @@ def test_settings_in_a_json_store(tmp_path: Path) -> None:
         view=ViewOptions(show_edges=False, selection_colour=(1.0, 0.5, 0.0)),
         recent_count=3,
         look="fusion",
+        font="custom",
+        font_family="Noto Serif",
+        font_size=10.5,
     )
     save_settings(changed, store)
     back = load_settings(JsonSettingsStore(path))
     assert back.view.show_edges is False and (back.recent_count, back.look) == (3, "fusion")
+    assert (back.font, back.font_family, back.font_size) == ("custom", "Noto Serif", 10.5)
     assert colour_name(back.view.selection_colour) == colour_name((1.0, 0.5, 0.0)) == "#ff8000"
     assert colour_name((0.1, 0.85, 1.0)) == "#1ad9ff"  # as QColor.fromRgbF(...).name()
     store = JsonSettingsStore(path)
@@ -160,6 +164,9 @@ def test_settings_in_a_json_store(tmp_path: Path) -> None:
     assert [p.name for p in recent_projects(store)] == ["d", "c", "a"]
     path.write_text('{"look": "aqua"}')
     assert load_settings(JsonSettingsStore(path)).look == "gnome"  # unknown look: default
+    path.write_text('{"font": "comic", "font_family": "", "font_size": 99}')
+    odd = load_settings(JsonSettingsStore(path))  # unknown or out of range: defaults
+    assert (odd.font, odd.font_family, odd.font_size) == ("desktop", "Sans Serif", 9.0)
     path.write_text("not json")
     assert load_settings(JsonSettingsStore(path)) == Settings()  # unreadable: defaults
 

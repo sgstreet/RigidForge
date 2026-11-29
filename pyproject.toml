@@ -115,7 +115,11 @@ linuxdeploy_plugins = []
 template = "build/templates/briefcase-linux-appimage-template"
 # Briefcase 0.4.7 runs pip in Docker as the host's /usr/bin/python3.14 (the Python that
 # runs Briefcase, see scripts/package.sh): point that path at the bundle's own Python.
+# linuxdeploy must not bundle the build image's GLib (AlmaLinux 9): once a PySide6 module loads
+# it, Qt's GTK3 theme plugin fails against the desktop's newer GObject ("undefined symbol:
+# g_dir_unref"), and the app loses the desktop's accent colour, font and colour scheme.
 dockerfile_extra_content = """
+ENV LINUXDEPLOY_EXCLUDED_LIBRARIES="libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libgthread-2.0.so*"
 USER root
 RUN ln -sf /app/RigidForge.AppDir/usr/python/bin/python3.14 /usr/bin/python3.14
 USER brutus

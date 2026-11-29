@@ -109,7 +109,7 @@ from rigidforge.ui.settings import (
     save_settings,
 )
 from rigidforge.ui.shortcuts_dialog import ShortcutsDialog, menu_actions
-from rigidforge.ui.style import set_look
+from rigidforge.ui.style import set_font, set_look
 from rigidforge.ui.validation_panel import ValidationPanel
 from rigidforge.ui.view_state import ViewState
 from rigidforge.ui.worker import WorkerService
@@ -623,6 +623,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             set_look(app, settings.look)
+            set_font(app, settings.font, settings.font_family, settings.font_size)
 
     def choose_export_settings(
         self, settings: ExportSettings, issues: list[str], blocked: bool

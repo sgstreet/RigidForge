@@ -106,6 +106,17 @@ LOOK_LABELS = {
 }
 """The application look (M2 task 28); both follow the desktop's light/dark mode, accent
 colour, font and icon theme."""
+FONT_LABELS = {
+    "desktop": "Desktop font",
+    "custom": "Custom",
+}
+"""The interface font (2026-11-28, at the user's request): the desktop's own (through the XDG
+desktop portal), or a family and size of the user's choosing."""
+CUSTOM_FONT_FAMILY = "Sans Serif"
+CUSTOM_FONT_SIZE = 9.0
+"""Where a custom font starts: Qt's own default, compact beside GNOME's 11 pt (the font the
+AppImage showed while it could not read the desktop's settings, which the user liked)."""
+FONT_SIZE_RANGE = (6.0, 32.0)
 JOINT_GLYPH_LABELS = {
     "frame_axis": "Frame and motion axis",
     "axis": "Motion axis only (frame when selected)",
@@ -136,6 +147,12 @@ class Settings:
     """How many projects File > Open Recent keeps (M2 task 23)."""
     look: str = "gnome"
     """The application look, a key of ``LOOK_LABELS`` (M2 task 28)."""
+    font: str = "desktop"
+    """The interface font, a key of ``FONT_LABELS``."""
+    font_family: str = CUSTOM_FONT_FAMILY
+    """The custom font's family (used when ``font`` is ``"custom"``)."""
+    font_size: float = CUSTOM_FONT_SIZE
+    """The custom font's size in points (used when ``font`` is ``"custom"``)."""
 
 
 def _bool(value: object, default: bool) -> bool:
@@ -229,7 +246,15 @@ def load_settings(store: SettingsStore) -> Settings:
         workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
         recent_count=int(_float(store.value("recent_count"), d.recent_count, 1, MAX_RECENT)),
         look=_choice(store.value("look"), LOOK_LABELS, d.look),
+        font=_choice(store.value("font"), FONT_LABELS, d.font),
+        font_family=_family(store.value("font_family"), d.font_family),
+        font_size=_float(store.value("font_size"), d.font_size, *FONT_SIZE_RANGE),
     )
+
+
+def _family(value: object, default: str) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    return text if 0 < len(text) <= 200 else default
 
 
 def _projection(store: SettingsStore, default: str) -> str:
@@ -273,6 +298,9 @@ def save_settings(settings: Settings, store: SettingsStore) -> None:
     store.setValue("workers", settings.workers)
     store.setValue("recent_count", settings.recent_count)
     store.setValue("look", settings.look)
+    store.setValue("font", settings.font)
+    store.setValue("font_family", settings.font_family)
+    store.setValue("font_size", settings.font_size)
     store.sync()
 
 
