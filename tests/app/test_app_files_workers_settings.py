@@ -152,12 +152,14 @@ def test_settings_in_a_json_store(tmp_path: Path) -> None:
         font_family="Noto Serif",
         font_size=10.5,
         splash=False,
+        splash_seconds=2.5,
     )
     save_settings(changed, store)
     back = load_settings(JsonSettingsStore(path))
     assert back.view.show_edges is False and (back.recent_count, back.look) == (3, "fusion")
     assert (back.font, back.font_family, back.font_size) == ("custom", "Noto Serif", 10.5)
-    assert back.splash is False
+    assert back.splash is False and back.splash_seconds == 2.5
+    assert Settings().splash_seconds == 5.0
     assert colour_name(back.view.selection_colour) == colour_name((1.0, 0.5, 0.0)) == "#ff8000"
     assert colour_name((0.1, 0.85, 1.0)) == "#1ad9ff"  # as QColor.fromRgbF(...).name()
     store = JsonSettingsStore(path)

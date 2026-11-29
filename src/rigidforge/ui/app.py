@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 from rigidforge import __version__
 from rigidforge.app.action_log import start_session_log
 from rigidforge.ui.branding import (
-    close_splash,
+    finish_splash,
     set_desktop_file_name,
     set_identity,
     show_splash,
@@ -108,14 +108,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     set_identity(app)
-    if load_settings().splash:
+    settings = load_settings()
+    if settings.splash:
         show_splash(app)
         splash_message("Building the window")
     log_path = start_session_log()
     window = MainWindow(project.resolve() if project is not None else None)
     window.log(f"Action log: {log_path}")
-    window.show()
-    close_splash(window)
+    finish_splash(window, settings.splash_seconds)
     bridge = SignalBridge(window.quit_quietly, parent=window)
     try:
         return app.exec()

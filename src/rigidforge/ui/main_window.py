@@ -1278,7 +1278,7 @@ class MainWindow(QMainWindow):
             return
         part_id, face_id, info = picked
         making = self.joint_mode or self.origin_mode is not None
-        self.viewport.show_face(part_id, face_id, info, normal=making)
+        self.viewport.show_face(part_id, face_id, info, aid=making)
         name = self.document.display_name(part_id)
         self.statusBar().showMessage(f"{name}, face {face_id}: {describe_face(info)}")
 

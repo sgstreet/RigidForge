@@ -117,6 +117,9 @@ CUSTOM_FONT_SIZE = 9.0
 """Where a custom font starts: Qt's own default, compact beside GNOME's 11 pt (the font the
 AppImage showed while it could not read the desktop's settings, which the user liked)."""
 FONT_SIZE_RANGE = (6.0, 32.0)
+SPLASH_SECONDS = 5.0
+"""How long the splash screen stays up at least (user request, 2026-11-29)."""
+SPLASH_RANGE = (0.0, 30.0)
 JOINT_GLYPH_LABELS = {
     "frame_axis": "Frame and motion axis",
     "axis": "Motion axis only (frame when selected)",
@@ -155,6 +158,8 @@ class Settings:
     """The custom font's size in points (used when ``font`` is ``"custom"``)."""
     splash: bool = True
     """Show the splash screen while the window builds (M4 task 7)."""
+    splash_seconds: float = SPLASH_SECONDS
+    """The least time the splash stays up; the window appears when it closes."""
 
 
 def _bool(value: object, default: bool) -> bool:
@@ -252,6 +257,7 @@ def load_settings(store: SettingsStore) -> Settings:
         font_family=_family(store.value("font_family"), d.font_family),
         font_size=_float(store.value("font_size"), d.font_size, *FONT_SIZE_RANGE),
         splash=_bool(store.value("splash"), d.splash),
+        splash_seconds=_float(store.value("splash_seconds"), d.splash_seconds, *SPLASH_RANGE),
     )
 
 
@@ -305,6 +311,7 @@ def save_settings(settings: Settings, store: SettingsStore) -> None:
     store.setValue("font_family", settings.font_family)
     store.setValue("font_size", settings.font_size)
     store.setValue("splash", settings.splash)
+    store.setValue("splash_seconds", settings.splash_seconds)
     store.sync()
 
 

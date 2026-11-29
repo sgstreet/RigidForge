@@ -111,7 +111,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; last: -> 8, 9) |
 | 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
 | 8 | Flatpak | DONE (needs GUI check) (commit 5c5253b) |
-| 9 | UI bug fixes | DONE (needs GUI check) (commit "M4 task 9: UI bug fixes") |
+| 9 | UI bug fixes | DONE (needs GUI check) (commit 053bce5) |
 
 ## M3 status
 
@@ -228,7 +228,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] A thin line runs under the menu bar, in light and dark mode and in both looks (Edit > Settings > Appearance).
 - [ ] "Project", the selected tab ("Properties") and the tree's headings ("Links (4)", "Joints (3)") look the same in font, size and weight; still so after changing the interface font in Settings.
 - [ ] Open the hexapod leg with nothing selected and click empty space around the model several times: nothing is selected and no arrow appears. Clicking a part still selects it and highlights the face.
-- [ ] Clicking a flat face to select a part shows no normal arrow; a round face still shows its axis line. Ctrl+J, then pick flat faces: the arrows show; Esc removes them. Add Joint Origin on a flat face shows the arrow too.
+- [ ] Clicking a face to select a part shows no normal arrow (flat face) and no axis line (round face). Ctrl+J, then pick faces: the arrows and axis lines show; Esc removes them. Add Joint Origin on a face shows them too.
 
 ### M4 task 8: the Flatpak (installed for your user here and in the VM)
 
@@ -243,6 +243,7 @@ Run these on your Wayland desktop and note any failure here (or tell a session).
 - [ ] Start it: the splash (logo on dark steel in dark mode, on off-white in light mode) shows "Building the window…" and, with a project, "Opening <name>…", and closes as the window appears; start-up is not slower than before.
 - [ ] Start it on a project another RigidForge holds open (or with an untitled project left for recovery): the question is not hidden behind the splash.
 - [ ] Edit > Settings > Appearance > untick "Show the splash screen at start": the next start shows no splash.
+- [ ] Splash screen time (default 5 s): the splash stays up that long, then the window appears; a click on the splash shows the window at once; 0 s shows the window as soon as it is built.
 - [ ] Help > About RigidForge: the logo suits the theme, the version reads 0.1.0, the link opens the GitHub page, and Third-Party Licences shows the notices.
 - [ ] From the source tree (`uv run rforge-gui`) and the AppImage: the window works as before (they show the generic dock icon until the AppImage is integrated into the desktop).
 
@@ -854,3 +855,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-29: M4 task 8 (Flatpak) done: freedesktop 26.08 runtime, app ID as the `.deb`, Wayland with X11 fallback, GPU, home folder, no network or sound; built with Flathub's org.flatpak.Builder (installed for the user, through a wrapper without rofiles-fuse); export byte-identical to the source tree here and in the clean VM (Flatpak from apt, runtime from Flathub); GUI starts workers, loads geometry, gets the desktop's accent and app ID, closes cleanly on SIGTERM to the app. Needs GUI check (checklist added).
 - 2026-11-29: next is task 9 (UI bug fixes; task 6 waits on it). Paused: the user's list of GUI problems is needed. Nothing started; the uncommitted line is task 8's commit hash.
 - 2026-11-29: M4 task 9 (UI bug fixes, the user's five items) done: View menu panel toggles removed; line under the menu bar; one heading weight for panel titles, the selected tab and tree headings; empty-space clicks no longer pick a part (the picker's tolerance accepted far-off triangles; exact picks now, checked against a ray cast on the hexapod leg); normal arrow only while making a joint or joint origin. Needs GUI check (checklist added). Next: task 6 (release).
+- 2026-11-29: task 9 follow-up (user): a round face's axis line also shows only while making a joint or joint origin.
+- 2026-11-29: user request: a configurable splash screen time (Settings > Appearance, default 5 s); the window appears when the splash closes.

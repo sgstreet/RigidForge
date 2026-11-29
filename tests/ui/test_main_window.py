@@ -254,6 +254,12 @@ def test_picked_face_is_described_in_world_coordinates(qtbot: QtBot) -> None:
     assert world.origin == pytest.approx(expected.origin)
     assert world.direction == pytest.approx(expected.direction)
     assert "cylinder r" in window.statusBar().currentMessage()
+    assert window.viewport.face_aid is None  # selecting: no axis line (M4 task 9)
+    window._set_joint_mode(True)
+    window._set_picked_face(window.picked_face)
+    assert window.viewport.face_aid is not None  # making a joint: the axis line
+    window.cancel_joint()
+    window._on_viewport_clicked(Pick(part.id, face.index, (0, 0, 0)), False)
     window.selection.clear()  # deselecting in the tree drops the picked face
     assert window.picked_face is None and window.viewport.shown_face is None
 
@@ -276,8 +282,8 @@ def test_plane_pick_uses_the_clicked_point(qtbot: QtBot) -> None:
 
 
 def test_the_normal_arrow_shows_only_while_making_a_joint(qtbot: QtBot) -> None:
-    """M4 task 9, item 5: a plane picked to select a part shows no normal arrow; while a
-    joint or joint origin is being made it does."""
+    """M4 task 9, item 5: a plane picked to select a part shows no normal arrow (nor a round
+    face its axis line; tested above); while a joint or joint origin is being made it does."""
     from rigidforge.importers.faces import SurfaceKind
     from rigidforge.viewport.widget import Pick
 

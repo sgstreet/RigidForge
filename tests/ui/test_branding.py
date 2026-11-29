@@ -1,12 +1,13 @@
 """Icon, splash screen and About box (M4 task 7), headless (pixels are not checked)."""
 
+import time
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
@@ -89,9 +90,36 @@ def test_about_shows_the_version_and_the_licences(qtbot: QtBot) -> None:
     assert about.show_licences() is licences  # one licences window
 
 
-def test_the_splash_can_be_turned_off(qtbot: QtBot) -> None:
+def test_the_splash_can_be_turned_off_or_timed(qtbot: QtBot) -> None:
     dialog = SettingsDialog(Settings())
     qtbot.addWidget(dialog)
-    assert dialog.splash.isChecked()
+    assert dialog.splash.isChecked() and dialog.splash_seconds.value() == 5.0
+    dialog.splash_seconds.setValue(1.5)
+    assert dialog.settings() == Settings(splash_seconds=1.5)
     dialog.splash.setChecked(False)
-    assert dialog.settings() == Settings(splash=False)
+    assert not dialog.splash_seconds.isEnabled()
+    assert dialog.settings() == Settings(splash=False, splash_seconds=1.5)
+
+
+def test_the_window_appears_when_the_splash_time_is_up(qtbot: QtBot) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    splash = branding.show_splash(_app())
+    splash.shown_at = time.monotonic()  # timed from here, however slow the set-up was
+    wait = branding.finish_splash(window, 0.5)
+    assert 0.0 < wait <= 0.5 and not window.isVisible()  # built behind the splash
+    assert branding.current_splash() is not None
+    qtbot.waitUntil(window.isVisible, timeout=3000)
+    assert branding.current_splash() is None
+
+
+def test_a_click_on_the_splash_or_no_splash_shows_the_window_at_once(qtbot: QtBot) -> None:
+    splash = branding.show_splash(_app())
+    window = MainWindow()
+    qtbot.addWidget(window)
+    assert branding.finish_splash(window, 30.0) > 0.0
+    qtbot.mouseClick(splash, Qt.MouseButton.LeftButton)
+    assert window.isVisible() and branding.current_splash() is None
+    other = MainWindow()
+    qtbot.addWidget(other)
+    assert branding.finish_splash(other, 30.0) == 0.0 and other.isVisible()  # no splash

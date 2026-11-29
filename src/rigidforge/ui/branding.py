@@ -13,15 +13,19 @@ background. Briefcase installs the same PNGs as the desktop entry's icon
   the name of the entry the packages install.
 - **Splash screen:** ``show_splash`` while the window builds and a project opens; it shows
   status lines and closes when the window appears (``close_splash``). Edit > Settings can
-  turn it off. One splash at a time, kept here, so a question at start-up
-  (``MainWindow.ask``) can close it first instead of hiding behind it.
+  turn it off and set the least time it stays up (``finish_splash``: the window, built
+  behind it, appears when it closes, since Wayland ignores "stay on top" and a window shown
+  sooner would cover it; a click on the splash closes it at once). One splash at a time,
+  kept here, so a question at start-up (``MainWindow.ask``) can close it first instead of
+  hiding behind it.
 """
 
 import os
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QMouseEvent, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QSplashScreen, QWidget
 
@@ -34,7 +38,22 @@ OFF_WHITE = "#F1F4F7"
 SPLASH_WIDTH = 560
 """The splash's width in device-independent pixels."""
 
-_splash: QSplashScreen | None = None
+
+class SplashScreen(QSplashScreen):
+    """A splash that reports a click (which closes it, as ``QSplashScreen`` does)."""
+
+    clicked = Signal()
+
+    def __init__(self, pixmap: QPixmap) -> None:
+        super().__init__(pixmap)
+        self.shown_at = time.monotonic()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        super().mousePressEvent(event)
+        self.clicked.emit()
+
+
+_splash: SplashScreen | None = None
 
 
 def app_icon() -> QIcon:
@@ -102,14 +121,14 @@ def logo_pixmap(width: int, dark: bool, background: bool, ratio: float = 1.0) ->
     return pixmap
 
 
-def show_splash(app: QApplication) -> QSplashScreen:
+def show_splash(app: QApplication) -> SplashScreen:
     """Show the splash: the logo on its own background, dark or light as the desktop."""
     global _splash
     close_splash()
     dark = is_dark(app)
     screen = app.primaryScreen()
     ratio = screen.devicePixelRatio() if screen is not None else 1.0
-    splash = QSplashScreen(logo_pixmap(SPLASH_WIDTH, dark, background=True, ratio=ratio))
+    splash = SplashScreen(logo_pixmap(SPLASH_WIDTH, dark, background=True, ratio=ratio))
     splash.setObjectName("splash")
     _splash = splash
     splash.show()
@@ -117,7 +136,7 @@ def show_splash(app: QApplication) -> QSplashScreen:
     return splash
 
 
-def current_splash() -> QSplashScreen | None:
+def current_splash() -> SplashScreen | None:
     return _splash
 
 
@@ -134,6 +153,32 @@ def splash_message(text: str) -> None:
     )
     if app is not None:
         app.processEvents()
+
+
+def finish_splash(window: QWidget, seconds: float) -> float:
+    """Show ``window`` and close the splash once it has been up ``seconds`` (at once if
+    longer, if there is no splash, or when the splash is clicked). Returns the wait in
+    seconds."""
+    splash = _splash
+    wait = 0.0 if splash is None else max(0.0, seconds - (time.monotonic() - splash.shown_at))
+    done = False
+
+    def finish() -> None:
+        nonlocal done
+        if done:
+            return
+        done = True
+        window.show()
+        if current_splash() is splash:
+            close_splash(window)
+
+    if splash is None or wait <= 0.0:
+        finish()
+        return 0.0
+    splash_message("Ready")
+    splash.clicked.connect(finish)
+    QTimer.singleShot(round(wait * 1000), window, finish)
+    return wait
 
 
 def close_splash(window: QWidget | None = None) -> None:

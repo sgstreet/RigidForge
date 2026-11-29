@@ -46,6 +46,7 @@ from rigidforge.app.settings import (
     PROJECTION_LABELS,
     ROTATE_STYLE_LABELS,
     SELECTION_STYLE_LABELS,
+    SPLASH_RANGE,
     Settings,
     SettingsStore,
     colour_name,
@@ -275,6 +276,17 @@ class SettingsDialog(QDialog):
         self.splash = QCheckBox("Show the splash screen at start")
         self.splash.setObjectName("settings_splash")
         form.addRow("", self.splash)
+        self.splash_seconds = QDoubleSpinBox()
+        self.splash_seconds.setObjectName("settings_splash_seconds")
+        self.splash_seconds.setRange(*SPLASH_RANGE)
+        self.splash_seconds.setDecimals(1)
+        self.splash_seconds.setSingleStep(0.5)
+        self.splash_seconds.setSuffix(" s")
+        self.splash_seconds.setToolTip(
+            "The least time the splash stays up; the window appears when it closes "
+            "(a click on the splash closes it sooner)"
+        )
+        form.addRow("Splash screen time", self.splash_seconds)
         self.tabs.addTab(appearance, "Appearance")
 
         self.buttons = QDialogButtonBox(
@@ -291,6 +303,7 @@ class SettingsDialog(QDialog):
         self.headlight.toggled.connect(self._update_enabled)
         self.selection_style.currentIndexChanged.connect(self._update_enabled)
         self.font_choice.currentIndexChanged.connect(self._update_enabled)
+        self.splash.toggled.connect(self._update_enabled)
         self._colour: Rgb = settings.view.selection_colour
         self.set_settings(settings)
 
@@ -324,6 +337,7 @@ class SettingsDialog(QDialog):
         self.font_choice.setCurrentIndex(max(0, self.font_choice.findData(settings.font)))
         self._family, self._size = settings.font_family, settings.font_size
         self.splash.setChecked(settings.splash)
+        self.splash_seconds.setValue(settings.splash_seconds)
         self.font_family.setCurrentFont(QFont(settings.font_family))
         self.font_size.setValue(settings.font_size)
         self.autosave.setValue(settings.autosave_seconds)
@@ -369,6 +383,7 @@ class SettingsDialog(QDialog):
             font_family=self.font_family.currentFont().family() if custom else self._family,
             font_size=self.font_size.value() if custom else self._size,
             splash=self.splash.isChecked(),
+            splash_seconds=self.splash_seconds.value(),
         )
 
     @staticmethod
@@ -399,6 +414,7 @@ class SettingsDialog(QDialog):
         custom = self.font_choice.currentData() == "custom"
         self.font_family.setEnabled(custom)
         self.font_size.setEnabled(custom)
+        self.splash_seconds.setEnabled(self.splash.isChecked())
 
 
 def _ordered(a: float, b: float) -> tuple[float, float]:
