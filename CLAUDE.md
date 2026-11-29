@@ -10,15 +10,13 @@ Licence: MPL-2.0.
 
 ## Open items (ask before building on these)
 
-These are unresolved in the design doc (section 8). Do not treat them as settled; ask the user first.
+None are open now (design doc section 8). Ask the user before building on anything the design doc marks as proposed.
 
-- **Isaac Sim 6.2** is the target (user, 2026-11-28; first given as 6.3, which was a mistake). M3 task 1 pins it in a constants file and confirms the 6.2.0 general release matches the installed 6.2.0-rc.14's layout. The USD exporter already follows 6.2 (design doc section 7, "USD exporter").
+Settled on 2026-11-28 (user, pinned by M3 task 1): **Isaac Sim 6.2.0** is the USD target (`exporters.usd.ISAAC_SIM_VERSION`). The 6.2.0 release is the same build as 6.2.0-rc.14 (52805). It is installed at `/home/stephen/Workspace/isaac-sim`; set `ISAAC_PATH` there for the `isaac` tests.
 
 Settled on 2026-11-28 (user): the xacro import semantics (design doc section 5: one-way import, copy meshes into `assets/`, keep the original xacro and expanded URDF as provenance; the import is not in M3 but enhancement issue sgstreet/RigidForge#5) and the CAD re-import matching and change-report rules (section 7). Build them as written there.
 
-Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed:
-
-- the exact Isaac Sim GA version and layer conventions
+Items the doc marks **(verify)** must be checked against primary sources when you reach them, not assumed. Verified on 2026-11-28 (M3 task 1, design doc sections 6 item 14 and 8): the Isaac Sim GA version (6.2.0, build 52805) and its USD layer conventions.
 
 Verified on 2026-11-15 (see the spike findings in design doc section 6): the OCCT STEP unit setting and the MuJoCo 4.0 Python API. Verified on 2026-11-17 (section 6, item 11): `usd-core` does not conflict with PySide6 + pyvistaqt on Wayland, and the vtk wheel renders through the Qt-owned OpenGL context. Under `QT_QPA_PLATFORM=offscreen` the viewport widget cannot render, so headless tests must not assert on its pixels. Note: call `STEPControl_Controller.Init_s()` before setting `xstep.cascade.unit`, or the setting is silently ignored.
 

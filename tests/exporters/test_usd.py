@@ -32,7 +32,12 @@ from rigidforge.core.model import (
 )
 from rigidforge.core.transforms import quat_from_rotation, rotation_from_quat, rotation_from_rpy
 from rigidforge.exporters.common import MeshRef
-from rigidforge.exporters.usd import UsdExportError, export_usd
+from rigidforge.exporters.usd import (
+    ISAAC_SIM_BUILD,
+    ISAAC_SIM_VERSION,
+    UsdExportError,
+    export_usd,
+)
 from rigidforge.physics.inertia import MassProperties, solid_box, solid_cylinder
 
 U: Any = Usd
@@ -147,6 +152,9 @@ def test_links_joints_and_masses_match_the_model(tmp_path: Path) -> None:
     assert G.GetStageMetersPerUnit(stage) == 1.0 and G.GetStageUpAxis(stage) == "Z"
     assert P.GetStageKilogramsPerUnit(stage) == 1.0
     assert stage.GetDefaultPrim().GetVariantSet("Physics").GetVariantSelection() == "physx"
+    data = stage.GetRootLayer().customLayerData  # the Isaac Sim release it follows (task 1)
+    assert data["rigidforge:isaacSimVersion"] == ISAAC_SIM_VERSION == "6.2.0"
+    assert data["rigidforge:isaacSimBuild"] == ISAAC_SIM_BUILD
     paths = {
         "base": f"/{robot}/Geometry/base",
         "arm link": f"/{robot}/Geometry/base/arm_link",

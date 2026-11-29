@@ -6,7 +6,8 @@ the model (never from URDF or another format).
 
 Layout (Isaac Sim 6.x asset structure as its own URDF importer writes it, checked in the
 installed 6.2.0-rc.14 by M3 spike 1, design doc section 6 item 14; Isaac Sim 6.2 is the target,
-pinned by M3 task 1)::
+pinned as ``ISAAC_SIM_VERSION`` by M3 task 1 and written into the entry layer's
+``customLayerData``)::
 
     usd/<name>.usda                  entry: units, default prim, Physics variant set
     usd/payloads/base.usda           structure: nested link Xforms, visual and collision prims
@@ -57,7 +58,20 @@ from rigidforge.core.validation import validate
 from rigidforge.exporters.common import MeshRef, to_joint_frames
 from rigidforge.physics.inertia import MassProperties
 
-__all__ = ["USD_DIR", "UsdExport", "UsdExportError", "export_usd"]
+__all__ = [
+    "ISAAC_SIM_BUILD",
+    "ISAAC_SIM_VERSION",
+    "USD_DIR",
+    "UsdExport",
+    "UsdExportError",
+    "export_usd",
+]
+
+ISAAC_SIM_VERSION = "6.2.0"
+"""The Isaac Sim release this package follows (M3 task 1). The 6.2.0 general release is
+build 52805, the same build as 6.2.0-rc.14 (its ``VERSION`` file still says so), where M3
+spike 1 and task 3 checked the layout."""
+ISAAC_SIM_BUILD = "6.2.0-rc.14+release.52805"
 
 USD_DIR = "usd"
 PAYLOADS = "payloads"
@@ -353,6 +367,11 @@ def _write(
             with variants.GetVariantEditContext():
                 prim.GetPayloads().AddPayload(f"./{PAYLOADS}/Physics/{variant}.usda")
     variants.SetVariantSelection(SELECTED_VARIANT)
+    entry.GetRootLayer().customLayerData = {
+        "creator": "RigidForge",
+        "rigidforge:isaacSimVersion": ISAAC_SIM_VERSION,
+        "rigidforge:isaacSimBuild": ISAAC_SIM_BUILD,
+    }
     entry.GetRootLayer().Save()
 
     return {

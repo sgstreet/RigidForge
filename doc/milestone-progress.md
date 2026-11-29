@@ -80,7 +80,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Pin Isaac Sim 6.2 and its USD layer conventions | TODO (target corrected to 6.2 by the user, 2026-11-28; ready) |
+| 1 | Pin Isaac Sim 6.2 and its USD layer conventions | DONE (commit "M3 task 1: pin Isaac Sim 6.2.0") |
 | 2 | SDF exporter | DONE (needs GUI check; commit "M3 task 2: SDF exporter") |
 | 3 | USD exporter (geometry and physics layers) | DONE (needs GUI check; against Isaac Sim 6.2, the target; commit "M3 task 3: USD exporter") |
 | 4 | Collision workflow (coacd, hull cache, stale flags) | DONE (needs GUI check; commit "M3 task 4: collision shapes") |
@@ -730,3 +730,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: run stopped before task 8: the uncommitted USD follow-up and task 7 move are not explained by an IN PROGRESS task; asked whether to commit them first. Changes left as they are.
 - 2026-11-28: M3 task 8 done: loops made from two joint origins on different links (`edits.add_loop_constraint`, Edit > Add Loop Constraint, Ctrl+Alt+L), Delete and Rename, a `loop_frames_apart` warning, a tree group, a property form (kind, links, gap) and a viewport line. MJCF, SDF and USD already wrote loops and URDF warns; tests on a four-bar linkage check MuJoCo keeps the loop closed and Gazebo accepts the SDF. Tests: 6 new. All checks pass. Every M3 task is done except task 1, which waits for the Isaac Sim 6.3 release (pin the version, recheck task 3's export).
 - 2026-11-28: user correction: Isaac Sim target is 6.2, not 6.3. Task 1 rewritten (pin 6.2, record it in a constant and the USD metadata, confirm the 6.2.0 general release matches the installed rc.14) and unblocked; docs updated. Next: task 1, then the M3 close-out.
+- 2026-11-28: M3 task 1 done: the user installed the 6.2.0 release at `/home/stephen/Workspace/isaac-sim` (the old `isaacsim` folder is gone); it is build 52805, the same as 6.2.0-rc.14, so spike 1's and task 3's checks hold. Pinned as `exporters.usd.ISAAC_SIM_VERSION` = 6.2.0 (with the build) and written into the USD entry layer's `customLayerData`; both `isaac` tests pass with `ISAAC_PATH=/home/stephen/Workspace/isaac-sim`. CLAUDE.md and the design doc updated (no open items left). Every M3 task is done: next run is the M3 close-out.
