@@ -4,16 +4,15 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 - **Milestone:** M3 (remaining formats and CAD workflow)
 - **Branch:** `m3-formats`
-- **Status:** BLOCKED
+- **Status:** READY
 
 ## Pending question
 
-2026-11-28, M3 close-out: every M3 task is done (1 to 6 and 8; task 7 moved to sgstreet/RigidForge#5) and the "Done =" definition passes end to end, headless (`tests/test_m3_done.py`; details in the run log). The GUI parts are your checks: the per-task checklists for tasks 2 to 6 and 8 below. Merge `m3-formats` into `main`, tag it `m3`, and start M4 (release hardening and Briefcase packaging, an outline in `doc/milestones.md`)? Recommended: look over the checklists for tasks 3 to 5 and 8 (USD in Isaac Sim, collision shapes, re-import, loops), then merge and tag (as for M2: fast-forward `main`, annotated tag), and create `m4-release` from `main`. M4 is only an outline, so its brief (tasks, open items) comes first.
-
-Answer:
+(none)
 
 ## Answered questions
 
+- 2026-11-28: M3 close-out done; merge `m3-formats` into `main` and tag `m3`? Answer (user, in chat): merge and tag. Fast-forwarded `main` to `m3-formats` and tagged `m3` (annotated, as `m1` and `m2`). M4 needs its branch (`m4-release`) and its brief.
 - 2026-11-28: correction from the user: the Isaac Sim target is 6.2, not 6.3 ("I made a mistake with 6.3"); rewrite task 1 to use 6.2. Applied: task 1 now pins 6.2 and checks the 6.2.0 general release against the installed 6.2.0-rc.14; milestones, design doc, CLAUDE.md and the USD exporter's docstring updated. Earlier entries that name 6.3 are kept as history.
 - 2026-11-28: commit the uncommitted USD follow-up and the task 7 move first, then task 8? Answer (user, in chat): two commits, then task 8.
 - 2026-11-28: task 3 (USD exporter) waits for task 1, which waits for Isaac Sim 6.3; build it now? Answer (user, in chat): build against 6.2 (the installed 6.2.0-rc.14 and spike 1's layout); task 1 stays open to recheck and pin when 6.3 is released.
@@ -734,3 +733,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user correction: Isaac Sim target is 6.2, not 6.3. Task 1 rewritten (pin 6.2, record it in a constant and the USD metadata, confirm the 6.2.0 general release matches the installed rc.14) and unblocked; docs updated. Next: task 1, then the M3 close-out.
 - 2026-11-28: M3 task 1 done: the user installed the 6.2.0 release at `/home/stephen/Workspace/isaac-sim` (the old `isaacsim` folder is gone); it is build 52805, the same as 6.2.0-rc.14, so spike 1's and task 3's checks hold. Pinned as `exporters.usd.ISAAC_SIM_VERSION` = 6.2.0 (with the build) and written into the USD entry layer's `customLayerData`; both `isaac` tests pass with `ISAAC_PATH=/home/stephen/Workspace/isaac-sim`. CLAUDE.md and the design doc updated (no open items left). Every M3 task is done: next run is the M3 close-out.
 - 2026-11-28: M3 close-out. "Done =" checked in one headless test (`tests/test_m3_done.py`) on the gripper fixture: two links with a revolute joint, an inertial override, densities, and collision shapes (hulls, coacd pieces on the tip); SDF and USD (with URDF and MJCF) exported from the same model with meshes, MuJoCo compiles the MJCF, `Usd.Stage.Open` finds the articulation, Gazebo's `gz sdf -k` accepts the SDF, and the tip's pieces are computed; a changed CAD file (tip resized and moved, a finger removed) re-imported with a change report naming the tip and the gone finger; afterwards the joint frames, the override, the tip's ID, link, mass and collision settings are unchanged, its pieces read out of date, and the next export makes them again and passes the same checks. ruff, format, pyright and pytest pass (767 passed, 1 skipped); the Isaac Sim test passes on 6.2.0. Beyond the definition: loop constraints, Isaac's robot schema and materials, changed-source checks on open. Out of M3: URDF/xacro import (sgstreet/RigidForge#5). CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
+- 2026-11-28: user: merge `m3-formats` into `main` and tag `m3`. Done by fast-forward, tag `m3` annotated; not pushed.
