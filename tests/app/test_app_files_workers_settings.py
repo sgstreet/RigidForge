@@ -162,3 +162,24 @@ def test_settings_in_a_json_store(tmp_path: Path) -> None:
     assert load_settings(JsonSettingsStore(path)).look == "gnome"  # unknown look: default
     path.write_text("not json")
     assert load_settings(JsonSettingsStore(path)) == Settings()  # unreadable: defaults
+
+
+def test_workers_start_python_even_from_a_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M4 task 2: in a Briefcase package ``sys.executable`` is the app's launcher, which
+    must not be spawned as a worker; the embedded interpreter under the prefix is used."""
+    import os
+    import sys
+
+    from rigidforge.app.workers import worker_python
+
+    assert worker_python() == sys.executable  # a normal interpreter: unchanged
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    python = bin_dir / f"python{sys.version_info[0]}.{sys.version_info[1]}"
+    python.write_text("")
+    os.chmod(python, 0o755)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "rigidforge"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path))
+    assert worker_python() == str(python)

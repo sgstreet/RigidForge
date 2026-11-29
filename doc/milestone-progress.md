@@ -81,7 +81,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | # | Task | Status |
 |---|---|---|
 | 1 | Packaging spike | DONE (commit "M4 task 1: packaging spike") |
-| 2 | Briefcase config, build and run scripts | TODO |
+| 2 | Briefcase config, build and run scripts | DONE (needs GUI check) (commit "M4 task 2: Briefcase config, build and run scripts") |
 | 3 | Fix bundling gaps, licence notices | TODO |
 | 4 | Clean-machine test | TODO (Ubuntu 26.04 VM in virt-manager) |
 | 5 | Migration tests, crash recovery, performance | TODO |
@@ -196,6 +196,15 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 2: the packages (`scripts/package.sh deb`, `scripts/package.sh appimage`)
+
+Smoke-tested headless and by starting the GUI on a project; not clicked through.
+
+- [ ] Install the `.deb` (`sudo apt install ./dist/rigidforge_0.1.0-1~ubuntu-resolute_amd64.deb`), start RigidForge from the app menu, open the hexapod leg project: it shows the model and the action log says geometry loaded.
+- [ ] Export all four formats from the packaged app (File > Export); the checks in the export dialog pass.
+- [ ] Run `dist/RigidForge-0.1.0-x86_64.AppImage` on the same project: same results, including the USD export.
+- [ ] Close the AppImage with its window: no RigidForge process stays behind (`pgrep -af RigidForge`).
 
 ### M2 task 1: UI scaffold (`uv run rforge-gui`)
 
@@ -758,3 +767,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: user: start M4. Branch `m4-release` (from `main` at tag `m3`); task 7 (icons and splash screen, from the user's brand kit) added to the plan; M4 status table added; four open items asked under Pending question (package formats, clean machine, sample project, version). Status BLOCKED until answered.
 - 2026-11-28: M4 answers applied (`.deb` and AppImage, a virt-manager VM, the hexapod leg sample, 0.5.0 tagged `v0.5.0`); plan, design doc and status table updated. Status READY; next: the packaging spike (task 1).
 - 2026-11-28: M4 task 1 (packaging spike) done with Briefcase 0.4.7 on the system Python 3.14.4: the `.deb` (256 MB, 1.6 GB installed) and the AppImage (625 MB, built without Docker) both run with Qt on Wayland, OpenGL 4.6, USD and OCP. Needed: a changelog file; for the AppImage, the template commit before `host_arch` (a Briefcase/template mismatch) and `PXR_PLUGINPATH_NAME` set at start-up (linuxdeploy moves USD's library away from its plugInfo files). FUSE 2 needed or extract-and-run. Findings in design doc section 6, item 17. The M4 answers recorded earlier are in this commit. Next: task 2 (Briefcase config in pyproject.toml).
+- 2026-11-28: M4 task 2 (Briefcase config, build and run scripts) done: `[tool.briefcase]` in `pyproject.toml`, `scripts/package.sh`, `python -m rigidforge`, workers started with the real interpreter inside a bundle (`worker_python`), USD plugin path in an AppImage, `tests/test_packaging.py`. `.deb` 303 MB and AppImage 586 MB (Docker, manylinux_2_34, template pinned by a local clone, pip path linked) both pass a headless export with all checks and open a project in the GUI. Found: SIGTERM to the AppImage does not reach the app (task 3). `author_email` is a placeholder to confirm before release. Needs GUI check (checklist added).

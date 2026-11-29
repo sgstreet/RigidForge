@@ -28,3 +28,6 @@ rforge.lock
 
 # Assets written when the GUI is run with the repo root as the project (rforge-gui .)
 /assets/
+# Briefcase build logs and its build environments (M4)
+/logs/
+/.briefcase/

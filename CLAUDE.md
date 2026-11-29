@@ -82,6 +82,15 @@ uv run pytest tests/test_scaffold.py::test_ocp_available_without_vtk_pin   # one
 uv run rforge-gui [path/to/project.rforge]   # the GUI (Wayland; tests use QT_QPA_PLATFORM=offscreen)
 ```
 
+Packages (M4; Briefcase 0.4.7 on the system Python, AppImage in Docker; design doc section 6, item 17). Output goes to `dist/`; `build/`, `logs/` and `.briefcase/` are gitignored.
+
+```bash
+scripts/package.sh deb        # dist/rigidforge_<version>-1~ubuntu-resolute_amd64.deb
+scripts/package.sh appimage   # dist/RigidForge-<version>-x86_64.AppImage (needs Docker)
+scripts/package.sh run-deb    # build and start the .deb build without packaging
+dist/RigidForge-0.1.0-x86_64.AppImage [path/to/project.rforge]   # run the AppImage (FUSE 2, or APPIMAGE_EXTRACT_AND_RUN=1)
+```
+
 The GUI stack (`PySide6-Essentials`, vtk, pyvista, pyvistaqt) is the optional `gui` extra; the dev group installs it plus `pytest-qt`. `ui/`, `viewport/` and `tests/ui/` have nested `ruff.toml` files that lift the Qt/VTK bans but keep the PyQt bans. Dev dependencies include `cadquery-ocp-stubs` (same version as the OCP build) so pyright can see OCP's compiled symbols. Environment markers auto-skip in `tests/conftest.py`: `gui` needs PySide6, `gazebo` needs `gz` on PATH, `isaac` needs `ISAAC_PATH` or an importable `isaacsim`.
 
 ## Testing

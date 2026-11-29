@@ -20,10 +20,12 @@ Design (design doc section 6, item 13):
 
 import multiprocessing as mp
 import os
+import sys
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
+from pathlib import Path
 from queue import Empty, SimpleQueue
 from typing import Any
 
@@ -49,6 +51,26 @@ class _Job:
     attempts: int = 0
 
 
+def worker_python() -> str:
+    """The interpreter worker processes are started with (M4 task 2).
+
+    Spawning runs ``sys.executable``. In a Briefcase package that is the app's launcher
+    (``/usr/bin/rigidforge`` in the ``.deb``), not Python: each worker would start the GUI
+    again with Python's own arguments (``-B -S -I -c ...``), which it rejects. Then use the
+    interpreter the launcher embeds, found under ``sys.base_prefix``. In a normal install
+    (or the AppImage, whose launcher runs Python itself) this is ``sys.executable``.
+    """
+    executable = Path(sys.executable)
+    if executable.name.startswith("python"):
+        return str(executable)
+    major, minor = sys.version_info[:2]
+    for name in (f"python{major}.{minor}", f"python{major}", "python"):
+        candidate = Path(sys.base_prefix) / "bin" / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return str(executable)
+
+
 def default_worker_count() -> int:
     """Half the CPUs (OCCT meshing is itself parallel), between 1 and 4."""
     return max(1, min(4, (os.cpu_count() or 2) // 2))
@@ -68,6 +90,7 @@ class WorkerPool:
         self.on_idle = Event[()]()
         """The last job reported: the front end may stop calling ``poll``."""
         self._context = mp.get_context("spawn")
+        self._context.set_executable(worker_python())
         self._max_workers = max_workers or default_worker_count()
         self._resize_when_idle = False
         self._jobs: dict[int, _Job] = {}

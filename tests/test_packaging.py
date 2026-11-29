@@ -1,0 +1,51 @@
+"""The Briefcase packaging settings (M4 task 2): they must follow ``[project]``.
+
+Building the packages needs Briefcase and Docker (``scripts/package.sh``); these checks
+catch the settings drifting from the project's own metadata without building anything.
+"""
+
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+import rigidforge
+
+ROOT = Path(__file__).parent.parent
+PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
+
+
+def test_briefcase_requires_follow_the_project_dependencies() -> None:
+    project = PYPROJECT["project"]
+    app = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]
+    assert app["requires"] == project["dependencies"] + project["optional-dependencies"]["gui"]
+    assert PYPROJECT["tool"]["briefcase"]["version"] == project["version"]
+    assert rigidforge.__version__ == project["version"]
+
+
+def test_packaging_files_exist() -> None:
+    assert (ROOT / "CHANGELOG.md").is_file()  # briefcase package refuses to run without it
+    assert os.access(ROOT / "scripts" / "package.sh", os.X_OK)
+    main = (ROOT / "src" / "rigidforge" / "__main__.py").read_text()
+    assert 'if __name__ == "__main__":' in main  # spawned workers re-import __main__
+
+
+def _plugin_path(env: dict[str, str]) -> str:
+    code = "import os, rigidforge; print(os.environ.get('PXR_PLUGINPATH_NAME', ''))"
+    done = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def test_usd_plugin_path_is_set_only_inside_an_appimage(tmp_path: Path) -> None:
+    pytest.importorskip("pxr")
+    base = {k: v for k, v in os.environ.items() if k not in ("APPDIR", "PXR_PLUGINPATH_NAME")}
+    assert _plugin_path(base) == ""
+    found = Path(_plugin_path({**base, "APPDIR": str(tmp_path)}))
+    assert found.name == "pluginfo" and found.is_dir()
+    mine = {**base, "APPDIR": str(tmp_path), "PXR_PLUGINPATH_NAME": "/custom"}
+    assert _plugin_path(mine) == "/custom"  # the user's own setting is kept
