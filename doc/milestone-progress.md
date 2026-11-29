@@ -2,13 +2,20 @@
 
 State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.md`). The loop reads and updates this file on every run. Edit the `Answer:` line to unblock it.
 
-- **Milestone:** M3 (remaining formats and CAD workflow)
-- **Branch:** `m3-formats`
-- **Status:** READY
+- **Milestone:** M4 (release hardening and Briefcase packaging)
+- **Branch:** `m4-release`
+- **Status:** BLOCKED
 
 ## Pending question
 
-(none)
+2026-11-28, before starting M4 (its outline has no "open before starting" items yet; these four decide what the tasks build). Please answer each:
+
+1. **Package formats and platforms.** Briefcase builds Linux apps as a system package (`.deb`, its default), an AppImage or a Flatpak; its docs recommend the first or the last for distribution (latest release 0.4.6, 2026-10-13). Recommended: Linux only for M4, a `.deb` for Ubuntu 26.04 first, Flatpak second if time allows; Windows and macOS later (the `.ico`/`.icns` icons are ready for them).
+2. **Clean machine for the install test (task 4).** A container has no Wayland or GPU, so it cannot open the GUI. Recommended: a fresh Ubuntu 26.04 virtual machine (or a spare machine) that you run the checklist on; I can script the install and the headless export there.
+3. **Sample project (task 6).** Recommended: the hexapod leg (built by `rigidforge.testing.hexapod_leg` from the STEP files in `tests/data/hexapod-leg`), if you are happy for that CAD to ship with the app; otherwise a generated arm made of simple shapes.
+4. **Version and releases.** Recommended: 0.1.0 for the first package, as a GitHub release on sgstreet/RigidForge with the `.deb` attached and the tag `v0.1.0`.
+
+Answer (for example "1 yes; 2 a VM; 3 hexapod; 4 yes", or your changes):
 
 ## Answered questions
 
@@ -66,6 +73,26 @@ Answer:
 - 2026-11-16: Uncommitted changes are on `m1-core` (the re-exported tibia frame was committed separately): `CLAUDE.md`, `doc/milestones.md`, `doc/rigid-forge-software-stack.md`, `doc/milestone-progress.md` and `.claude/skills/milestone-step/`. The loop will not start task 1 on top of uncommitted work it did not make. May it commit these as one "planning docs and fixtures" commit on `m1-core` and then start task 1?
     Recommended: yes.
     Answer: yes
+
+## M4 status
+
+Spikes (findings go in the design doc):
+
+| Item | Status |
+|---|---|
+| Spike: Briefcase bundle with PySide6, VTK, OCP and usd-core (task 1) | TODO |
+
+Tasks (numbers and dependencies as in `doc/milestones.md`):
+
+| # | Task | Status |
+|---|---|---|
+| 1 | Packaging spike | TODO (open: formats and platforms) |
+| 2 | Briefcase config, build and run scripts | TODO |
+| 3 | Fix bundling gaps, licence notices | TODO |
+| 4 | Clean-machine test | TODO (open: which machine) |
+| 5 | Migration tests, crash recovery, performance | TODO |
+| 6 | Sample project, user docs, release notes, version tag | TODO (open: sample, version) |
+| 7 | Icons and splash screen | TODO (-> 2) |
 
 ## M3 status
 
@@ -734,3 +761,4 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-28: M3 task 1 done: the user installed the 6.2.0 release at `/home/stephen/Workspace/isaac-sim` (the old `isaacsim` folder is gone); it is build 52805, the same as 6.2.0-rc.14, so spike 1's and task 3's checks hold. Pinned as `exporters.usd.ISAAC_SIM_VERSION` = 6.2.0 (with the build) and written into the USD entry layer's `customLayerData`; both `isaac` tests pass with `ISAAC_PATH=/home/stephen/Workspace/isaac-sim`. CLAUDE.md and the design doc updated (no open items left). Every M3 task is done: next run is the M3 close-out.
 - 2026-11-28: M3 close-out. "Done =" checked in one headless test (`tests/test_m3_done.py`) on the gripper fixture: two links with a revolute joint, an inertial override, densities, and collision shapes (hulls, coacd pieces on the tip); SDF and USD (with URDF and MJCF) exported from the same model with meshes, MuJoCo compiles the MJCF, `Usd.Stage.Open` finds the articulation, Gazebo's `gz sdf -k` accepts the SDF, and the tip's pieces are computed; a changed CAD file (tip resized and moved, a finger removed) re-imported with a change report naming the tip and the gone finger; afterwards the joint frames, the override, the tip's ID, link, mass and collision settings are unchanged, its pieces read out of date, and the next export makes them again and passes the same checks. ruff, format, pyright and pytest pass (767 passed, 1 skipped); the Isaac Sim test passes on 6.2.0. Beyond the definition: loop constraints, Isaac's robot schema and materials, changed-source checks on open. Out of M3: URDF/xacro import (sgstreet/RigidForge#5). CLAUDE.md project state updated. Not merged or tagged: asked under Pending question.
 - 2026-11-28: user: merge `m3-formats` into `main` and tag `m3`. Done by fast-forward, tag `m3` annotated; not pushed.
+- 2026-11-28: user: start M4. Branch `m4-release` (from `main` at tag `m3`); task 7 (icons and splash screen, from the user's brand kit) added to the plan; M4 status table added; four open items asked under Pending question (package formats, clean machine, sample project, version). Status BLOCKED until answered.

@@ -178,11 +178,27 @@ A Briefcase-built Linux package installs and runs on a clean Ubuntu 26.04 Waylan
 4. Clean-machine test: fresh Ubuntu 26.04 VM or container, install the package, run an end-to-end export.
 5. Schema-migration tests for every version, crash-recovery polish, performance pass on large assemblies.
 6. Sample project, user docs, release notes, version tag.
+7. Icons and splash screen (added 2026-11-28 at the user's request). Source: the user's brand kit, kept outside the repo at `~/Documents/rigid-forge-brand`, which holds:
+    - SVG masters (the icon, a simplified small icon for 32 px and below, and horizontal and stacked logos for dark and light backgrounds, with and without a solid background);
+    - PNG renders (icon at 16 to 1024 px, plus the logos);
+    - `rigidforge.ico` and `rigidforge.icns`;
+    - the colours: dark steel #17202B, off-white #F1F4F7, red #C1121F.
+
+    Copy the files the app needs into the package, as Qt resources or package data under `ui/`, and record their source and licence (the user's own) in the design doc. Then:
+    - **Window and taskbar icon:** a `QIcon` built from each PNG size. On Wayland the compositor takes the icon from the `.desktop` file that matches the app ID, so also set `QGuiApplication.setDesktopFileName` and install the icon and a `.desktop` entry with the package.
+    - **Briefcase:** the `icon` setting, with the PNG sizes it asks for on Linux (and `.ico`/`.icns` if Windows or macOS builds come later).
+    - **Splash screen:** shown while the main window builds and a project opens. Use the horizontal logo, choosing the dark or light version from the desktop's colour scheme, with a status line (loading geometry, opening the project). It closes when the window appears, can be turned off in Edit > Settings, and must not delay start-up.
+    - **About:** Help > About shows the logo, the version and the licences.
+
+    Untested in the GUI by Claude; checklist for the user. -> 2
 
 ## Risks
 - **Bundle size and missing data files** (VTK, USD plugin metadata). Spike first.
 - **Briefcase on Linux** produces a system package (deb) or Flatpak/AppImage-style bundle; confirm which format works with Wayland and OpenGL.
 - **conda-forge fallback** if OCP or VTK wheels conflict with the bundle.
 
+## Open before starting M4
+Package formats and platforms; the clean machine for the install test; the sample project; the version number and where releases go. Asked under Pending question in `doc/milestone-progress.md` (2026-11-28).
+
 ## Testing
-Smoke test of the built package on a clean machine; exports from the bundle compared against the source-installed app; licence-file check.
+Smoke test of the built package on a clean machine; exports from the bundle compared against the source-installed app; licence-file check. The packaged app shows the RigidForge icon in the dock and window list, and the splash screen at start.
