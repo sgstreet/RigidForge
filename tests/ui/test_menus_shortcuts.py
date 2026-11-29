@@ -8,6 +8,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core import edits
@@ -44,7 +45,7 @@ def test_every_menu_action_has_its_own_key(qtbot: QtBot) -> None:
         for key in keys:
             assert key not in seen, f"{key} is on both {seen[key]} and {text}"
             seen[key] = text
-    for key in ("Ctrl+D", "F2", "Ctrl+Shift+L", "Ctrl+U", "J", "Alt+1", "Ctrl+?", "Ctrl+Shift+H"):
+    for key in ("Ctrl+D", "F2", "Ctrl+Shift+L", "Ctrl+U", "J", "Ctrl+?", "Ctrl+Shift+H"):
         assert key in seen
     menus = {top.text().replace("&", "")[0] for top in window.menuBar().actions()}
     clashing = [k for k in seen if k.startswith("Alt+") and k[4:] in menus]
@@ -250,3 +251,15 @@ def test_right_click_on_a_heading_uses_its_menu(qtbot: QtBot) -> None:
     assert shown == ["joints"] and window.selection.ids == frozenset()
     for menu in window.findChildren(type(window.recent_menu)):
         menu.close()
+
+
+def test_the_view_menu_lists_no_panel_toggles(qtbot: QtBot) -> None:
+    """M4 task 9, item 1: panels cannot be closed, so their show and hide actions were always
+    disabled; the View menu no longer lists them."""
+    window = _window(qtbot)
+    view = next(a.menu() for a in window.menuBar().actions() if a.text() == "&View")
+    assert isinstance(view, QMenu)
+    toggles = {dock.toggleViewAction() for dock in window.docks.values()}
+    listed = [a for a in view.actions() if not a.isSeparator()]
+    assert listed and not toggles.intersection(listed)
+    assert "Reset Layout" in [a.text().replace("&", "") for a in listed]

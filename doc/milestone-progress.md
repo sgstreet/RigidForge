@@ -12,6 +12,10 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-29: M4 task 9 (UI bug fixes) is the only task that can start (task 6, the release, waits for it), and it needs your list. Which GUI problems should it fix? For each, say where it shows up (panel, dialog, menu, viewport; which package: source tree, `.deb`, AppImage or Flatpak), what happens, and what you expect instead. If there is nothing to fix, say "none" and the loop will mark task 9 done and start task 6.
+  Recommended: work through the open GUI checklists in this file (M2, M3, and M4 tasks 2, 4, 5, 7 and 8) and list what fails.
+
+  Answer (user, in chat): 1. unused View menu entries (hide/show of panels that are disabled); 2. a border line under the menu bar; 3. the "Project" title and the tree headers in the same font and weight as the selected panel tab ("Properties"); 4. after opening the hexapod leg with nothing selected, a click on empty viewport space selects a random part and shows a disconnected normal arrow, a different one on each click; 5. show the normal arrow only while making a joint (push back if that causes problems). Recorded as task 9's list in `doc/milestones.md`.
 - 2026-11-29: M4 task 8 (Flatpak) has three open items. Briefcase 0.4.7 needs the runtime named explicitly (`flatpak_runtime`, `flatpak_runtime_version`, `flatpak_sdk`), so the task cannot start on a default.
     1. **Runtime:** `org.freedesktop.Platform` (and its Sdk), or `org.kde.Platform`? The PySide6 wheel bundles its own Qt (as in the `.deb` and AppImage), so KDE's Qt would go unused, and the freedesktop runtime is smaller. Recommended: freedesktop, at its current stable branch, checked on Flathub when the task starts.
     2. **App ID:** `io.github.sgstreet.rigidforge`, the same as the `.deb`'s desktop entry? Recommended: yes.
@@ -106,8 +110,8 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
 | 6 | Sample project, user docs, release notes, version tag | TODO (hexapod leg; 0.5.0, `v0.5.0`; last: -> 8, 9) |
 | 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
-| 8 | Flatpak | DONE (needs GUI check) (commit "M4 task 8: Flatpak") |
-| 9 | UI bug fixes | TODO (the user's list) |
+| 8 | Flatpak | DONE (needs GUI check) (commit 5c5253b) |
+| 9 | UI bug fixes | DONE (needs GUI check) (commit "M4 task 9: UI bug fixes") |
 
 ## M3 status
 
@@ -217,6 +221,14 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 ## GUI checks for the user
 
 Run these on your Wayland desktop and note any failure here (or tell a session).
+
+### M4 task 9: UI bug fixes (from the source tree, `uv run rforge-gui`)
+
+- [ ] View menu: no panel show/hide entries; Reset Layout still restores the panels.
+- [ ] A thin line runs under the menu bar, in light and dark mode and in both looks (Edit > Settings > Appearance).
+- [ ] "Project", the selected tab ("Properties") and the tree's headings ("Links (4)", "Joints (3)") look the same in font, size and weight; still so after changing the interface font in Settings.
+- [ ] Open the hexapod leg with nothing selected and click empty space around the model several times: nothing is selected and no arrow appears. Clicking a part still selects it and highlights the face.
+- [ ] Clicking a flat face to select a part shows no normal arrow; a round face still shows its axis line. Ctrl+J, then pick flat faces: the arrows show; Esc removes them. Add Joint Origin on a flat face shows the arrow too.
 
 ### M4 task 8: the Flatpak (installed for your user here and in the VM)
 
@@ -840,3 +852,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-29: user: an AppImage that integrates itself into the desktop (menu entry and icons) is enhancement issue sgstreet/RigidForge#6, not part of M4.
 - 2026-11-29: next is task 8 (Flatpak; task 6 waits on 8 and 9). Paused: runtime, app ID and sandbox permissions are the user's choice (the plan's open items). Nothing started; the uncommitted lines are the issue #6 notes and the task 7 hash.
 - 2026-11-29: M4 task 8 (Flatpak) done: freedesktop 26.08 runtime, app ID as the `.deb`, Wayland with X11 fallback, GPU, home folder, no network or sound; built with Flathub's org.flatpak.Builder (installed for the user, through a wrapper without rofiles-fuse); export byte-identical to the source tree here and in the clean VM (Flatpak from apt, runtime from Flathub); GUI starts workers, loads geometry, gets the desktop's accent and app ID, closes cleanly on SIGTERM to the app. Needs GUI check (checklist added).
+- 2026-11-29: next is task 9 (UI bug fixes; task 6 waits on it). Paused: the user's list of GUI problems is needed. Nothing started; the uncommitted line is task 8's commit hash.
+- 2026-11-29: M4 task 9 (UI bug fixes, the user's five items) done: View menu panel toggles removed; line under the menu bar; one heading weight for panel titles, the selected tab and tree headings; empty-space clicks no longer pick a part (the picker's tolerance accepted far-off triangles; exact picks now, checked against a ray cast on the hexapod leg); normal arrow only while making a joint or joint origin. Needs GUI check (checklist added). Next: task 6 (release).

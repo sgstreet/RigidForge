@@ -118,3 +118,17 @@ def test_slider_rows_are_tall_enough_for_the_handle(qtbot: QtBot) -> None:
         assert slider.height() >= 20
     finally:
         set_look(app, before if isinstance(before, str) else "gnome")
+
+
+def test_headings_and_the_menu_bar_line_in_both_looks(qtbot: QtBot) -> None:
+    """M4 task 9, items 2 and 3: a line under the menu bar, and panel titles, the selected
+    tab and the tree's headings at one weight (the tree's part is in the tree tests)."""
+    from rigidforge.ui.style import HEADING_WEIGHT
+
+    assert HEADING_WEIGHT.value == 600
+    palette = _palette("#fafafa", "#000000", "#e95420")
+    for look in ("gnome", "fusion"):
+        sheet = stylesheet(look, palette)
+        assert re.search(r"QMenuBar \{[^}]*border-bottom: 1px solid", sheet)
+        assert re.search(r"QTabBar::tab:selected \{[^}]*font-weight: 600", sheet)
+        assert re.search(r"QDockWidget \{[^}]*font-weight: 600", sheet)

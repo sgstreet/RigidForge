@@ -186,7 +186,8 @@ DOCK_FEATURES = QDockWidget.DockWidgetFeature.NoDockWidgetFeatures
 (2026-11-28, at the user's request; the splitters between them still resize them). On
 Wayland an app cannot move its own windows, so a floating panel landed over the main window
 and could not be dragged (Qt warns "This plugin supports grabbing the mouse only for popup
-windows"). The View menu still shows and hides panels."""
+windows"). Without the close feature Qt disables each panel's show and hide action, so
+the View menu no longer lists them (M4 task 9); Reset Layout restores the panels."""
 TABBED_DOCKS = ("properties", "physics", "joints", "validation", "log")
 """Panels shown as tabs: the tab names them, so they have no title bar of their own."""
 
@@ -508,11 +509,6 @@ class MainWindow(QMainWindow):
         self.reset_camera_action.setShortcuts([QKeySequence("Home"), QKeySequence("R")])
         self.reset_camera_action.triggered.connect(self.viewport.reset_camera)
         view_menu.addAction(self.reset_camera_action)
-        view_menu.addSeparator()
-        for number, spec in enumerate(DOCKS, start=1):
-            toggle = self.docks[spec.key].toggleViewAction()
-            toggle.setShortcut(QKeySequence(f"Alt+{number}"))
-            view_menu.addAction(toggle)
         view_menu.addSeparator()
         reset = QAction("&Reset Layout", self)
         reset.setObjectName("action_reset_layout")
@@ -1281,7 +1277,8 @@ class MainWindow(QMainWindow):
             self.viewport.clear_face()
             return
         part_id, face_id, info = picked
-        self.viewport.show_face(part_id, face_id, info)
+        making = self.joint_mode or self.origin_mode is not None
+        self.viewport.show_face(part_id, face_id, info, normal=making)
         name = self.document.display_name(part_id)
         self.statusBar().showMessage(f"{name}, face {face_id}: {describe_face(info)}")
 

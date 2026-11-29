@@ -32,6 +32,7 @@ from rigidforge.app.text import cad_material_text
 from rigidforge.core.model import Link, Part
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.selection import SelectionModel
+from rigidforge.ui.style import HEADING_WEIGHT
 from rigidforge.ui.view_state import ViewState
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -185,8 +186,8 @@ class ProjectTree(QTreeView):
         item.setData("group", KIND_ROLE)
         item.setData(key, ID_ROLE)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-        font = item.font()
-        font.setBold(True)
+        font = item.font()  # only the weight is set: the tree's family and size still apply
+        font.setWeight(HEADING_WEIGHT)  # as the panel titles and the selected tab
         item.setFont(font)
         self._groups[key] = item
         return item

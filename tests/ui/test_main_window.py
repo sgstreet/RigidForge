@@ -273,3 +273,28 @@ def test_plane_pick_uses_the_clicked_point(qtbot: QtBot) -> None:
     window._on_viewport_clicked(Pick(part.id, plane.index, (0.001, 0.002, 0.003)), False)
     assert window.picked_face is not None
     assert window.picked_face[2].origin == (0.001, 0.002, 0.003)
+
+
+def test_the_normal_arrow_shows_only_while_making_a_joint(qtbot: QtBot) -> None:
+    """M4 task 9, item 5: a plane picked to select a part shows no normal arrow; while a
+    joint or joint origin is being made it does."""
+    from rigidforge.importers.faces import SurfaceKind
+    from rigidforge.viewport.widget import Pick
+
+    window = _window(qtbot)
+    window.import_step(HEXAPOD / "coxa-frame.step")
+    qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
+    part = window.document.model.parts[0]
+    loaded = window.document.geometry[part.source.sha256]
+    plane = next(
+        f for f in loaded.product_of(loaded.leaves[0]).faces if f.kind == SurfaceKind.PLANE
+    )
+    window._on_viewport_clicked(Pick(part.id, plane.index, (0.001, 0.002, 0.003)), False)
+    assert window.picked_face is not None
+    assert window.viewport.shown_face == (part.id, plane.index)
+    assert window.viewport.face_aid is None  # selecting: no arrow
+    window._set_joint_mode(True)
+    window._set_picked_face(window.picked_face)
+    assert window.viewport.face_aid is not None  # making a joint: the arrow
+    window.cancel_joint()
+    assert window.viewport.face_aid is None

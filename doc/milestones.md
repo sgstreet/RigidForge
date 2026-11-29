@@ -192,7 +192,12 @@ A Briefcase-built Linux package (`.deb`, and an AppImage) installs and runs on a
 
     Untested in the GUI by Claude; checklist for the user. -> 2
 8. Flatpak (added 2026-11-29 at the user's request, reversing the 2026-11-28 "no Flatpak"). Build a Flatpak with Briefcase (`briefcase build linux flatpak`) beside the `.deb` and the AppImage: pick the runtime (Briefcase's default freedesktop runtime, or KDE's, which carries Qt) and check what the earlier formats needed (Wayland and OpenGL through the sandbox, USD's plugin path, spawned workers, the portal theme and file chooser, the desktop's GLib). Add it to `scripts/package.sh` and the clean-VM test, and attach it to the release. Flathub submission is out of scope. Settled by the user on 2026-11-29: the freedesktop runtime, the app ID `io.github.sgstreet.rigidforge` (as the `.deb`), home folder access in the sandbox, and `org.flatpak.Builder` installed from Flathub for the user. -> 2
-9. UI bug fixes (added 2026-11-29 at the user's request): the user lists the GUI problems to fix before the release; each fix gets a regression test where it can be tested headless and a GUI checklist entry. The list is recorded here when the user gives it.
+9. UI bug fixes (added 2026-11-29 at the user's request): the user lists the GUI problems to fix before the release; each fix gets a regression test where it can be tested headless and a GUI checklist entry. The list (user, 2026-11-29):
+    1. The View menu has entries that do nothing: the show/hide items for panels that have been disabled. Remove them.
+    2. A border line under the menu bar.
+    3. The "Project" title and the tree's column headers in the same font and weight as the selected panel tab ("Properties").
+    4. With the hexapod leg open and nothing selected, a click on empty viewport space selects a random part (in the tree and the viewport) and shows a normal arrow away from it; each click picks another. A click on empty space must select nothing.
+    5. Show the face normal arrow only while making a joint.
 
 ## Risks
 - **Bundle size and missing data files** (VTK, USD plugin metadata). Spike first.

@@ -825,3 +825,47 @@ def test_ortho_faces_leaves_the_face_on_a_turntable_orbit_but_not_a_click(
     assert camera.parallel_projection and viewport.face_ortho
     _drag(viewport, 6, 0, steps=3)
     assert not camera.parallel_projection and not viewport.face_ortho
+
+
+def _ray_hits(viewport: Viewport, x: int, y: int) -> bool:
+    """Whether the ray through display point (x, y) crosses any shown part's triangles
+    (an exact ray cast, independent of the picker)."""
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkFiltersGeneral import vtkOBBTree
+
+    renderer = viewport.plotter.renderer
+    ends = []
+    for depth in (0.0, 1.0):
+        renderer.SetDisplayPoint(x, y, depth)
+        renderer.DisplayToWorld()
+        world = renderer.GetWorldPoint()
+        ends.append([world[i] / world[3] for i in range(3)])
+    for view in viewport.parts.values():
+        matrix = np.array(
+            [[view.actor.GetMatrix().GetElement(i, j) for j in range(4)] for i in range(4)]
+        )
+        tree = vtkOBBTree()
+        tree.SetDataSet(view.actor.mapper.dataset.transform(matrix, inplace=False))
+        tree.BuildLocator()
+        points = vtkPoints()
+        if tree.IntersectWithLine(ends[0], ends[1], points, None) and points.GetNumberOfPoints():
+            return True
+    return False
+
+
+def test_a_click_beside_the_parts_picks_nothing(
+    qtbot: QtBot, viewport: Viewport, servo: LoadedStep
+) -> None:
+    """M4 task 9, item 4: a click on empty space beside small parts (millimetre triangles)
+    picked a part, because the picker's tolerance accepted triangles far from the ray."""
+    _shown(viewport, qtbot)
+    viewport.sync(displays(servo))
+    viewport.reset_camera()
+    width, height = viewport.plotter.window_size
+    wrong = [
+        (x, y)
+        for x in range(4, width, width // 16)
+        for y in range(4, height, height // 12)
+        if isinstance(viewport.pick(x, y), Pick) != _ray_hits(viewport, x, y)
+    ]
+    assert wrong == []

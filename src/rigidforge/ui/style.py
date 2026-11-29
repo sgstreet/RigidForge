@@ -34,6 +34,10 @@ LOGGING_RULES = (
 LOOK_PROPERTY = "rigidforge_look"
 """The look applied to the application (a dynamic property on the ``QApplication``)."""
 
+HEADING_WEIGHT = QFont.Weight.DemiBold
+"""Panel titles ("Project"), the selected panel tab and the project tree's headings share
+the interface font at this weight (600 in the stylesheet; M4 task 9)."""
+
 PANELS = """
 QMainWindow::separator {
     background: palette(window);
@@ -63,6 +67,12 @@ QLabel#empty_state {
 QPlainTextEdit#log_view {
     border: none;
     font-family: monospace;
+}
+QTabBar::tab:selected {
+    font-weight: 600;
+}
+QMenuBar {
+    border-bottom: 1px solid palette(mid);
 }
 QStatusBar {
     border-top: 1px solid palette(mid);
@@ -167,6 +177,7 @@ QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {
 QMenuBar {
     background: palette(window);
     padding: 2px;
+    border-bottom: 1px solid {tint15};
 }
 QMenuBar::item {
     padding: 4px 10px;

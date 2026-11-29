@@ -93,7 +93,10 @@ _VTKIS_ROTATE = 1
 """``vtkInteractorStyle`` state while rotating."""
 CLICK_SLOP_PX = 3
 """A press and release closer than this is a click (select), not a drag (rotate)."""
-PICK_TOLERANCE = 0.0005
+PICK_TOLERANCE = 0.0
+"""Exact cell picks: the picker's tolerance (a fraction of the window diagonal, in world
+units) accepted triangles far from the ray on millimetre-sized meshes in metres, so a click
+on empty space picked a part (M4 task 9). Origin spheres have their own screen-space slop."""
 ORIGIN_PICK_SLOP_PX = 8
 """A click this many pixels outside a joint or link origin's sphere still picks it."""
 _FACE_NAME = "picked_face"
@@ -993,8 +996,12 @@ class Viewport(QWidget):
 
     # -- picked face ---------------------------------------------------------------------
 
-    def show_face(self, part_id: UUID, face_id: int, info: FaceInfo | None = None) -> bool:
-        """Overlay one face of a part; ``info`` (in world coordinates) adds its axis or normal.
+    def show_face(
+        self, part_id: UUID, face_id: int, info: FaceInfo | None = None, normal: bool = True
+    ) -> bool:
+        """Overlay one face of a part; ``info`` (in world coordinates) adds its axis, or its
+        normal arrow when ``normal`` (the main window draws the arrow only while a joint or
+        joint origin is being made; M4 task 9).
 
         Returns False (and shows nothing) if the part or face is unknown.
         """
@@ -1019,7 +1026,7 @@ class Viewport(QWidget):
         overlay.mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2.0, -2.0)
         bounds = self.scene_bounds()
         scene = float(np.linalg.norm(bounds[1::2] - bounds[0::2])) if bounds is not None else 0.0
-        aid = _face_aid(info, scene) if info is not None else None
+        aid = _face_aid(info, scene, normal) if info is not None else None
         if aid is not None:
             mapper = vtkPolyDataMapper()
             mapper.SetInputData(aid)
@@ -1339,8 +1346,9 @@ class Viewport(QWidget):
         self.plotter.close()
 
 
-def _face_aid(info: FaceInfo, scene: float = 0.0) -> pv.PolyData | None:
-    """An axis line through an axial face, or a normal arrow on a plane (world coords).
+def _face_aid(info: FaceInfo, scene: float = 0.0, normal: bool = True) -> pv.PolyData | None:
+    """An axis line through an axial face, or (if ``normal``) a normal arrow on a plane
+    (world coords).
 
     Sized from the face, but at least a fraction of the scene, so a 2 mm bore in a 10 cm part
     still gets a line long enough to see.
@@ -1350,7 +1358,12 @@ def _face_aid(info: FaceInfo, scene: float = 0.0) -> pv.PolyData | None:
         origin, axis = np.asarray(info.origin), np.asarray(info.direction)
         half = max(size, (info.radius or 0.0) * 3.0)
         return pv.Line(origin - half * axis, origin + half * axis)
-    if info.kind == SurfaceKind.PLANE and info.origin is not None and info.direction is not None:
+    if (
+        normal
+        and info.kind == SurfaceKind.PLANE
+        and info.origin is not None
+        and info.direction is not None
+    ):
         return pv.Arrow(start=info.origin, direction=info.direction, scale=0.5 * size)
     return None
 

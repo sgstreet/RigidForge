@@ -281,3 +281,18 @@ def test_a_mixed_link_from_a_script_still_shows_without_file_rows(
     assert "XL330_B3B_EH:1 (4)" in rows and len(rows) == 11  # 8 + 2 connectors + coxa frame
     tip = link_row.data(Qt.ItemDataRole.ToolTipRole)
     assert "xl330-Body.step" in tip and "coxa-frame.step" in tip
+
+
+def test_group_headings_use_the_heading_weight(qtbot: QtBot, servo: LoadedStep) -> None:
+    """M4 task 9, item 3: the tree's headings take the panel titles' weight, and the tree's
+    own family and size."""
+    from rigidforge.ui.style import HEADING_WEIGHT
+
+    _doc, _sel, tree = _tree(qtbot, servo)
+    model = tree.model()
+    for row in range(model.rowCount()):
+        font = model.index(row, 0).data(Qt.ItemDataRole.FontRole)
+        assert font.weight() == HEADING_WEIGHT
+        resolved = font.resolve(tree.font())
+        assert resolved.family() == tree.font().family()
+        assert resolved.pointSizeF() == tree.font().pointSizeF()
