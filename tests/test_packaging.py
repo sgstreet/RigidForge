@@ -110,9 +110,11 @@ def test_the_workflows_run_the_checks_and_build_every_package() -> None:
     """CI runs the four checks; a v* tag runs them again, builds the three packages and
     drafts the release (the user publishes it)."""
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    checks = (ROOT / "scripts" / "ci-checks.sh").read_text()
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    assert "bash scripts/ci-checks.sh" in ci and "container: ubuntu:26.04" in ci
     for command in ("ruff check", "ruff format --check", "pyright", "pytest"):
-        assert f"uv run {command}" in ci
+        assert f"uv run {command}" in checks
     assert "workflow_call:" in ci
     assert 'tags: ["v*"]' in release
     assert "uses: ./.github/workflows/ci.yml" in release
