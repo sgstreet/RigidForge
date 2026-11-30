@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from rigidforge.app.action_log import action
 from rigidforge.app.settings import MESH_DETAIL_LABELS, MESH_FORMATS
+from rigidforge.core.store import another_project_export
 from rigidforge.core.validation import Severity, validate
 from rigidforge.jobs import ExportOutcome, export_model
 from rigidforge.ui.file_dialogs import existing_folder
@@ -205,10 +206,7 @@ class Exporter(QObject):
         doc = self.window.document
         stored = ws.export
         user = self.window.settings
-        if doc.store is not None:
-            out = doc.store.export_dir
-        else:
-            out = Path.home() / f"{doc.model.name or 'robot'}-export"
+        out = self._default_out()
         settings = ExportSettings(
             out,
             urdf_visual_format=user.export_urdf_visual_format,
@@ -216,8 +214,11 @@ class Exporter(QObject):
         )
         if isinstance(stored, dict):
             with contextlib.suppress(TypeError, ValueError):
+                remembered = Path(str(stored.get("out", out)))
+                if doc.store is not None and another_project_export(remembered, doc.store):
+                    remembered = out
                 settings = ExportSettings(
-                    Path(str(stored.get("out", settings.out))),
+                    remembered,
                     tuple(f for f in stored.get("formats", settings.formats) if f in FORMATS),
                     bool(stored.get("meshes", settings.meshes)),
                     str(stored["urdf_visual_format"])
@@ -229,14 +230,23 @@ class Exporter(QObject):
                 )
         return settings
 
+    def _default_out(self) -> Path:
+        doc = self.window.document
+        if doc.store is not None:
+            return doc.store.export_dir
+        return Path.home() / f"{doc.model.name or 'robot'}-export"
+
     def _remember(self, settings: ExportSettings) -> None:
-        stored = {
-            "out": str(settings.out),
+        """Keep the settings in the workspace. The default folder is kept as no folder, so
+        it follows the project through Save As instead of pointing at the old one."""
+        stored: dict[str, object] = {
             "formats": list(settings.formats),
             "meshes": settings.meshes,
             "urdf_visual_format": settings.urdf_visual_format,
             "mesh_detail": settings.mesh_detail,
         }
+        if settings.out != self._default_out():
+            stored["out"] = str(settings.out)
         self.window.workspace = self.window.workspace.model_copy(update={"export": stored})
 
     def issues(self) -> tuple[list[str], bool]:

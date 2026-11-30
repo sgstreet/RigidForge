@@ -178,3 +178,18 @@ def test_stage_asset_reuses_a_good_copy(tmp_path: Path) -> None:
     name, digest, first = stage_asset(source)
     mtime = first.stat().st_mtime_ns
     assert stage_asset(source) == (name, digest, first) and first.stat().st_mtime_ns == mtime
+
+
+def test_another_project_s_export_folder_is_recognised(tmp_path: Path) -> None:
+    """PR #11 review: a remembered export folder that is another project's default."""
+    from rigidforge.core.store import another_project_export
+
+    folder, single = FolderStore(tmp_path / "arm"), FileStore(tmp_path / "leg.rforge")
+    for store in (folder, single):
+        store.prepare()
+        store.save(two_mount_leg(), {})
+    assert another_project_export(tmp_path / "arm" / "export", single)
+    assert another_project_export(tmp_path / "leg-export", folder)
+    assert not another_project_export(tmp_path / "leg-export", single)  # its own
+    assert not another_project_export(tmp_path / "mine", single)  # the user's choice
+    assert not another_project_export(tmp_path / "gone-export", single)  # no such project

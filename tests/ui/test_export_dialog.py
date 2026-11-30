@@ -134,6 +134,27 @@ def test_default_folder_is_beside_the_project(qtbot: QtBot, tmp_path: Path) -> N
     window.close()
 
 
+def test_default_folder_follows_the_project_through_save_as(qtbot: QtBot, tmp_path: Path) -> None:
+    """User report on PR #11: a project saved as a new file kept exporting into the old
+    project's export folder. The default folder is remembered as "the default", not as a
+    path, and a remembered folder that is another project's default is ignored."""
+    window, _ = _window_with_link(qtbot)
+    assert window.files.save_as(tmp_path / "walker", folder=True)
+    assert window.exporter.run(window.exporter.default_settings()) is not None
+    qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
+    assert window.files.save_as(tmp_path / "walker")
+    assert window.exporter.default_settings().out == tmp_path / "walker-export"
+    # a workspace from before the fix, holding the folder project's export folder
+    stale = {"out": str(tmp_path / "walker" / "export"), "formats": ["urdf"]}
+    window.workspace = window.workspace.model_copy(update={"export": stale})
+    settings = window.exporter.default_settings()
+    assert settings.out == tmp_path / "walker-export" and settings.formats == ("urdf",)
+    custom = {"out": str(tmp_path / "mine"), "formats": ["urdf"]}
+    window.workspace = window.workspace.model_copy(update={"export": custom})
+    assert window.exporter.default_settings().out == tmp_path / "mine"  # the user's choice
+    window.close()
+
+
 def test_sdf_is_offered_and_checked_by_gazebo(qtbot: QtBot, tmp_path: Path) -> None:
     """M3 task 2: SDF is a third format; the report says whether ``gz sdf -k`` accepts it."""
     import shutil
