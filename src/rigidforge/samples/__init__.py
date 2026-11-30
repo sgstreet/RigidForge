@@ -12,10 +12,13 @@ so the GUI copies a sample somewhere writable before opening it
 
 from pathlib import Path
 
+from rigidforge.app.places import documents_folder
+
 SAMPLES = Path(__file__).parent
 HEXAPOD_LEG = SAMPLES / "hexapod-leg.rforge"
 
 
 def copy_folder() -> Path:
-    """Where Help > Open Sample Project puts its copy: ``~/RigidForge``."""
-    return Path.home() / "RigidForge"
+    """Where Help > Open Sample Project puts its copy: the documents folder (``~/Documents``)
+    if there is one, else the home folder (PR #11 review)."""
+    return documents_folder()

@@ -21,6 +21,7 @@ from rigidforge.core.store import (
     Opened,
     ProjectStore,
     open_store,
+    project_path,
     with_suffix,
 )
 from rigidforge.core.validation import Severity, validate
@@ -95,12 +96,14 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("project", type=Path)
 
     pack = sub.add_parser("pack", help="convert a project folder into a single project file")
-    pack.add_argument("folder", type=Path, help="a *.rforge project folder")
+    pack.add_argument("folder", type=Path, help="a project folder")
     pack.add_argument("file", type=Path, help="the project file to write (.rforge is added)")
     pack.add_argument("--force", action="store_true", help="replace an existing file")
     unpack = sub.add_parser("unpack", help="convert a single project file into a folder")
     unpack.add_argument("file", type=Path, help="a *.rforge project file")
-    unpack.add_argument("folder", type=Path, help="the folder to write (.rforge is added)")
+    unpack.add_argument(
+        "folder", type=Path, help="the folder to write (a new folder takes no .rforge)"
+    )
     unpack.add_argument("--force", action="store_true", help="replace a project in the folder")
 
     licences = sub.add_parser("licences", help="print the third-party licence notices")
@@ -120,7 +123,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         spec.density = args.density
     if args.scale_to_si is not None:
         spec.scale_to_si = args.scale_to_si
-    path = with_suffix(args.project or out / source.stem).resolve()
+    path = project_path(args.project or out / source.stem, args.folder).resolve()
     store: ProjectStore = FolderStore(path) if args.folder else FileStore(path)
     if path.exists() and store.folder != path.is_dir():
         raise BuildError(f"{path} exists and is a {'file' if store.folder else 'folder'}")
@@ -227,7 +230,7 @@ def _cmd_pack(args: argparse.Namespace) -> int:
 def _cmd_unpack(args: argparse.Namespace) -> int:
     if not args.file.is_file():
         raise ProjectError(f"{args.file} is not a project file")
-    return _convert(args.file, FolderStore(with_suffix(args.folder)), args.force)
+    return _convert(args.file, FolderStore(project_path(args.folder, True)), args.force)
 
 
 def _cmd_licences(args: argparse.Namespace) -> int:

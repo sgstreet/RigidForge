@@ -18,7 +18,7 @@ The Flatpak can read and write your home folder. It keeps its own settings and r
 
 ## A first look: the sample project
 
-Choose **Help > Open Sample Project**. RigidForge copies a hexapod leg to `~/RigidForge/hexapod-leg.rforge` and opens the copy, so you can change it freely. If a copy is already there, it asks whether to open that copy or make a new one; it never overwrites your copy.
+Choose **Help > Open Sample Project**. RigidForge copies a hexapod leg to `hexapod-leg.rforge` in your Documents folder (your home folder if you have none) and opens the copy, so you can change it freely. If a copy is already there, it asks whether to open that copy or make a new one; it never overwrites your copy.
 
 The leg has four links (a base and the coxa, femur and tibia), three Dynamixel XL330 servos and three revolute joints. Try:
 
@@ -100,17 +100,17 @@ What RigidForge makes for itself stays out of the file:
 
 Moving or renaming a project file starts it with a fresh view and cache; nothing in the project is lost.
 
-Saving is atomic: the new file is written beside the old one and replaces it in one step, so a crash never leaves a half-written project, and the previous save is kept as one backup (`project.rforge.bak` in the project's state folder). While a project is open, RigidForge autosaves unsaved changes (every 30 s by default) and offers to recover them after a crash. Unsaved changes to a project that was never saved are kept too, and offered at the next start. A project open in another RigidForge on the same computer is detected; you can open it read-only.
+Saving is atomic: the new file is written beside the old one and replaces it in one step, so a crash never leaves a half-written project, and the previous save is kept as one backup (`project.rforge.bak` in the project's state folder). While a project is open, RigidForge autosaves unsaved changes (every 30 s by default) and offers to recover them after a crash. Unsaved changes to a project that was never saved are kept too, and offered at the next start. A project open in another RigidForge on the same computer is detected; you can open it read-only. Changes to a read-only project cannot be saved to it: closing it offers **Save As**, to keep them as a new project.
 
 ### Project folders, for version control
 
-A single file is awkward in git, so a project can also be a folder, `name.rforge/`: **File > Save As Folder** writes one and **File > Open Project Folder** opens one. A folder keeps everything inside it:
+A single file is awkward in git, so a project can also be a folder, `name/`. In **File > Save As**, choose the file type **RigidForge project folder** to write one; **File > Open Project** opens either kind (for a folder, choose the `project.json` inside it). The `.rforge` suffix marks a single file only, so a new folder is named without it. A folder keeps everything inside it:
 
 - `project.json`: the model, as sorted, indented JSON that diffs well. Keep it in version control, with `assets/`.
 - `assets/`: copies of the imported CAD files, named by content.
 - `cache/`, `workspace.json` (your view), `rforge.lock`, `project.recovery.json` and `export/`: made by the app. Leave them out of version control.
 
-From a source checkout, `rforge pack` and `rforge unpack` convert between the two (see [Command line](#command-line)). Projects saved by RigidForge 0.5.0 are folders and still open and save as folders.
+From a source checkout, `rforge pack` and `rforge unpack` convert between the two (see [Command line](#command-line)). Projects saved by RigidForge 0.5.0 are folders named `name.rforge/`; they still open and save as folders under that name.
 
 ## Settings
 

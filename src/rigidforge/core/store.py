@@ -344,3 +344,14 @@ def is_project(path: Path) -> bool:
 def with_suffix(path: Path) -> Path:
     """``path`` with ``.rforge`` added if it does not end with it."""
     return path if path.suffix == PROJECT_SUFFIX else path.with_name(path.name + PROJECT_SUFFIX)
+
+
+def project_path(path: Path, folder: bool) -> Path:
+    """Where a project saved at ``path`` goes: a single file always ends with ``.rforge``; a
+    new folder never does (the suffix marks the single file, PR #11 review), though an
+    existing folder keeps its name (0.5.0 saved folders as ``name.rforge/``)."""
+    if not folder:
+        return with_suffix(path)
+    if path.suffix == PROJECT_SUFFIX and not path.is_dir() and path.stem:
+        return path.with_name(path.stem)
+    return path

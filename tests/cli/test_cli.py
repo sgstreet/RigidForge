@@ -85,8 +85,8 @@ def test_build_writes_project_urdf_and_mjcf(step_file: Path, spec_file: Path, tm
 def test_build_can_write_a_folder(step_file: Path, spec_file: Path, tmp_path: Path):
     out = tmp_path / "out"
     assert _build(step_file, spec_file, out, "--folder") == 0
-    assert (out / "arm.rforge" / PROJECT_FILE).is_file()
-    assert any((out / "arm.rforge" / "assets").iterdir())
+    assert (out / "arm" / PROJECT_FILE).is_file()  # a folder takes no .rforge
+    assert any((out / "arm" / "assets").iterdir())
     assert (out / "arm.urdf").is_file()
 
 
@@ -166,7 +166,7 @@ def test_default_structure_is_a_star_of_fixed_joints(step_file: Path, tmp_path: 
 def test_validate_reports_ok_and_errors(step_file: Path, spec_file: Path, tmp_path: Path, capsys):
     out = tmp_path / "out"
     assert _build(step_file, spec_file, out, "--folder") == 0
-    project = out / "arm.rforge"
+    project = out / "arm"
     assert main(["validate", str(project)]) == 0
     assert "ok" in capsys.readouterr().out
 
@@ -180,7 +180,7 @@ def test_validate_reports_ok_and_errors(step_file: Path, spec_file: Path, tmp_pa
 def test_validate_reports_model_errors(step_file: Path, spec_file: Path, tmp_path: Path, capsys):
     out = tmp_path / "out"
     assert _build(step_file, spec_file, out, "--folder") == 0
-    project = out / "arm.rforge"
+    project = out / "arm"
     data = json.loads((project / PROJECT_FILE).read_text())
     data["links"][1]["name"] = data["links"][0]["name"]
     (project / PROJECT_FILE).write_text(json.dumps(data))
@@ -285,7 +285,7 @@ def test_pack_and_unpack(step_file: Path, spec_file: Path, tmp_path: Path, capsy
     the model and the exports are unchanged."""
     out = tmp_path / "out"
     assert _build(step_file, spec_file, out, "--folder") == 0
-    folder = out / "arm.rforge"
+    folder = out / "arm"
     packed = tmp_path / "packed"  # .rforge is added
     assert main(["pack", str(folder), str(packed)]) == 0
     assert is_container(tmp_path / "packed.rforge")
@@ -293,8 +293,8 @@ def test_pack_and_unpack(step_file: Path, spec_file: Path, tmp_path: Path, capsy
     assert "--force" in capsys.readouterr().err
     assert main(["pack", str(folder), str(packed), "--force"]) == 0
     assert main(["pack", str(tmp_path / "packed.rforge"), str(tmp_path / "x")]) == 1  # a file
-    unpacked = tmp_path / "unpacked.rforge"
-    assert main(["unpack", str(tmp_path / "packed.rforge"), str(unpacked)]) == 0
+    unpacked = tmp_path / "unpacked"
+    assert main(["unpack", str(tmp_path / "packed.rforge"), str(unpacked) + ".rforge"]) == 0
     assert (unpacked / PROJECT_FILE).read_bytes() == (folder / PROJECT_FILE).read_bytes()
     assert sorted(p.name for p in (unpacked / "assets").iterdir()) == sorted(
         p.name for p in (folder / "assets").iterdir()
