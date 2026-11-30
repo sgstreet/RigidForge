@@ -170,34 +170,48 @@ deb_root() {
     done
 }
 
+DOCKERFILE_STAMP="build/rigidforge/linux/appimage/.rigidforge-dockerfile"
+
+dockerfile_extra_hash() {
+    # A hash of dockerfile_extra_content as pyproject.toml has it now.
+    python3 - <<'PY'
+import hashlib, tomllib
+app = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]
+extra = app["linux"]["appimage"]["dockerfile_extra_content"]
+print(hashlib.sha256(extra.encode()).hexdigest())
+PY
+}
+
 appimage_dockerfile_current() {
     # Briefcase writes dockerfile_extra_content into the build folder's Dockerfile at
-    # `create` only; `build --update` keeps the old one. True when the Dockerfile there
-    # holds the extra content pyproject.toml has now (or there is no build folder yet).
-    local dockerfile="build/rigidforge/linux/appimage/Dockerfile"
-    [ -f "$dockerfile" ] || return 0
-    python3 - "$dockerfile" <<'PY'
-import sys, tomllib
-app = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]
-extra = app["linux"]["appimage"]["dockerfile_extra_content"].strip()
-sys.exit(0 if extra in open(sys.argv[1]).read() else 1)
-PY
+    # `create` only; `build --update` keeps the old one. True when there is no build folder
+    # yet, or when the hash stamped after its last build matches the content now, so any
+    # change (an added, edited or removed line) starts the folder afresh. A folder with no
+    # stamp predates it and is started afresh once.
+    [ -d build/rigidforge/linux/appimage ] || return 0
+    [ "$(cat "$DOCKERFILE_STAMP" 2>/dev/null)" = "$(dockerfile_extra_hash)" ]
 }
 
 appimage() {
     appimage_template
     fresh linux/appimage
     if ! appimage_dockerfile_current; then
-        echo "== linux/appimage: Dockerfile predates dockerfile_extra_content; starting afresh"
+        echo "== linux/appimage: Dockerfile is not from the current dockerfile_extra_content; starting afresh"
         rm -rf build/rigidforge/linux/appimage
     fi
     $BRIEFCASE build linux appimage --update --update-requirements --no-input
     stamp linux/appimage
-    $BRIEFCASE package linux appimage --no-input --adhoc-sign
+    dockerfile_extra_hash > "$DOCKERFILE_STAMP"
+    # No --adhoc-sign: Briefcase 0.4.7 does not sign AppImages (its package step only copies
+    # the file to dist/), so the flag did nothing.
+    $BRIEFCASE package linux appimage --no-input
     # The update information's .zsync file (issue #7), written by linuxdeploy beside the
-    # AppImage; Briefcase copies only the AppImage to dist/.
-    local zsync="build/rigidforge/linux/appimage/RigidForge-$VERSION-x86_64.AppImage.zsync"
-    [ -f "$zsync" ] || { echo "package.sh: linuxdeploy wrote no $zsync" >&2; exit 1; }
+    # AppImage; Briefcase copies only the AppImage to dist/. The name carries the build's
+    # architecture, as the AppImage's does.
+    local zsync
+    zsync=$(compgen -G "build/rigidforge/linux/appimage/RigidForge-$VERSION-*.AppImage.zsync" || true)
+    [ -n "$zsync" ] && [ "$(wc -l <<< "$zsync")" -eq 1 ] \
+        || { echo "package.sh: expected one RigidForge-$VERSION-<arch>.AppImage.zsync from linuxdeploy" >&2; exit 1; }
     cp "$zsync" dist/
 }
 
