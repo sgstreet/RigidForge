@@ -116,9 +116,25 @@ WRAP
     export PATH="$tools:$PATH"
 }
 
+flatpak_manifest_current() {
+    # Briefcase writes the finish args into manifest.yml only at create: a build folder whose
+    # manifest lacks one of pyproject.toml's granted args is stale.
+    python3 - "$1" <<'PY'
+import sys, tomllib
+args = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]["linux"]["flatpak"]["finish_arg"]
+manifest = open(sys.argv[1]).read()
+sys.exit(0 if all(f"--{a}\n" in manifest for a, on in args.items() if on) else 1)
+PY
+}
+
 flatpak_bundle() {
     flatpak_builder
     fresh linux/flatpak
+    local manifest=build/rigidforge/linux/flatpak/manifest.yml
+    if [ -f "$manifest" ] && ! flatpak_manifest_current "$manifest"; then
+        echo "== linux/flatpak: the manifest's permissions are out of date; starting afresh"
+        rm -rf build/rigidforge/linux/flatpak
+    fi
     # Create first, so the file type goes into the generated files before the build
     # (``build --update`` refreshes the app code, not the desktop entry or the manifest).
     [ -d build/rigidforge/linux/flatpak ] || $BRIEFCASE create linux flatpak --no-input

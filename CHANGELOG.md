@@ -3,12 +3,13 @@
 ## Unreleased
 
 - **A project is now a single `.rforge` file** ([#9](https://github.com/sgstreet/RigidForge/issues/9)). It holds the model and the CAD copies, and opens in RigidForge on a double-click once the `.deb` or the Flatpak is installed. Your view, crash recovery and caches go in `~/.local/state/rigidforge` and `~/.cache/rigidforge`, and the default export folder is `name-export/` beside the file.
-- Project folders still open and save as folders, for version control. **File > Open Project** opens either kind (for a folder, choose its `project.json`), and **File > Save As** offers both, starting from the project's own name. A folder is never given `.rforge`, even if you type it; folders saved by 0.5.0 (`name.rforge/`) still open, and Save keeps their name.
+- Project folders still open and save as folders, for version control. **File > Open Project** opens either kind (a file, or the project folder itself), and **File > Save As** offers both, starting from the project's own name. A folder is never given `.rforge`, even if you type it; folders saved by 0.5.0 (`name.rforge/`) still open, and Save keeps their name.
 - New projects and the sample's copy go to `~/Documents` when it exists.
 - Closing a project opened read-only with unsaved changes offers **Save As**, not Save.
 - Command line: `rforge build` writes a single file (`--folder` for a folder), and `rforge pack` and `rforge unpack` convert between the two.
 - The sample project is a single file, copied to `~/Documents` (or your home folder).
 - After **Compute** on collision shapes, the log says the hulls and pieces are kept in the project's cache, not saved in the project, which is why computing them does not ask you to save.
+- All file dialogs are now RigidForge's own, so they look the same everywhere. The Flatpak can also reach drives under `/media`, `/run/media` and `/mnt`.
 
 ## 0.5.0 (2026-11-29)
 

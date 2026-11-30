@@ -390,7 +390,7 @@ def test_save_as_dialog_swaps_the_suffix_with_the_file_type(qtbot: QtBot, tmp_pa
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QComboBox, QLineEdit
 
-    from rigidforge.ui.main_window import FOLDER_FILTER, PROJECT_FILTER
+    from rigidforge.ui.file_dialogs import FOLDER_FILTER, PROJECT_FILTER
 
     window = MainWindow()
     qtbot.addWidget(window)
@@ -413,3 +413,31 @@ def test_save_as_dialog_swaps_the_suffix_with_the_file_type(qtbot: QtBot, tmp_pa
     pick(PROJECT_FILTER)
     assert name.text() == "leg.rforge"
     dialog.reject()
+
+
+def test_open_dialog_takes_a_project_folder_itself(qtbot: QtBot, tmp_path: Path) -> None:
+    """PR #11 review: Qt's own Open dialog opens a project folder chosen in it, or the one
+    being shown, instead of going into it; a file or an ordinary folder is Qt's to handle."""
+    from rigidforge.core.store import FolderStore
+    from rigidforge.testing.models import two_mount_leg
+    from rigidforge.ui.file_dialogs import ProjectOpenDialog
+
+    project = tmp_path / "leg"
+    store = FolderStore(project)
+    store.prepare()
+    store.save(two_mount_leg(), {})
+    (tmp_path / "plain").mkdir()
+    dialog = ProjectOpenDialog(None, "Open Project", tmp_path)
+    qtbot.addWidget(dialog)
+    dialog.selectFile(str(project))
+    assert dialog.folder_project() == project
+    dialog.accept()
+    assert dialog.result() and dialog.chosen() == project
+
+    inside = ProjectOpenDialog(None, "Open Project", project)
+    qtbot.addWidget(inside)
+    assert inside.folder_project() == project  # Open with no name, inside the folder
+    plain = ProjectOpenDialog(None, "Open Project", tmp_path)
+    qtbot.addWidget(plain)
+    plain.selectFile(str(tmp_path / "plain"))
+    assert plain.folder_project() is None

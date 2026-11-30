@@ -80,6 +80,12 @@ from rigidforge.ui.branding import close_splash, splash_message
 from rigidforge.ui.collision import CollisionComputer
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.export_dialog import ExportDialog, Exporter, ExportSettings
+from rigidforge.ui.file_dialogs import (
+    FOLDER_FILTER,
+    open_file,
+    open_project,
+    save_project_dialog,
+)
 from rigidforge.ui.joint_dialog import JointDialog
 from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.materials_dialog import MaterialsDialog
@@ -126,9 +132,6 @@ LAYOUT_VERSION = 2
 saved layout is ignored instead of being half applied."""
 
 APP_NAME = "RigidForge"
-PROJECT_FILTER = "RigidForge project (*.rforge)"
-FOLDER_FILTER = "RigidForge project folder (*)"
-OPEN_FILTER = "RigidForge project: a file, or a folder's project.json (*.rforge project.json)"
 
 
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
@@ -603,10 +606,8 @@ class MainWindow(QMainWindow):
         return next((c for c, b in zip(choices, buttons, strict=True) if b is clicked), choices[-1])
 
     def choose_project_file(self, title: str, start: Path) -> Path | None:
-        """A project file, or a project folder's ``project.json`` (one dialog cannot choose
-        a file or a folder)."""
-        path, _ = QFileDialog.getOpenFileName(self, title, str(start), OPEN_FILTER)
-        return Path(path) if path else None
+        """A project file or a project folder (or a folder's ``project.json``)."""
+        return open_project(self, title, start)
 
     def open_materials(self) -> MaterialsDialog:
         """Edit > Materials: one library dialog, raised if already open (not modal, so the
@@ -659,27 +660,7 @@ class MainWindow(QMainWindow):
         return Path(dialog.selectedFiles()[0]), dialog.selectedNameFilter() == FOLDER_FILTER
 
     def save_dialog(self, title: str, suggested: Path, folder: bool) -> QFileDialog:
-        """The Save As dialog. Switching the file type adds or drops ``.rforge`` on the typed
-        name, since only a single file takes it. That needs Qt's own dialog: the desktop's
-        (GTK or the portal) neither reports the switch nor lets the name be changed while it
-        is open (PR #11 review). Whatever is typed, ``core.store.project_path`` settles the
-        name."""
-        dialog = QFileDialog(self, title, str(suggested.parent))
-        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
-        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-        dialog.setNameFilters([PROJECT_FILTER, FOLDER_FILTER])
-        dialog.selectNameFilter(FOLDER_FILTER if folder else PROJECT_FILTER)
-        dialog.selectFile(suggested.name)
-
-        def switched(name_filter: str) -> None:
-            chosen = dialog.selectedFiles()
-            name = Path(chosen[0]).name.removesuffix(PROJECT_SUFFIX) if chosen else ""
-            if name:
-                dialog.selectFile(name if name_filter == FOLDER_FILTER else name + PROJECT_SUFFIX)
-
-        dialog.filterSelected.connect(switched)
-        return dialog
+        return save_project_dialog(self, title, suggested, folder)
 
     def _dialog_start(self) -> Path:
         return self.files.dialog_folder()
@@ -944,10 +925,7 @@ class MainWindow(QMainWindow):
 
     def choose_reimport_file(self, start: Path | None) -> Path | None:
         """The changed STEP file to re-import (tests replace this)."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Re-import Source File", str(start or self._dialog_start()), STEP_FILTER
-        )
-        return Path(path) if path else None
+        return open_file(self, "Re-import Source File", start or self._dialog_start(), STEP_FILTER)
 
     def choose_reimport(self, plan: ReimportPlan) -> ReimportChoice | None:
         """The change report: ``None`` if cancelled (tests replace this)."""
@@ -955,9 +933,9 @@ class MainWindow(QMainWindow):
         return dialog.choice() if dialog.exec() == ReimportDialog.DialogCode.Accepted else None
 
     def _choose_step_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import STEP", "", STEP_FILTER)
-        if path:
-            self.import_step(Path(path))
+        path = open_file(self, "Import STEP", self._dialog_start(), STEP_FILTER)
+        if path is not None:
+            self.import_step(path)
 
     def import_step(self, path: Path) -> int:
         """Load and tessellate ``path`` in a worker process. Returns the job id."""
