@@ -8,6 +8,7 @@
 - Closing a project opened read-only with unsaved changes offers **Save As**, not Save.
 - Command line: `rforge build` writes a single file (`--folder` for a folder), and `rforge pack` and `rforge unpack` convert between the two.
 - The sample project is a single file, copied to `~/Documents` (or your home folder).
+- After **Compute** on collision shapes, the log says the hulls and pieces are kept in the project's cache, not saved in the project, which is why computing them does not ask you to save.
 
 ## 0.5.0 (2026-11-29)
 
