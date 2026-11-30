@@ -9,8 +9,9 @@ background. Briefcase installs the same PNGs as the desktop entry's icon
 
 - **Window and taskbar icon:** ``app_icon`` (every PNG size). On Wayland the compositor
   takes the icon from the ``.desktop`` file whose name matches the app ID, so
-  ``set_desktop_file_name`` (before the ``QApplication`` exists) sets it to the bundle ID,
-  the name of the entry the packages install.
+  ``set_desktop_file_name`` (before the ``QApplication`` exists) sets it to the entry's
+  name: the bundle ID the packages install, or the entry a tool such as Gear Lever wrote
+  for an AppImage.
 - **Splash screen:** ``show_splash`` while the window builds and a project opens; it shows
   status lines and closes when the window appears (``close_splash``). Edit > Settings can
   turn it off and set the least time it stays up (``finish_splash``: the window, built
@@ -29,9 +30,11 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QMouseEvent, Q
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QSplashScreen, QWidget
 
+from rigidforge.app.desktop import APP_ID, desktop_entry_id
+
 BRAND = Path(__file__).parent / "brand"
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
-DESKTOP_FILE = "io.github.sgstreet.rigidforge"
+DESKTOP_FILE = APP_ID
 """The bundle ID (``[tool.briefcase] bundle`` + app name): the ``.desktop`` file's name."""
 DARK_STEEL = "#17202B"
 OFF_WHITE = "#F1F4F7"
@@ -63,27 +66,18 @@ def app_icon() -> QIcon:
     return icon
 
 
-def installed_desktop_entry() -> Path | None:
-    """The installed ``.desktop`` file for the app ID, if any (the ``.deb`` installs one in
-    ``/usr/share/applications``; the source tree and an AppImage have none)."""
-    home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-    for folder in [home, *dirs.split(":")]:
-        entry = Path(folder) / "applications" / f"{DESKTOP_FILE}.desktop"
-        if folder and entry.is_file():
-            return entry
-    return None
-
-
 def set_desktop_file_name() -> bool:
     """Name the desktop entry the compositor matches the window to (its Wayland app ID),
-    when one is installed. Call it before the ``QApplication`` exists: Qt registers the app
-    ID with the desktop portal while it starts, a later change fails ("Connection already
-    associated with an application ID"), and an ID without an installed entry fails too
-    ("App info not found"). Returns whether it was set."""
-    if installed_desktop_entry() is None:
+    when there is one (``app.desktop.desktop_entry_id``: the packages' entry, or in an
+    AppImage an entry that runs it, such as Gear Lever's). Call it before the
+    ``QApplication`` exists: Qt registers the app ID with the desktop portal while it
+    starts, a later change fails ("Connection already associated with an application ID"),
+    and an ID without an installed entry fails too ("App info not found"). Returns whether
+    it was set."""
+    entry = desktop_entry_id(os.environ)
+    if entry is None:
         return False
-    QGuiApplication.setDesktopFileName(DESKTOP_FILE)
+    QGuiApplication.setDesktopFileName(entry)
     return True
 
 

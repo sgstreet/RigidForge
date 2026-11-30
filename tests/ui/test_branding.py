@@ -41,15 +41,22 @@ def test_the_app_id_is_set_only_with_an_installed_entry(
     before = QGuiApplication.desktopFileName()
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "system"))
-    assert branding.installed_desktop_entry() is None
+    monkeypatch.delenv("APPIMAGE", raising=False)
     assert not branding.set_desktop_file_name()  # no entry: the portal would refuse the ID
     entry = tmp_path / "system" / "applications" / "io.github.sgstreet.rigidforge.desktop"
     entry.parent.mkdir(parents=True)
     entry.write_text("[Desktop Entry]\n")
-    assert branding.installed_desktop_entry() == entry
     try:
         assert branding.set_desktop_file_name()
         assert QGuiApplication.desktopFileName() == "io.github.sgstreet.rigidforge"
+        entry.unlink()  # an AppImage with Gear Lever's entry (PR #12)
+        appimage = tmp_path / "AppImages" / "rigidforge.appimage"
+        gear = tmp_path / "home" / "applications" / "rigidforge.desktop"
+        gear.parent.mkdir(parents=True)
+        gear.write_text(f"[Desktop Entry]\nExec=env DESKTOPINTEGRATION=1 {appimage} %F\n")
+        monkeypatch.setenv("APPIMAGE", str(appimage))
+        assert branding.set_desktop_file_name()
+        assert QGuiApplication.desktopFileName() == "rigidforge"
     finally:
         QGuiApplication.setDesktopFileName(before)
 

@@ -5,6 +5,7 @@ import contextlib
 import os
 import signal
 import socket
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from rigidforge import __version__
 from rigidforge.app.action_log import start_session_log
+from rigidforge.app.desktop import register_file_type
 from rigidforge.ui.branding import (
     finish_splash,
     set_desktop_file_name,
@@ -106,6 +108,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _parser().error(f"not a project file or folder: {project}")
     os.environ.setdefault("QT_QPA_PLATFORMTHEME", PLATFORM_THEME)  # before QApplication
     install_logging_rules()
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        register_file_type(os.environ)  # an AppImage's .rforge type and icons, for the user
     set_desktop_file_name()  # before QApplication: the portal registers the app ID then
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication([sys.argv[0]])
