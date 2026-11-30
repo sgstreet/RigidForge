@@ -171,37 +171,49 @@ deb_root() {
 }
 
 DOCKERFILE_STAMP="build/rigidforge/linux/appimage/.rigidforge-dockerfile"
+APPDIR_BUILD="build/rigidforge/linux/appimage/RigidForge.AppDir"
 
-dockerfile_extra_hash() {
-    # A hash of dockerfile_extra_content as pyproject.toml has it now.
-    python3 - <<'PY'
-import hashlib, tomllib
-app = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]
-extra = app["linux"]["appimage"]["dockerfile_extra_content"]
-print(hashlib.sha256(extra.encode()).hexdigest())
-PY
+appimage_config_hash() {
+    # A hash of the AppImage settings that Briefcase bakes into the build folder's Dockerfile
+    # at `create` only (`build --update` keeps the old one): the whole
+    # [tool.briefcase.app.rigidforge.linux.appimage] table (manylinux, system_requires,
+    # linuxdeploy_plugins, dockerfile_extra_content, ...) and the plain keys of its parent
+    # [...linux] table. Fails loudly if pyproject.toml cannot be read.
+    python3 - <<'PY' || { echo "package.sh: cannot read the AppImage settings from pyproject.toml" >&2; return 1; }
+import hashlib, json, tomllib
+linux = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]["linux"]
+settings = {
+    "appimage": linux["appimage"],
+    "linux": {k: v for k, v in linux.items() if not isinstance(v, dict)},
 }
-
-appimage_dockerfile_current() {
-    # Briefcase writes dockerfile_extra_content into the build folder's Dockerfile at
-    # `create` only; `build --update` keeps the old one. True when there is no build folder
-    # yet, or when the hash stamped after its last build matches the content now, so any
-    # change (an added, edited or removed line) starts the folder afresh. A folder with no
-    # stamp predates it and is started afresh once.
-    [ -d build/rigidforge/linux/appimage ] || return 0
-    [ "$(cat "$DOCKERFILE_STAMP" 2>/dev/null)" = "$(dockerfile_extra_hash)" ]
+print(hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest())
+PY
 }
 
 appimage() {
     appimage_template
     fresh linux/appimage
-    if ! appimage_dockerfile_current; then
-        echo "== linux/appimage: Dockerfile is not from the current dockerfile_extra_content; starting afresh"
-        rm -rf build/rigidforge/linux/appimage
+    # Start the build folder afresh when the settings its Dockerfile was made from have
+    # changed, so a changed, added or removed setting takes effect (review of PR #12).
+    local config
+    config=$(appimage_config_hash)
+    if [ -d build/rigidforge/linux/appimage ]; then
+        if [ ! -f "$DOCKERFILE_STAMP" ]; then
+            echo "== linux/appimage: no stamp of the AppImage settings; starting afresh once"
+            rm -rf build/rigidforge/linux/appimage
+        elif [ "$(cat "$DOCKERFILE_STAMP")" != "$config" ]; then
+            echo "== linux/appimage: the AppImage settings changed since the Dockerfile was made; starting afresh"
+            rm -rf build/rigidforge/linux/appimage
+        fi
     fi
+    # The .rforge file type in the AppDir (PR #12): the desktop entry's MimeType=, which
+    # linuxdeploy copies to the AppImage's own entry, and the MIME file and icons, which
+    # the app registers for the user when it runs (rigidforge.app.desktop).
+    [ -d "$APPDIR_BUILD" ] || $BRIEFCASE create linux appimage --no-input
+    document_type "$APPDIR_BUILD/usr/share" "$APPDIR_BUILD/$APP_ID.desktop"
     $BRIEFCASE build linux appimage --update --update-requirements --no-input
     stamp linux/appimage
-    dockerfile_extra_hash > "$DOCKERFILE_STAMP"
+    echo "$config" > "$DOCKERFILE_STAMP"
     # No --adhoc-sign: Briefcase 0.4.7 does not sign AppImages (its package step only copies
     # the file to dist/), so the flag did nothing.
     $BRIEFCASE package linux appimage --no-input
