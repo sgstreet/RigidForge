@@ -30,15 +30,16 @@ class CollisionComputer(QObject):
     def compute(self, part_ids: list[UUID]) -> int | None:
         """Start computing; ``None`` if nothing to do, no project, or already running."""
         doc = self.window.document
-        if not part_ids or doc.project_dir is None or self.job is not None:
+        cache = doc.cache_dir
+        if not part_ids or cache is None or self.job is not None:
             return None
         names = [p.name for p in doc.model.parts if p.id in set(part_ids)]
         action(f"compute collision shapes: {', '.join(names)}")
         self.job = self.window.worker.submit(
             compute_collision_shapes,
             doc.model.model_dump_json(),
-            str(doc.project_dir),
-            {name: str(path) for name, path in doc.pending_assets.items()},
+            str(cache),
+            {name: str(path) for name, path in doc.asset_files.items()},
             [str(i) for i in part_ids],
         )
         count = len(part_ids)

@@ -30,7 +30,7 @@ Each format is written directly from one model, so none of them inherits another
 - **Collision shapes** per part: a convex hull, convex pieces or the mesh.
 - **Checks before export:** one root, no loops in the tree, unique names, valid inertia, closed meshes. Loop constraints for closed chains are exported to MJCF, SDF and USD.
 - **CAD changes are easy:** re-import a changed STEP file and keep your links, joints and settings, with a report of what moved.
-- **Safe projects:** a project is a folder you can put in version control, with atomic saves, crash recovery and undo for every edit.
+- **Safe projects:** a project is one `.rforge` file that opens on a double-click (or a folder, for version control), with atomic saves, crash recovery and undo for every edit.
 
 ## Install
 

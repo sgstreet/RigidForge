@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A project is now a single `.rforge` file** ([#9](https://github.com/sgstreet/RigidForge/issues/9)). It holds the model and the CAD copies, and opens in RigidForge on a double-click once the `.deb` or the Flatpak is installed. Your view, crash recovery and caches go in `~/.local/state/rigidforge` and `~/.cache/rigidforge`, and the default export folder is `name-export/` beside the file.
+- Project folders (`name.rforge/`, as 0.5.0 saved them) still open and save as folders, for version control: **File > Open Project Folder** and **File > Save As Folder**.
+- Command line: `rforge build` writes a single file (`--folder` for a folder), and `rforge pack` and `rforge unpack` convert between the two.
+- The sample project is a single file.
+
 ## 0.5.0 (2026-11-29)
 
 The first release: a desktop app for Linux that builds robot models from STEP assemblies and exports URDF, MJCF, SDF and USD. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).

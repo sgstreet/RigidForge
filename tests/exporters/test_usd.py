@@ -39,6 +39,7 @@ from rigidforge.exporters.usd import (
     export_usd,
 )
 from rigidforge.physics.inertia import MassProperties, solid_box, solid_cylinder
+from rigidforge.pipeline import ProjectAssets
 
 U: Any = Usd
 G: Any = UsdGeom
@@ -275,7 +276,9 @@ def test_the_leg_simulates_in_isaac_sim(tmp_path: Path) -> None:
     if not isaac:
         pytest.skip("set ISAAC_PATH to Isaac Sim's folder")
     build = build_leg(tmp_path / "leg.rforge")
-    result = export_project(build.model, build.project, tmp_path / "out", ("usd",), meshes=True)
+    result = export_project(
+        build.model, ProjectAssets.folder(build.project), tmp_path / "out", ("usd",), meshes=True
+    )
     entry = next(p for p in result.written if p.suffix == ".usda" and p.parent.name == "usd")
     assert check_usd(entry) is None
     script = tmp_path / "simulate.py"

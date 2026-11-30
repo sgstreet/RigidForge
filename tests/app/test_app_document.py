@@ -10,6 +10,7 @@ from rigidforge.app.undo import Step, UndoStack
 from rigidforge.app.visibility import Visibility
 from rigidforge.core import edits
 from rigidforge.core.model import RobotModel
+from rigidforge.core.store import FolderStore
 from rigidforge.testing.models import two_mount_leg
 
 
@@ -99,7 +100,10 @@ def test_document_save_marks_clean(tmp_path: Path) -> None:
     doc.set_model(two_mount_leg())
     doc.execute("add", lambda m: edits.add_link(m))
     assert not doc.undo_stack.is_clean()
-    assert doc.save_to(tmp_path / "leg.rforge") == []
+    # the test model's parts name a file nobody imported: saved, and reported
+    assert doc.save_to(FolderStore(tmp_path / "leg.rforge")) == [
+        "leg.step: no file to copy it from"
+    ]
     assert doc.undo_stack.is_clean() and (tmp_path / "leg.rforge" / "project.json").is_file()
     poses: list[None] = []
     doc.on_pose_changed.connect(lambda: poses.append(None))

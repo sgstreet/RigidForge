@@ -182,7 +182,7 @@ def sha256_file(path: Path) -> str:
 # --- Save --------------------------------------------------------------------------------
 
 
-def _fsync_dir(directory: Path) -> None:
+def fsync_dir(directory: Path) -> None:
     try:
         fd = os.open(directory, os.O_RDONLY)
     except OSError:  # not supported on this platform
@@ -193,7 +193,7 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
-def _new_file_mode() -> int:
+def new_file_mode() -> int:
     """The mode ``open()`` would give a new file: 0666 less the process umask."""
     mask = os.umask(0)
     os.umask(mask)
@@ -211,7 +211,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
     try:
         mode = stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
-        mode = _new_file_mode()
+        mode = new_file_mode()
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
@@ -224,7 +224,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-    _fsync_dir(path.parent)
+    fsync_dir(path.parent)
 
 
 def save_project(model: RobotModel, path: Path) -> str:
@@ -280,6 +280,14 @@ def load_project(path: Path, migrations: Mapping[int, Migration] | None = None) 
         raw = source.read_bytes()
     except OSError as exc:
         raise ProjectError(f"cannot read {source}: {exc}") from exc
+    return parse_project(raw, path, str(source), migrations)
+
+
+def parse_project(
+    raw: bytes, path: Path, source: str, migrations: Mapping[int, Migration] | None = None
+) -> LoadedProject:
+    """Parse ``project.json`` bytes (read from a folder or a container) for the project at
+    ``path``; ``source`` names them in errors. Raises as ``load_project`` does."""
     try:
         data = json.loads(raw)
     except ValueError as exc:
@@ -426,3 +434,24 @@ def remove_unused_assets(model: RobotModel, project: Path, keep: Iterable[str] =
             file.unlink()
             removed.append(file.name)
     return removed
+
+
+def check_asset_files(model: RobotModel, files: Mapping[str, Path]) -> list[AssetProblem]:
+    """Like ``check_assets``, for assets given as local files by name (a single-file
+    project's extracted assets, or any ``core.store`` project): a name with no file is
+    missing."""
+    problems: list[AssetProblem] = []
+    seen: dict[tuple[str, str], str | None] = {}
+    for part in model.parts:
+        src = part.source
+        key = (src.asset, src.sha256)
+        if key not in seen:
+            file = files.get(src.asset)
+            if file is None or not file.is_file():
+                seen[key] = "missing"
+            else:
+                seen[key] = "hash_mismatch" if sha256_file(file) != src.sha256 else None
+        problem = seen[key]
+        if problem is not None:
+            problems.append(AssetProblem(part.name, src.asset, problem))
+    return problems

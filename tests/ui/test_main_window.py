@@ -133,7 +133,7 @@ def test_cli_rejects_missing_project(tmp_path: Path, capsys: pytest.CaptureFixtu
     with pytest.raises(SystemExit) as exc:
         main([str(tmp_path / "nope.rforge")])
     assert exc.value.code == 2
-    assert "not a project directory" in capsys.readouterr().err
+    assert "not a project file or folder" in capsys.readouterr().err
 
 
 def test_style_and_logging_rules(qtbot: QtBot) -> None:
@@ -314,5 +314,5 @@ def test_help_opens_the_sample_project(qtbot: QtBot, tmp_path: Path) -> None:
     assert window.findChild(QAction, "action_open_sample") is not None
     opened = window.open_sample(tmp_path)
     assert opened == tmp_path / "hexapod-leg.rforge"
-    assert window.document.project_dir == opened and len(window.document.model.links) == 4
+    assert window.document.project_path == opened and len(window.document.model.links) == 4
     qtbot.waitUntil(lambda: len(window.viewport.parts) == 64, timeout=60_000)

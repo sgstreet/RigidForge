@@ -29,7 +29,7 @@ def _edited(folder: Path, tmp_path: Path) -> tuple[ProjectFiles, Document, Host]
     doc.execute("add", lambda m: edits.add_link(m))
     source = tmp_path / "bracket.step"
     source.write_text("ISO-10303-21;")
-    doc.pending_assets["bracket-0123456789ab.step"] = source
+    doc.asset_files["bracket-0123456789ab.step"] = source
     return files, doc, host
 
 
@@ -57,8 +57,8 @@ def test_autosave_keeps_an_untitled_project_and_the_next_start_recovers_it(
     files2 = ProjectFiles(again, host2, folder)
     assert files2.offer_untitled_recovery()
     assert host2.asked == ["Recover Unsaved Project"]
-    assert again.project_dir is None and again.model == doc.model and files2.model_dirty
-    assert again.pending_assets == doc.pending_assets
+    assert again.store is None and again.model == doc.model and files2.model_dirty
+    assert again.asset_files == doc.asset_files
     assert not left.exists() and untitled_recovery_path(folder).is_file()  # now this one's
     again.undo_stack.undo()  # back to an empty untitled project
     assert again.model.links == []
@@ -92,7 +92,7 @@ def test_quitting_keeps_closing_and_saving_remove(tmp_path: Path) -> None:
     assert files.autosave()
     host.save_path = tmp_path / "saved"
     assert files.save() and not untitled_recovery_path(folder).exists()  # now in a project
-    assert doc.project_dir == tmp_path / "saved.rforge"
+    assert doc.project_path == tmp_path / "saved.rforge"
 
 
 def test_without_a_folder_quitting_says_the_edits_are_lost(tmp_path: Path) -> None:

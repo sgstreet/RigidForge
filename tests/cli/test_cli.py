@@ -11,8 +11,17 @@ import pytest
 import yourdfpy
 
 from rigidforge.cli import main
-from rigidforge.core.project import PROJECT_FILE, load_project
-from rigidforge.pipeline import BuildError, BuildSpec, build_project, compute_link_masses
+from rigidforge.core.container import is_container, read_container
+from rigidforge.core.model import RobotModel
+from rigidforge.core.project import PROJECT_FILE
+from rigidforge.core.store import FolderStore, open_store
+from rigidforge.pipeline import (
+    BuildError,
+    BuildSpec,
+    ProjectAssets,
+    build_project,
+    compute_link_masses,
+)
 from rigidforge.testing.mesh_fixtures import write_stl_box
 from rigidforge.testing.step_fixtures import two_link_arm, write_step
 
@@ -53,8 +62,15 @@ def spec_file(tmp_path: Path) -> Path:
     return path
 
 
-def _build(step: Path, spec: Path, out: Path) -> int:
-    return main(["build", str(step), "--out", str(out), "--spec", str(spec)])
+def _build(step: Path, spec: Path, out: Path, *more: str) -> int:
+    return main(["build", str(step), "--out", str(out), "--spec", str(spec), *more])
+
+
+def _open(project: Path) -> tuple[RobotModel, ProjectAssets]:
+    """A built project (a single file by default) and its assets."""
+    store = open_store(project)
+    opened = store.open()
+    return opened.loaded.model, ProjectAssets.of(opened, store)
 
 
 def test_build_writes_project_urdf_and_mjcf(step_file: Path, spec_file: Path, tmp_path: Path):
@@ -62,15 +78,23 @@ def test_build_writes_project_urdf_and_mjcf(step_file: Path, spec_file: Path, tm
     assert _build(step_file, spec_file, out) == 0
     assert (out / "arm.urdf").is_file()
     assert (out / "arm.xml").is_file()
+    assert is_container(out / "arm.rforge")  # a single file by default (issue #9)
+    assert read_container(out / "arm.rforge").assets
+
+
+def test_build_can_write_a_folder(step_file: Path, spec_file: Path, tmp_path: Path):
+    out = tmp_path / "out"
+    assert _build(step_file, spec_file, out, "--folder") == 0
     assert (out / "arm.rforge" / PROJECT_FILE).is_file()
     assert any((out / "arm.rforge" / "assets").iterdir())
+    assert (out / "arm.urdf").is_file()
 
 
 def test_masses_match_analytic_values(step_file: Path, spec_file: Path, tmp_path: Path):
     out = tmp_path / "out"
     assert _build(step_file, spec_file, out) == 0
-    model = load_project(out / "arm.rforge").model
-    masses = compute_link_masses(model, out / "arm.rforge")
+    model, assets = _open(out / "arm.rforge")
+    masses = compute_link_masses(model, assets)
     base, arm = (masses[link.id] for link in model.links)
     assert base.mass == pytest.approx(DENSITY * 0.1 * 0.08 * 0.04, rel=1e-9)
     assert arm.mass == pytest.approx(DENSITY * math.pi * 0.01**2 * 0.15, rel=1e-9)
@@ -128,7 +152,7 @@ def test_format_selection(step_file: Path, spec_file: Path, tmp_path: Path):
 def test_default_structure_is_a_star_of_fixed_joints(step_file: Path, tmp_path: Path):
     out = tmp_path / "out"
     assert main(["build", str(step_file), "--out", str(out), "--density", "500"]) == 0
-    model = load_project(out / "arm.rforge").model
+    model, _ = _open(out / "arm.rforge")
     assert [link.name for link in model.links] == ["base_1", "arm_1"]
     assert [j.type.value for j in model.joints] == ["fixed"]
     # Child link frame sits at the arm part's pose: 95 mm above the base origin.
@@ -141,7 +165,7 @@ def test_default_structure_is_a_star_of_fixed_joints(step_file: Path, tmp_path: 
 
 def test_validate_reports_ok_and_errors(step_file: Path, spec_file: Path, tmp_path: Path, capsys):
     out = tmp_path / "out"
-    assert _build(step_file, spec_file, out) == 0
+    assert _build(step_file, spec_file, out, "--folder") == 0
     project = out / "arm.rforge"
     assert main(["validate", str(project)]) == 0
     assert "ok" in capsys.readouterr().out
@@ -155,7 +179,7 @@ def test_validate_reports_ok_and_errors(step_file: Path, spec_file: Path, tmp_pa
 
 def test_validate_reports_model_errors(step_file: Path, spec_file: Path, tmp_path: Path, capsys):
     out = tmp_path / "out"
-    assert _build(step_file, spec_file, out) == 0
+    assert _build(step_file, spec_file, out, "--folder") == 0
     project = out / "arm.rforge"
     data = json.loads((project / PROJECT_FILE).read_text())
     data["links"][1]["name"] = data["links"][0]["name"]
@@ -189,7 +213,7 @@ def test_invalid_model_is_not_saved(step_file: Path, tmp_path: Path):
     spec["joints"][0]["axis"] = [0.0, 0.0, 0.0]
     project = tmp_path / "p.rforge"
     with pytest.raises(BuildError, match="not valid"):
-        build_project(step_file, project, BuildSpec.model_validate(spec))
+        build_project(step_file, FolderStore(project), BuildSpec.model_validate(spec))
     assert not (project / PROJECT_FILE).exists()
 
 
@@ -214,9 +238,9 @@ def test_mesh_input_builds_single_link(tmp_path: Path):
     write_stl_box(stl, (0.02, 0.03, 0.04))
     out = tmp_path / "out"
     assert main(["build", str(stl), "--out", str(out), "--density", "1000"]) == 0
-    model = load_project(out / "box.rforge").model
+    model, assets = _open(out / "box.rforge")
     assert len(model.links) == 1
-    mass = compute_link_masses(model, out / "box.rforge")[model.links[0].id].mass
+    mass = compute_link_masses(model, assets)[model.links[0].id].mass
     assert mass == pytest.approx(1000 * 0.02 * 0.03 * 0.04, rel=1e-9)
     mj = mujoco.MjModel.from_xml_path(str(out / "box.xml"))
     assert float(mj.body_mass.sum()) == pytest.approx(mass, rel=1e-9)
@@ -228,7 +252,7 @@ def test_nested_leaf_names_use_slash(tmp_path: Path):
     step = write_step(gripper_arm(), tmp_path / "g.step")
     out = tmp_path / "out"
     assert main(["build", str(step), "--out", str(out)]) == 0
-    model = load_project(out / "g.rforge").model
+    model, _ = _open(out / "g.rforge")
     names = [p.name for p in model.parts]
     assert "wrist_1/finger_2" in names
     assert "wrist_1_finger_2" in [link.name for link in model.links]
@@ -254,3 +278,31 @@ def test_export_with_meshes(step_file: Path, spec_file: Path, tmp_path: Path):
     assert any((coarse / "meshes").glob("*.stl"))
     with pytest.raises(SystemExit):
         main([*args, "--mesh-detail", "bogus"])
+
+
+def test_pack_and_unpack(step_file: Path, spec_file: Path, tmp_path: Path, capsys):
+    """``rforge pack`` and ``unpack`` convert between a folder and a single file (issue #9);
+    the model and the exports are unchanged."""
+    out = tmp_path / "out"
+    assert _build(step_file, spec_file, out, "--folder") == 0
+    folder = out / "arm.rforge"
+    packed = tmp_path / "packed"  # .rforge is added
+    assert main(["pack", str(folder), str(packed)]) == 0
+    assert is_container(tmp_path / "packed.rforge")
+    assert main(["pack", str(folder), str(packed)]) == 1  # exists: not replaced
+    assert "--force" in capsys.readouterr().err
+    assert main(["pack", str(folder), str(packed), "--force"]) == 0
+    assert main(["pack", str(tmp_path / "packed.rforge"), str(tmp_path / "x")]) == 1  # a file
+    unpacked = tmp_path / "unpacked.rforge"
+    assert main(["unpack", str(tmp_path / "packed.rforge"), str(unpacked)]) == 0
+    assert (unpacked / PROJECT_FILE).read_bytes() == (folder / PROJECT_FILE).read_bytes()
+    assert sorted(p.name for p in (unpacked / "assets").iterdir()) == sorted(
+        p.name for p in (folder / "assets").iterdir()
+    )
+    capsys.readouterr()
+    for project, export in ((folder, "a"), (tmp_path / "packed.rforge", "b")):
+        assert main(["export", str(project), "--out", str(tmp_path / export)]) == 0
+    a = sorted((p.name, p.read_bytes()) for p in (tmp_path / "a").iterdir() if p.is_file())
+    b = sorted((p.name, p.read_bytes()) for p in (tmp_path / "b").iterdir() if p.is_file())
+    assert a == [(n.replace("packed", "arm"), d) for n, d in b]  # named after each project
+    assert main(["validate", str(tmp_path / "packed.rforge")]) == 0

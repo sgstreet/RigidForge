@@ -23,7 +23,7 @@ from rigidforge.importers.step import read_step
 from rigidforge.physics.brep import brep_unit_mass_properties
 from rigidforge.physics.mesh import closed_mesh_problems, mesh_unit_mass_properties
 from rigidforge.physics.mirror import MirrorError, mirror_mesh, mirror_shape, reflection_matrix
-from rigidforge.pipeline import BuildError, compute_link_masses
+from rigidforge.pipeline import BuildError, ProjectAssets, compute_link_masses
 from rigidforge.testing.mesh_fixtures import box_mesh, write_stl_box
 
 HEXAPOD = Path(__file__).parent.parent / "data" / "hexapod-leg"
@@ -162,7 +162,7 @@ def test_pipeline_masses_for_rigid_and_mirrored_instances(tmp_path: Path):
     model = RobotModel(name="r", links=[link], parts=[base, right, left])
     assert validate(model).ok
     save_project(model, project)
-    props = compute_link_masses(model, project)[link.id]
+    props = compute_link_masses(model, ProjectAssets.folder(project))[link.id]
     single = 1000.0 * size[0] * size[1] * size[2]
     assert props.mass == pytest.approx(3 * single, rel=1e-9)
     # The centred box mirrored about y = 0.01 sits at y = 0.02; the placements add -0.1.
@@ -188,4 +188,4 @@ def test_pipeline_rejects_degenerate_mirror_plane_cleanly(tmp_path: Path):
     )
     model = RobotModel(name="r", links=[link], parts=[part])
     with pytest.raises(BuildError, match="degenerate mirror plane"):
-        compute_link_masses(model, project)
+        compute_link_masses(model, ProjectAssets.folder(project))

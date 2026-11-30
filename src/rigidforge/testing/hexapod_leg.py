@@ -186,7 +186,8 @@ class LegBuild:
 
 
 def build_leg(project: Path, data_dir: Path = DATA_DIR) -> LegBuild:
-    """Import the leg's STEP files into ``project`` and save the model there."""
+    """Import the leg's STEP files into the project folder ``project`` and save the model
+    there (``rigidforge.pipeline.ProjectAssets.folder`` reads it back)."""
     project.mkdir(parents=True, exist_ok=True)
     stored: dict[str, tuple[StepImport, str, str]] = {}
     for stem in (
@@ -335,13 +336,15 @@ def main() -> None:
     """``python -m rigidforge.testing.hexapod_leg OUT_DIR``: build, save and export the leg."""
     import sys
 
-    from rigidforge.pipeline import export_project
+    from rigidforge.pipeline import ProjectAssets, export_project
 
     if len(sys.argv) != 2:
         raise SystemExit("usage: python -m rigidforge.testing.hexapod_leg OUT_DIR")
     out = Path(sys.argv[1])
     build = build_leg(out / "hexapod-leg.rforge")
-    result = export_project(build.model, build.project, out / "export", ("urdf", "mjcf", "sdf"))
+    assets = ProjectAssets.folder(build.project)
+    formats = ("urdf", "mjcf", "sdf")
+    result = export_project(build.model, assets, out / "export", formats, name="hexapod-leg")
     for path in result.written:
         print(path)
     for warning in result.warnings:

@@ -167,16 +167,15 @@ class Recovery:
     written: str
     """ISO 8601 time of the autosave."""
     base_hash: str | None
-    """sha256 of the ``project.json`` the edits started from (``None`` if there was none)."""
+    """``disk_hash`` of the saved project the edits started from (``None``: none)."""
     pending_assets: dict[str, Path] = field(default_factory=dict[str, Path])
     """An untitled project's imported files not yet copied into a project: asset name to the
     original file (``Document.pending_assets``; M4 task 5)."""
 
-    def base_changed(self, project: Path) -> bool:
-        """Whether ``project.json`` is no longer the file these edits started from."""
-        current = project / PROJECT_FILE
-        now = sha256_file(current) if current.is_file() else None
-        return now != self.base_hash
+    def base_changed(self, disk_hash: str | None) -> bool:
+        """Whether the saved project (``disk_hash`` now: ``ProjectStore.disk_hash``) is no
+        longer the one these edits started from."""
+        return disk_hash != self.base_hash
 
 
 def write_recovery(project: Path, model: RobotModel, base_hash: str | None) -> None:

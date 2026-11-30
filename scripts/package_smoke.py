@@ -21,31 +21,43 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     import rigidforge
     from rigidforge.app.notices import notices, notices_text
-    from rigidforge.core.project import load_project
-    from rigidforge.pipeline import build_project, check_mjcf, check_sdf, check_usd, export_project
+    from rigidforge.core.store import open_store
+    from rigidforge.pipeline import (
+        ProjectAssets,
+        build_project,
+        check_mjcf,
+        check_sdf,
+        check_usd,
+        export_project,
+    )
     from rigidforge.testing.step_fixtures import gripper_arm, write_step
 
     print("rigidforge", rigidforge.__version__, "from", Path(rigidforge.__file__).parent)
     project = out / "arm.rforge"
     if len(sys.argv) > 2:
-        source = sys.argv[2]
-        if source == "sample":
+        source = Path(sys.argv[2])
+        if sys.argv[2] == "sample":
             from rigidforge.samples import HEXAPOD_LEG
 
             print("sample:", HEXAPOD_LEG)
             source = HEXAPOD_LEG
-        shutil.copytree(source, project, ignore=shutil.ignore_patterns("cache", "*.lock"))
-        model = load_project(project).model
+        if source.is_dir():
+            shutil.copytree(source, project, ignore=shutil.ignore_patterns("cache", "*.lock"))
+        else:
+            shutil.copyfile(source, project)
     else:
-        model = build_project(write_step(gripper_arm(), out / "gripper.step"), project)
+        build_project(write_step(gripper_arm(), out / "gripper.step"), project)
+    store = open_store(project)
+    opened = store.open()
     export = out / "export"
     result = export_project(
-        model,
-        project,
+        opened.loaded.model,
+        ProjectAssets.of(opened, store),
         export,
         ("urdf", "mjcf", "sdf", "usd"),
         meshes=True,
         mesh_detail="coarse",
+        name=store.name,
     )
     failed = 0
     checks = {

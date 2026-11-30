@@ -1,5 +1,7 @@
 """Command line interface: ``rforge build``, ``rforge export`` and ``rforge validate`` (M1 task 12),
-and ``rforge licences`` (M4 task 3).
+``rforge licences`` (M4 task 3), and ``rforge pack`` and ``rforge unpack`` (issue #9).
+
+A project argument is a single ``*.rforge`` file or a ``*.rforge/`` folder (``core.store``).
 
 Exit codes: 0 success, 1 the model or input has errors, 2 bad usage (argparse).
 """
@@ -12,7 +14,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from rigidforge.core.project import ProjectError, check_assets, load_project
+from rigidforge.core.project import ProjectError, check_asset_files
+from rigidforge.core.store import (
+    FileStore,
+    FolderStore,
+    Opened,
+    ProjectStore,
+    open_store,
+    with_suffix,
+)
 from rigidforge.core.validation import Severity, validate
 from rigidforge.pipeline import (
     DEFAULT_DENSITY,
@@ -21,6 +31,7 @@ from rigidforge.pipeline import (
     URDF_VISUAL_FORMATS,
     BuildError,
     BuildSpec,
+    ProjectAssets,
     build_project,
     compute_link_masses,
     export_project,
@@ -60,7 +71,12 @@ def _parser() -> argparse.ArgumentParser:
     build.add_argument("--out", type=Path, required=True, help="output directory")
     build.add_argument("--spec", type=Path, help="JSON build spec (links, joints, densities)")
     build.add_argument(
-        "--project", type=Path, help="project directory (default: <out>/<input stem>.rforge)"
+        "--project", type=Path, help="project to save (default: <out>/<input stem>.rforge)"
+    )
+    build.add_argument(
+        "--folder",
+        action="store_true",
+        help="save the project as a folder (for version control) instead of a single file",
     )
     build.add_argument(
         "--density", type=float, help=f"default density in kg/m3 (default {DEFAULT_DENSITY:g})"
@@ -77,6 +93,15 @@ def _parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("validate", help="validate a saved project")
     check.add_argument("project", type=Path)
+
+    pack = sub.add_parser("pack", help="convert a project folder into a single project file")
+    pack.add_argument("folder", type=Path, help="a *.rforge project folder")
+    pack.add_argument("file", type=Path, help="the project file to write (.rforge is added)")
+    pack.add_argument("--force", action="store_true", help="replace an existing file")
+    unpack = sub.add_parser("unpack", help="convert a single project file into a folder")
+    unpack.add_argument("file", type=Path, help="a *.rforge project file")
+    unpack.add_argument("folder", type=Path, help="the folder to write (.rforge is added)")
+    unpack.add_argument("--force", action="store_true", help="replace a project in the folder")
 
     licences = sub.add_parser("licences", help="print the third-party licence notices")
     licences.add_argument("--out", type=Path, help="write them to this file instead")
@@ -95,18 +120,23 @@ def _cmd_build(args: argparse.Namespace) -> int:
         spec.density = args.density
     if args.scale_to_si is not None:
         spec.scale_to_si = args.scale_to_si
-    project: Path = args.project or out / f"{source.stem}.rforge"
-    model = build_project(source, project, spec)
+    path = with_suffix(args.project or out / source.stem).resolve()
+    store: ProjectStore = FolderStore(path) if args.folder else FileStore(path)
+    if path.exists() and store.folder != path.is_dir():
+        raise BuildError(f"{path} exists and is a {'file' if store.folder else 'folder'}")
+    model = build_project(source, store, spec)
+    opened = store.open()
     result = export_project(
         model,
-        project,
+        ProjectAssets.of(opened, store),
         out,
         _formats(args.format),
         meshes=args.meshes,
         urdf_visual_format=args.urdf_meshes,
         mesh_detail=args.mesh_detail,
+        name=store.name,
     )
-    print(f"project: {project}")
+    print(f"project: {path}")
     for path in result.written:
         print(f"wrote {path}")
     for warning in result.warnings:
@@ -114,16 +144,24 @@ def _cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _open(path: Path) -> tuple[ProjectStore, Opened]:
+    store = open_store(path)
+    if not store.exists():
+        raise ProjectError(f"{path} is not a RigidForge project")
+    return store, store.open()
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
-    loaded = load_project(args.project)
+    store, opened = _open(args.project)
     result = export_project(
-        loaded.model,
-        args.project,
+        opened.loaded.model,
+        ProjectAssets.of(opened, store),
         args.out,
         _formats(args.format),
         meshes=args.meshes,
         urdf_visual_format=args.urdf_meshes,
         mesh_detail=args.mesh_detail,
+        name=store.name,
     )
     for path in result.written:
         print(f"wrote {path}")
@@ -133,7 +171,8 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
-    loaded = load_project(args.project)
+    store, opened = _open(args.project)
+    loaded = opened.loaded
     for warning in loaded.warnings:
         print(f"warning: {warning}", file=sys.stderr)
     problems = 0
@@ -141,17 +180,54 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         label = "error" if issue.severity is Severity.ERROR else "warning"
         print(f"{label}: {issue.code}: {issue.message}")
         problems += issue.severity is Severity.ERROR
-    for asset in check_assets(loaded.model, args.project):
+    for asset in check_asset_files(loaded.model, opened.asset_files):
         print(f"error: asset {asset.asset!r} of part {asset.part_name!r}: {asset.problem}")
         problems += 1
     if problems == 0:
         try:
-            compute_link_masses(loaded.model, args.project)
+            compute_link_masses(loaded.model, ProjectAssets.of(opened, store))
         except BuildError as exc:
             print(f"error: mass properties: {exc}")
             problems += 1
     print("ok" if problems == 0 else f"{problems} error(s)")
     return 0 if problems == 0 else 1
+
+
+def _convert(source: Path, target: ProjectStore, force: bool) -> int:
+    """Write the project at ``source`` to ``target`` (pack or unpack)."""
+    store, opened = _open(source)
+    if store.folder == target.folder:
+        kind = "folder" if store.folder else "file"
+        raise ProjectError(f"{source} is already a project {kind}")
+    if target.path.exists():
+        if target.folder != target.path.is_dir():
+            raise ProjectError(
+                f"{target.path} exists and is not a {'folder' if target.folder else 'file'}"
+            )
+        if target.folder and any(target.path.iterdir()) and not target.exists():
+            raise ProjectError(f"{target.path} is not empty")
+        if target.exists() and not force:
+            raise ProjectError(f"{target.path} already holds a project (use --force to replace it)")
+    model = opened.loaded.model
+    _digest, problems = target.save(model, opened.asset_files)
+    for problem in problems:
+        print(f"warning: asset {problem}", file=sys.stderr)
+    for asset in check_asset_files(model, opened.asset_files):
+        print(f"warning: asset {asset.asset!r} of part {asset.part_name!r}: {asset.problem}")
+    print(f"wrote {target.path}")
+    return 0
+
+
+def _cmd_pack(args: argparse.Namespace) -> int:
+    if not args.folder.is_dir():
+        raise ProjectError(f"{args.folder} is not a project folder")
+    return _convert(args.folder, FileStore(with_suffix(args.file)), args.force)
+
+
+def _cmd_unpack(args: argparse.Namespace) -> int:
+    if not args.file.is_file():
+        raise ProjectError(f"{args.file} is not a project file")
+    return _convert(args.file, FolderStore(with_suffix(args.folder)), args.force)
 
 
 def _cmd_licences(args: argparse.Namespace) -> int:
@@ -172,6 +248,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "build": _cmd_build,
         "export": _cmd_export,
         "validate": _cmd_validate,
+        "pack": _cmd_pack,
+        "unpack": _cmd_unpack,
         "licences": _cmd_licences,
     }
     try:

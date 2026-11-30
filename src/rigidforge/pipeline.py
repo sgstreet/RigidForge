@@ -4,10 +4,15 @@ Headless: nothing here imports Qt, pyvista or VTK. The steps are
 
 1. :func:`build_project` reads a STEP or mesh file, builds a tree model from a
    :class:`BuildSpec` (or a default star of fixed joints), and saves a ``*.rforge`` project
-   with the source file copied into ``assets/``;
+   (a single file or a folder, ``core.store``) with the source file copied in;
 2. :func:`compute_link_masses` recomputes every link's mass properties from the project's own
    assets (derived data is never stored);
-3. :func:`export_project` writes URDF and MJCF from the model and those masses.
+3. :func:`export_project` writes URDF, MJCF, SDF and USD from the model and those masses.
+
+Every step that reads geometry takes a :class:`ProjectAssets`: asset names mapped to local
+files, plus the folder collision results are cached in. It does not care whether the files
+came from a folder's ``assets/``, a single file's extracted copies or imports not saved yet
+(issue #9: before it, these functions took a project folder).
 
 Exports depend only on the saved model and the copied assets, so a project exported after a
 reload gives the same bytes as the one exported straight after the build.
@@ -47,14 +52,8 @@ from rigidforge.core.model import (
     RobotModel,
     SourceKind,
 )
-from rigidforge.core.project import (
-    PROJECT_SUFFIX,
-    ProjectError,
-    add_asset,
-    asset_path,
-    atomic_write_bytes,
-    save_project,
-)
+from rigidforge.core.project import ASSETS_DIR, atomic_write_bytes
+from rigidforge.core.store import FileStore, FolderStore, Opened, ProjectStore
 from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 from rigidforge.core.validation import Severity, validate
 from rigidforge.exporters.common import MeshRef
@@ -98,6 +97,7 @@ __all__ = [
     "BuildSpec",
     "ExportResult",
     "LinkMeshes",
+    "ProjectAssets",
     "build_model",
     "build_project",
     "check_mjcf",
@@ -320,17 +320,22 @@ def build_model(leaves: Sequence[_Leaf], spec: BuildSpec, fallback_name: str) ->
     )
 
 
-def build_project(source: Path, project: Path, spec: BuildSpec | None = None) -> RobotModel:
-    """Import ``source``, build the model, and save it (with the source in ``assets/``).
+def build_project(
+    source: Path, project: Path | ProjectStore, spec: BuildSpec | None = None
+) -> RobotModel:
+    """Import ``source``, build the model, and save it with the source copied in.
 
-    Raises :class:`BuildError` for input or spec problems, and for a model that fails
-    validation (nothing is saved then). Mass problems surface at export time.
+    ``project`` is a store, or a path: a single file (``FileStore``) unless it is an existing
+    folder. Raises :class:`BuildError` for input or spec problems, and for a model that
+    fails validation (nothing is saved then). Mass problems surface at export time.
     """
     spec = spec or BuildSpec()
     if not source.is_file():
         raise BuildError(f"no such file: {source}")
-    project.mkdir(parents=True, exist_ok=True)
-    asset, sha = add_asset(project, source)
+    store = project if isinstance(project, ProjectStore) else _store_for(project)
+    if store.folder:
+        store.path.mkdir(parents=True, exist_ok=True)
+    asset, sha, file = store.import_asset(source)
     leaves = _read_leaves(source, spec.scale_to_si, asset, sha)
     model = build_model(leaves, spec, fallback_name=_safe_name(source.stem))
     report = validate(model)
@@ -338,8 +343,12 @@ def build_project(source: Path, project: Path, spec: BuildSpec | None = None) ->
         raise BuildError(
             "model is not valid: " + "; ".join(f"{i.code}: {i.message}" for i in report.errors)
         )
-    save_project(model, project)
+    store.save(model, {asset: file})
     return model
+
+
+def _store_for(path: Path) -> ProjectStore:
+    return FolderStore(path) if path.is_dir() else FileStore(path)
 
 
 def _safe_name(stem: str) -> str:
@@ -350,31 +359,46 @@ def _safe_name(stem: str) -> str:
 # --- Reading the project's assets ---------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class ProjectAssets:
+    """What the geometry steps read: asset names mapped to local files, and the folder that
+    collision results are cached in (``None``: computed but not cached)."""
+
+    files: Mapping[str, Path] = field(default_factory=dict[str, Path])
+    cache: Path | None = None
+    """A project's ``ProjectStore.cache_dir``."""
+
+    @classmethod
+    def of(cls, opened: Opened, store: ProjectStore, cache: bool = True) -> ProjectAssets:
+        """An opened project's assets, caching in its store's cache folder."""
+        return cls(dict(opened.asset_files), store.cache_dir if cache else None)
+
+    @classmethod
+    def folder(cls, path: Path) -> ProjectAssets:
+        """A project folder's assets: every file in its ``assets/``, caching in its
+        ``cache/`` (for scripts and tests that build a folder directly)."""
+        store = FolderStore(path)
+        folder = store.path / ASSETS_DIR
+        files = (
+            {f.name: f for f in sorted(folder.iterdir()) if f.is_file()} if folder.is_dir() else {}
+        )
+        return cls(files, store.cache_dir)
+
+
 class _Assets:
-    """Reads parts' geometry from the project's assets, each file once.
+    """Reads parts' geometry from the project's assets, each file once."""
 
-    ``files`` maps asset names to files outside ``assets/`` (the GUI's imports that are not
-    saved yet); everything else is looked up in ``project``'s ``assets/``.
-    """
-
-    def __init__(self, project: Path | None, files: Mapping[str, Path] | None = None) -> None:
-        self.project = project
-        self.files = dict(files or {})
+    def __init__(self, assets: ProjectAssets) -> None:
+        self.files = dict(assets.files)
+        self.cache = assets.cache
         self._steps: dict[tuple[str, float], Any] = {}
         self._meshes: dict[tuple[str, float], Any] = {}
 
     def file(self, part: Part) -> Path:
         src = part.source
-        given = self.files.get(src.asset)
-        if given is not None:
-            path = given
-        elif self.project is None:
-            raise BuildError(f"part {part.name!r}: asset {src.asset!r} is not in a project")
-        else:
-            try:
-                path = asset_path(self.project, src.asset)
-            except ProjectError as exc:
-                raise BuildError(f"part {part.name!r}: {exc}") from exc
+        path = self.files.get(src.asset)
+        if path is None:
+            raise BuildError(f"part {part.name!r}: asset {src.asset!r} is not in the project")
         if not path.is_file():
             raise BuildError(f"part {part.name!r}: asset {src.asset!r} is missing ({path})")
         return path
@@ -457,17 +481,14 @@ class _Assets:
 # --- Masses ------------------------------------------------------------------------------
 
 
-def compute_link_masses(
-    model: RobotModel, project: Path | None, asset_files: Mapping[str, Path] | None = None
-) -> dict[UUID, MassProperties]:
+def compute_link_masses(model: RobotModel, assets: ProjectAssets) -> dict[UUID, MassProperties]:
     """Mass properties of every link in its own frame, from the project's assets.
 
     Uses ``physics.live.model_mass_properties``, so measured groups are shared exactly as
-    the GUI shows them. ``asset_files`` gives files for assets not (yet) in ``assets/``.
-    Raises :class:`BuildError` for a missing asset, a part that cannot be found in its
-    file, invalid mass properties, or a link with nothing to give it mass.
+    the GUI shows them. Raises :class:`BuildError` for a missing asset, a part that cannot
+    be found in its file, invalid mass properties, or a link with nothing to give it mass.
     """
-    return _link_masses(model, _Assets(project, asset_files))
+    return _link_masses(model, _Assets(assets))
 
 
 def _link_masses(model: RobotModel, assets: _Assets) -> dict[UUID, MassProperties]:
@@ -520,8 +541,7 @@ class LinkMeshes:
 
 def link_meshes(
     model: RobotModel,
-    project: Path | None,
-    asset_files: Mapping[str, Path] | None = None,
+    assets: ProjectAssets,
     formats: Sequence[Format] = ("urdf", "mjcf"),
     urdf_visual_format: UrdfVisualFormat = "dae_link",
     detail: MeshDetail = "medium",
@@ -543,9 +563,7 @@ def link_meshes(
     keep their own triangles.
     """
     linear, angular = MESH_DETAILS[detail]
-    return _link_meshes(
-        model, _Assets(project, asset_files), formats, urdf_visual_format, linear, angular
-    )
+    return _link_meshes(model, _Assets(assets), formats, urdf_visual_format, linear, angular)
 
 
 def _collision_input(part: Part, assets: _Assets) -> tuple[Any, Any]:
@@ -580,7 +598,7 @@ def collision_pieces(
     copies of one geometry), the project's collision cache, or computed now (and then cached
     when there is a project)."""
     sig = collision_cache.signature(part)
-    project = assets.project
+    project = assets.cache
     share = collision_share_key(part, assets) if computed is not None else sig
     if computed is not None and share in computed:
         pieces = computed[share]
@@ -605,14 +623,13 @@ def collision_pieces(
 
 def compute_collisions(
     model: RobotModel,
-    project: Path | None,
+    project: ProjectAssets,
     part_ids: Sequence[UUID],
-    asset_files: Mapping[str, Path] | None = None,
     progress: Callable[[str, float], None] | None = None,
 ) -> dict[UUID, int]:
     """Compute and cache the collision hulls or pieces of these parts (the panel's Compute).
     Returns each part's piece count. Parts that collide as their mesh are skipped."""
-    assets = _Assets(project, asset_files)
+    assets = _Assets(project)
     computed: dict[str, list[ConvexPiece]] = {}
     wanted = [
         p
@@ -784,11 +801,10 @@ class ExportResult:
 
 def export_project(
     model: RobotModel,
-    project: Path | None,
+    assets: ProjectAssets,
     out: Path,
     formats: Sequence[Format],
     meshes: bool = False,
-    asset_files: Mapping[str, Path] | None = None,
     urdf_visual_format: UrdfVisualFormat = "dae_link",
     progress: Callable[[str, float], None] | None = None,
     mesh_detail: MeshDetail = "medium",
@@ -796,16 +812,15 @@ def export_project(
 ) -> ExportResult:
     """Write the chosen formats into ``out`` and return the files and warnings.
 
-    Only the model and the project's assets (plus ``asset_files``) are read. With
+    Only the model and the project's assets are read. With
     ``meshes``, visual and collision STL files are written to ``out/meshes/`` and referenced
     from both formats, tessellated at ``mesh_detail`` (``MESH_DETAILS``). Raises
     :class:`BuildError` when the masses or meshes cannot be computed or an exporter rejects
     the model.
 
     The URDF, MJCF and SDF files are named ``<name>.urdf``, ``<name>.xml`` and
-    ``<name>.sdf``: by default the
-    project's name (its directory without ``.rforge``), or the model's name without a
-    project. The robot name inside the files is always the model's.
+    ``<name>.sdf``: by default the model's name; front ends pass the project's name
+    (``ProjectStore.name``). The robot name inside the files is always the model's.
     """
     from rigidforge.exporters.mjcf import MjcfExportError
     from rigidforge.exporters.sdf import SdfExportError
@@ -813,10 +828,10 @@ def export_project(
     from rigidforge.exporters.usd import UsdExportError, export_usd
 
     report = progress or (lambda phase, fraction: None)
-    stem = export_name(model, project) if name is None else _safe_name(name)
-    assets = _Assets(project, asset_files)
+    stem = _safe_name(model.name if name is None else name)
+    read = _Assets(assets)
     report("mass properties", 0.0)
-    masses = _link_masses(model, assets)
+    masses = _link_masses(model, read)
     files: dict[str, bytes] = {}
     visuals: dict[UUID, list[MeshRef]] = {}
     collisions: dict[UUID, list[MeshRef]] = {}
@@ -825,7 +840,7 @@ def export_project(
     if meshes:
         report("meshes", 0.3)
         linear, angular = MESH_DETAILS[mesh_detail]
-        built = _link_meshes(model, assets, formats, urdf_visual_format, linear, angular)
+        built = _link_meshes(model, read, formats, urdf_visual_format, linear, angular)
         files.update(built.files)
         visuals, collisions, urdf_visuals = built.visuals, built.collisions, built.urdf_visuals
         arrays = built.arrays
@@ -860,11 +875,9 @@ def export_project(
     return ExportResult(tuple(written), tuple(warnings))
 
 
-def export_name(model: RobotModel, project: Path | None) -> str:
-    """The stem of exported URDF, MJCF and SDF files: the project's name, else the model's."""
-    if project is None:
-        return _safe_name(model.name)
-    return _safe_name(project.name.removesuffix(PROJECT_SUFFIX))
+def export_name(name: str) -> str:
+    """The stem of exported URDF, MJCF and SDF files for a project or model ``name``."""
+    return _safe_name(name)
 
 
 def _renamed(files: Mapping[str, bytes], stem: str) -> dict[str, bytes]:

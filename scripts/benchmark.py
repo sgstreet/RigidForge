@@ -9,6 +9,7 @@ with undo and redo, validation, mass properties, saving and loading, and exporti
 formats. Prints one line per stage; nothing is asserted.
 """
 
+import os
 import sys
 import tempfile
 import time
@@ -81,20 +82,22 @@ def main() -> None:
     from rigidforge.app.document import Document
     from rigidforge.core import edits
     from rigidforge.core.model import Density, JointLimits, JointType
-    from rigidforge.core.project import load_project, save_project
+    from rigidforge.core.store import FileStore
     from rigidforge.core.validation import validate
     from rigidforge.jobs import load_step
-    from rigidforge.pipeline import compute_link_masses, export_project
+    from rigidforge.pipeline import ProjectAssets, compute_link_masses, export_project
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        # extracted assets, the lock and the caches go to XDG folders: keep them in tmp
+        os.environ["XDG_CACHE_HOME"] = str(root / "cache")
+        os.environ["XDG_STATE_HOME"] = str(root / "state")
         spec = large_assembly(modules, per_module)
         step = timed("write STEP", lambda: write_step(spec, root / "large.step"))
         print(f"{modules * per_module} parts, {step.stat().st_size / 1e6:.1f} MB STEP")
         loaded = timed("read and tessellate STEP", lambda: load_step(step))
-        project = root / "large.rforge"
-        project.mkdir()
-        doc = Document(project)
+        store = FileStore(root / "large.rforge")
+        doc = Document(store)
         timed("add to project", lambda: doc.add_step(loaded, step))
 
         def make_links() -> None:
@@ -119,14 +122,15 @@ def main() -> None:
         timed("undo", doc.undo_stack.undo)
         timed("redo", doc.undo_stack.redo)
         timed("validate", lambda: validate(doc.model))
-        timed("save project", lambda: save_project(doc.model, project))
-        timed("load project", lambda: load_project(project))
-        timed("mass properties", lambda: compute_link_masses(doc.model, project))
+        timed("save project (single file)", lambda: doc.save_to(store))
+        opened = timed("load project", store.open)
+        assets = ProjectAssets.of(opened, store)
+        timed("mass properties", lambda: compute_link_masses(doc.model, assets))
         timed(
             "export URDF, MJCF, SDF, USD (coarse)",
             lambda: export_project(
                 doc.model,
-                project,
+                assets,
                 root / "export",
                 ("urdf", "mjcf", "sdf", "usd"),
                 meshes=True,

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The RigidForge project file type (issue #9), installed by scripts/package.sh into
+     share/mime/packages/ of the .deb and the Flatpak. The magic is core.container's layout:
+     the uncompressed "mimetype" entry comes first, so its name is at byte 30 and its value
+     follows, as for OpenDocument files. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-rigidforge">
+    <comment>RigidForge project</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="io.github.sgstreet.rigidforge-project"/>
+    <magic priority="70">
+      <match type="string" offset="30" value="mimetypeapplication/x-rigidforge"/>
+    </magic>
+    <glob pattern="*.rforge"/>
+  </mime-type>
+</mime-info>

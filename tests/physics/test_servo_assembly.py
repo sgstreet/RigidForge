@@ -24,7 +24,7 @@ from rigidforge.core.transforms import matrix_from_pose, pose_from_matrix
 from rigidforge.importers.step import candidate_parts, read_step
 from rigidforge.physics.brep import brep_unit_mass_properties
 from rigidforge.physics.inertia import MassProperties, combine
-from rigidforge.pipeline import compute_link_masses
+from rigidforge.pipeline import ProjectAssets, compute_link_masses
 
 HEXAPOD = Path(__file__).parent.parent / "data" / "hexapod-leg"
 DENSITY = 1100.0
@@ -101,7 +101,9 @@ def test_link_mass_is_parallel_axis_merge_of_servo_and_other_part(tmp_path: Path
     # A second servo in link a, so the link holds two instances of one assembly.
     pc = _pose(np.eye(3), (-0.05, 0.0, 0.0))
     parts += instantiate_assembly(base, pc, link=a, prefix="c/", mass=Density(density=DENSITY))
-    result = compute_link_masses(model.model_copy(update={"parts": parts}), project)
+    result = compute_link_masses(
+        model.model_copy(update={"parts": parts}), ProjectAssets.folder(project)
+    )
 
     ref_a = combine([_reference(imported, pa), _reference(imported, pc)])
     ref_b = _reference(imported, pb)
@@ -157,7 +159,7 @@ def test_override_gives_link_the_datasheet_properties(tmp_path: Path) -> None:
     assert sum(isinstance(p.mass, Massless) for p in parts) == 15
     model.links.pop()
     model.parts.extend(parts)
-    props = compute_link_masses(model, project)[a]
+    props = compute_link_masses(model, ProjectAssets.folder(project))[a]
     assert props.mass == pytest.approx(SERVO_MASS)
     root = matrix_from_pose(placement)
     np.testing.assert_allclose(
@@ -177,7 +179,7 @@ def test_override_on_a_named_part_with_a_rotated_frame(tmp_path: Path) -> None:
     assert sum(p.inertial_override is not None for p in parts) == 1
     model.links.pop()
     model.parts.extend(parts)
-    props = compute_link_masses(model, project)[a]
+    props = compute_link_masses(model, ProjectAssets.folder(project))[a]
     rz = _rot_z(math.pi / 2)
     np.testing.assert_allclose(
         props.inertia, rz @ np.diag([2.0e-6, 3.0e-6, 2.5e-6]) @ rz.T, atol=1e-15

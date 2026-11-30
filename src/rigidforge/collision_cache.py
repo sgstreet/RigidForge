@@ -1,6 +1,7 @@
 """Cached collision hulls and coacd pieces, per project (M3 task 4).
 
-Results live in ``<project>/cache/collision`` (gitignored, regenerable). Each is a ``.npz``
+Results live in ``collision/`` under a project's cache folder (``ProjectStore.cache_dir``:
+``cache/`` in a project folder, an XDG folder for a single file; regenerable). Each is a ``.npz``
 of plain arrays (``v0``, ``t0``, ``v1``, ...), loaded with ``allow_pickle=False``, so unlike
 the geometry cache it needs no signature. A result is named by ``signature(part)``: a hash of
 everything that decides it (the source file's hash, scale, path in the file, mirror, collision
@@ -29,7 +30,8 @@ from rigidforge.core.model import CollisionShape, Part
 from rigidforge.core.project import atomic_write_bytes
 from rigidforge.physics.collision import COLLISION_VERSION, ConvexPiece
 
-CACHE_DIR = Path("cache") / "collision"
+CACHE_DIR = Path("collision")
+"""Inside the project's cache folder."""
 INDEX = "index.json"
 
 
@@ -65,17 +67,17 @@ def signature(part: Part) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def cache_dir(project: Path) -> Path:
-    return project / CACHE_DIR
+def cache_dir(cache: Path) -> Path:
+    return cache / CACHE_DIR
 
 
-def _file(project: Path, sig: str) -> Path:
-    return cache_dir(project) / f"{sig}.npz"
+def _file(cache: Path, sig: str) -> Path:
+    return cache_dir(cache) / f"{sig}.npz"
 
 
-def load(project: Path, sig: str) -> list[ConvexPiece] | None:
+def load(cache: Path, sig: str) -> list[ConvexPiece] | None:
     """The cached pieces for ``sig``, or ``None`` if missing or unreadable."""
-    path = _file(project, sig)
+    path = _file(cache, sig)
     try:
         with np.load(path, allow_pickle=False) as data:
             count = len([k for k in data.files if k.startswith("v")])
@@ -90,15 +92,15 @@ def load(project: Path, sig: str) -> list[ConvexPiece] | None:
     return pieces or None
 
 
-def _index(project: Path) -> dict[str, str]:
+def _index(cache: Path) -> dict[str, str]:
     with contextlib.suppress(OSError, ValueError):
-        data = json.loads((cache_dir(project) / INDEX).read_text(encoding="utf-8"))
+        data = json.loads((cache_dir(cache) / INDEX).read_text(encoding="utf-8"))
         if isinstance(data, dict):
             return {str(k): str(v) for k, v in data.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
     return {}
 
 
-def store(project: Path, part_ids: list[UUID], sig: str, pieces: list[ConvexPiece]) -> None:
+def store(cache: Path, part_ids: list[UUID], sig: str, pieces: list[ConvexPiece]) -> None:
     """Save ``pieces`` under ``sig`` and record it as the parts' latest result."""
     arrays: dict[str, np.ndarray] = {}
     for i, piece in enumerate(pieces):
@@ -106,25 +108,25 @@ def store(project: Path, part_ids: list[UUID], sig: str, pieces: list[ConvexPiec
         arrays[f"t{i}"] = piece.triangles
     buffer = io.BytesIO()
     np.savez(buffer, **arrays)  # pyright: ignore[reportArgumentType]
-    cache_dir(project).mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(_file(project, sig), buffer.getvalue())
-    index = _index(project)
+    cache_dir(cache).mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(_file(cache, sig), buffer.getvalue())
+    index = _index(cache)
     index.update({str(part_id): sig for part_id in part_ids})
     text = json.dumps(index, sort_keys=True, indent=2) + "\n"
-    atomic_write_bytes(cache_dir(project) / INDEX, text.encode("utf-8"))
+    atomic_write_bytes(cache_dir(cache) / INDEX, text.encode("utf-8"))
 
 
-def prune(project: Path, keep: set[str]) -> int:
+def prune(cache: Path, keep: set[str]) -> int:
     """Delete every cached result whose signature is not in ``keep``, and forget it in the
     index (those parts then read as not computed). Returns how many files were deleted."""
-    folder = cache_dir(project)
+    folder = cache_dir(cache)
     removed = 0
     for path in folder.glob("*.npz") if folder.is_dir() else ():
         if path.stem not in keep:
             with contextlib.suppress(OSError):
                 path.unlink()
                 removed += 1
-    index = _index(project)
+    index = _index(cache)
     kept = {part: sig for part, sig in index.items() if sig in keep}
     if kept != index:
         text = json.dumps(kept, sort_keys=True, indent=2) + "\n"
@@ -132,16 +134,16 @@ def prune(project: Path, keep: set[str]) -> int:
     return removed
 
 
-def status(project: Path | None, part: Part) -> CollisionStatus:
+def status(cache: Path | None, part: Part) -> CollisionStatus:
     """A part's collision state, from the cache alone (no geometry is read)."""
     if part.collision_shape is CollisionShape.MESH:
         return CollisionStatus(CollisionState.MESH)
-    if project is None:
+    if cache is None:
         return CollisionStatus(CollisionState.NOT_COMPUTED)
     sig = signature(part)
-    pieces = load(project, sig)
+    pieces = load(cache, sig)
     if pieces is not None:
         return CollisionStatus(CollisionState.COMPUTED, len(pieces))
-    if str(part.id) in _index(project):
+    if str(part.id) in _index(cache):
         return CollisionStatus(CollisionState.OUT_OF_DATE)
     return CollisionStatus(CollisionState.NOT_COMPUTED)

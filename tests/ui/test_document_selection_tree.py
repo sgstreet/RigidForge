@@ -13,6 +13,7 @@ from pytestqt.qtbot import QtBot
 
 from rigidforge.core.model import Joint, JointType, Link
 from rigidforge.core.project import ASSETS_DIR
+from rigidforge.core.store import FolderStore, shared_assets_dir
 from rigidforge.jobs import LoadedStep, load_step
 from rigidforge.ui.document import ItemKind, ProjectDocument
 from rigidforge.ui.project_tree import ProjectTree
@@ -36,7 +37,8 @@ def test_import_makes_unassigned_parts_with_geometry(servo: LoadedStep) -> None:
     assert len(ids) == 16 and changes == [None]
     assert all(doc.kind_of(i) == ItemKind.PART for i in ids)
     assert len(doc.unassigned_parts()) == 16
-    (asset,) = doc.pending_assets  # no project dir: copied on first save
+    (asset,) = doc.asset_files  # untitled: a copy in the shared asset folder until saved
+    assert doc.asset_files[asset].parent == shared_assets_dir()
     assert doc.model.parts[0].source.asset == asset
     assert doc.model.parts[0].source.sha256 == servo.sha256
     displays = doc.part_displays()
@@ -47,11 +49,11 @@ def test_import_makes_unassigned_parts_with_geometry(servo: LoadedStep) -> None:
 
 
 def test_import_into_a_project_copies_the_asset(tmp_path: Path, servo: LoadedStep) -> None:
-    doc = ProjectDocument(tmp_path)
+    doc = ProjectDocument(FolderStore(tmp_path))
     doc.add_step(servo, HEXAPOD / "xl330-Body.step")
-    assert doc.pending_assets == {}
     asset = doc.model.parts[0].source.asset
-    assert (tmp_path / ASSETS_DIR / asset).is_file()
+    assert (tmp_path / ASSETS_DIR / asset).is_file()  # a folder: into its assets/ at once
+    assert doc.asset_files == {asset: tmp_path.resolve() / ASSETS_DIR / asset}
 
 
 def test_parts_in_links_follow_the_link_frame(servo: LoadedStep) -> None:

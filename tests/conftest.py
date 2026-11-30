@@ -34,6 +34,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def _own_cache_key(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The geometry cache signs entries with a key in the user's cache directory: tests
-    get their own, never the user's ``~/.cache/rigidforge``."""
+    """The geometry cache signs entries with a key in the user's cache directory, and
+    single-file projects keep extracted assets, caches, locks and workspaces in XDG folders
+    (issue #9): tests get their own, never the user's ``~/.cache`` or ``~/.local/state``."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg-cache")))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("xdg-state")))

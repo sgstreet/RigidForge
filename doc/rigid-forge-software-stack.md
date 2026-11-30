@@ -175,7 +175,41 @@ myrobot.rforge/
   export/         # default export folder: <project name>.urdf, .xml, meshes/ (regenerable, gitignored)
 ```
 
-- Use pydantic `model_dump_json` with sorted keys, indentation and stable child order so diffs are readable in git. A zipped single-file `.rforge` bundle can be offered for sharing, but the directory is the working format. SQLite was rejected: it diffs badly and the model is small.
+- Use pydantic `model_dump_json` with sorted keys, indentation and stable child order so diffs are readable in git. Since issue #9 a project is a single file by default (next paragraph), and the folder above remains for projects kept in version control. SQLite was rejected: it diffs badly and the model is small.
+
+**Single-file projects (issue #9; settled with the user on 2026-11-29).** A project is either a single file `robot.rforge` (the default for new projects and Save As) or the folder `robot.rforge/` above (still opened and saved as a folder, for git). `core.store` gives both one interface (`ProjectStore`: `FileStore` and `FolderStore`; `open_store(path)` decides by what is on disk), so the rest of the app never asks which it has.
+- **Container (version 1):** a ZIP, written by `core.container`:
+    - First entry `mimetype`, stored uncompressed, holding `application/x-rigidforge`. This is the ODF and EPUB trick: the type sits at a fixed offset (the name at byte 30, the value at byte 38), so shared-mime-info can tell a project from other ZIPs by magic.
+    - `rforge.json`, the manifest (`format`, `container_version`).
+    - `project.json`, the same canonical bytes as in a folder.
+    - `assets/<name>`, deflated.
+    - Every entry has a fixed time (1980-01-01) and fixed attributes, so equal projects give byte-identical files (with the same zlib; the golden test compares entries and contents, not raw bytes, so a different zlib's deflate cannot fail it).
+    - Reading checks the manifest, refuses a newer container version, ignores unknown entries, and rejects any asset name that is not a plain `assets/<name>`.
+- **Working with it:** opening reads `project.json` from the ZIP into memory and extracts each asset into a content-addressed folder shared by all projects, `$XDG_CACHE_HOME/rigidforge/assets/`. Asset names already carry a hash, and each file is checked against the part's sha256 before use. The document then works from those files (`Document.asset_files`, which replaces `pending_assets`), as it does from a folder's `assets/`. Saving writes a new ZIP to a temp file beside the target, then fsyncs and renames it, holding only the assets the model uses; assets used only by the undo history stay in the shared cache for the session. Unchanged assets are recompressed from the cache, not copied raw from the old ZIP: simpler, and fast enough at project sizes. `disk_hash` is the sha256 of the whole file, so an outside replacement is noticed on save.
+- **Side files (the user chose XDG folders):** nothing but the export folder is written beside a single file. Per project, keyed by the first 16 hex digits of the sha256 of its resolved path:
+    - `$XDG_STATE_HOME/rigidforge/projects/<key>/` holds `rforge.lock`, `project.recovery.json`, `workspace.json`, the one rotating backup `project.rforge.bak`, and `path.txt` (the project's path, for a person looking);
+    - `$XDG_CACHE_HOME/rigidforge/projects/<key>/` holds `geometry/` and `collision/`;
+    - the default export folder is `<name>-export/` beside the file.
+
+  The lock therefore only sees other RigidForge processes on the same machine. A project moved or renamed starts with a fresh workspace and cache.
+- **Folders** keep everything inside them, as before: lock, recovery, workspace, `cache/`, `export/`.
+- **Export refactor:** the pipeline's mass, mesh, collision and export functions take a `ProjectAssets` (asset name to local file, plus the cache folder) and an explicit export name, instead of a project folder.
+- **Front ends:**
+    - File > Open Project chooses a `*.rforge` file; Open Project Folder... chooses a folder (one Qt dialog cannot choose both). Save As writes a single file; Save As Folder... writes a folder. Open Recent holds both.
+    - The CLI's `build` writes a single file (`--folder` for a folder); `export` and `validate` take either; `rforge pack FOLDER [FILE]` and `rforge unpack FILE [FOLDER]` convert.
+    - The shipped sample is the single file `samples/hexapod-leg.rforge`.
+- **Desktop integration:** Briefcase 0.4.7's Linux templates ignore `document_type` (checked in its system, AppImage and Flatpak templates: none renders a MIME type), so `scripts/package.sh` adds it to the `.deb` and the Flatpak:
+    - a shared-mime-info file, `packaging/io.github.sgstreet.rigidforge.xml` (glob `*.rforge`, the ZIP magic above);
+    - a document icon named `io.github.sgstreet.rigidforge-project` (the app icon until the brand kit has a document icon; Flatpak exports only names that start with the app ID);
+    - `MimeType=application/x-rigidforge;` in the desktop entry.
+
+  The AppImage gets it only once it integrates with the desktop (issue #6).
+- **The project schema is unchanged** (`SCHEMA_VERSION` stays 8): the container has its own version in `rforge.json`. A golden container, `tests/data/golden/container-v1/project.rforge` (the version 8 golden model and one small asset), must keep reading, and today's writer must give it the same entries.
+- **Checked:**
+    - headless: the container layout, both stores, opening, saving, Save As (file and folder), recovery and the lock in the state folder, pack and unpack, the sample;
+    - the MIME rule, installed into a temporary data folder: GIO reports `application/x-rigidforge` for `*.rforge` files.
+
+  Not checked: double-clicking in the GNOME file manager with the `.deb` or the Flatpak installed, and the Flatpak with files outside the home folder (the document portal hands over a path in `/run/user/<uid>/doc/`, where the atomic rename on save is untested).
 - **CAD assets are always copied** into `assets/`. Files are stored under their content hash or original name plus hash, so two imports of the same file are deduplicated.
 - **Persist inputs, not derived data.** Persist part references, mass/density/material, manual inertia overrides, joint frames and limits, collision settings and export settings. Do not persist `TopoDS_Shape`, VTK actors, tessellations or computed inertia as authoritative values. Cache them under `cache/` keyed by a hash of geometry, scale, density, method and calc-code version, so a stale cache recomputes.
 - **Identity.** Every link, joint and part has a stable UUID and is referenced by ID. Names are user-editable and exporters need unique names, so names are not keys.

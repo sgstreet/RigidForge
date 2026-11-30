@@ -43,7 +43,7 @@ def test_quit_quietly_keeps_edits_for_recovery_without_asking(
     qtbot.addWidget(window)
     project = tmp_path / "walker.rforge"
     window.document.execute("add", lambda m: edits.add_link(m, "base"))
-    assert window.files.save_as(project)
+    assert window.files.save_as(project, folder=True)  # the lock is checked inside it
     window.document.execute("add", lambda m: edits.add_link(m, "arm"))  # unsaved
     asked: list[str] = []
     monkeypatch.setattr(MainWindow, "ask", lambda self, title, text, choices: asked.append(title))
@@ -76,7 +76,7 @@ def test_ctrl_c_in_the_terminal_closes_a_running_gui(tmp_path: Path) -> None:
                 app = QApplication([])
                 window = MainWindow()
                 window.document.execute("add", lambda m: edits.add_link(m, "base"))
-                window.files.save_as(Path({str(project)!r}))
+                window.files.save_as(Path({str(project)!r}), folder=True)
                 window.document.execute("add", lambda m: edits.add_link(m, "arm"))
                 window.show()
                 bridge = SignalBridge(window.quit_quietly, parent=window)

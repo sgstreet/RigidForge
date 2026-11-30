@@ -1,8 +1,8 @@
 """File menu behaviour: new, open, save, save as, autosave recovery and closing (M2 task 13;
 headless since task 27).
 
-``ProjectFiles`` drives the headless pieces (``core.project`` for ``project.json`` and
-assets, ``core.recovery`` for the lock file, recovery file and stale sources) and asks the
+``ProjectFiles`` drives the headless pieces (``core.store`` for the project, a single file or
+a folder; ``core.recovery`` for the lock file, recovery file and stale sources) and asks the
 user, and tells the rest of the front end what happened, through a ``FilesHost`` (the Qt
 GUI's ``MainWindow``; tests replace its ``ask``). It runs no timer: the front end calls
 ``autosave`` every ``AUTOSAVE_MS`` (the Qt GUI's ``ui/project_files.py`` does, from a
@@ -10,21 +10,22 @@ GUI's ``MainWindow``; tests replace its ``ask``). It runs no timer: the front en
 
 Rules (design doc section 7, "Save mechanics"):
 
-- **Open** a ``*.rforge/`` directory. If another live RigidForge holds its lock, offer
-  read-only or open anyway. If a recovery file is left from a session that did not save,
-  offer to recover it (as one undoable step, so the project shows unsaved changes) or to
-  discard it. Then load the geometry from ``assets/`` in worker processes, report missing
-  or altered assets, and say which source files changed in CAD since import (a hint; no
-  re-import yet).
-- **Save** writes into the open directory, after asking if ``project.json`` changed on disk
-  since it was read. Untitled, never-saved (a directory from the command line with no
-  ``project.json`` yet) or read-only projects go to **Save As**, which takes a new
-  (or empty) directory, adds ``.rforge`` to its name if missing, copies the assets and
-  moves the lock.
+- **Open** a ``*.rforge`` file or ``*.rforge/`` folder (issue #9). If another live
+  RigidForge holds its lock, offer read-only or open anyway. If a recovery file is left from
+  a session that did not save, offer to recover it (as one undoable step, so the project
+  shows unsaved changes) or to discard it. Then load the geometry from its assets in worker
+  processes, report missing or altered assets, and say which source files changed in CAD
+  since import (``on_sources_changed``).
+- **Save** writes to the open project, after asking if it changed on disk since it was
+  read. Untitled, never-saved (a path from the command line with nothing there yet) or
+  read-only projects go to **Save As**, which writes a single file (or a folder:
+  ``save_as(folder=True)``), adds ``.rforge`` to its name if missing, and moves the lock.
+- **The lock, recovery file and workspace** go in the store's ``side_dir``: inside a folder
+  project, or a per-project XDG state folder for a single file.
 - **Autosave** writes the recovery file every ``AUTOSAVE_MS`` while there are unsaved
-  edits (only for a project with a directory, opened read-write). Saving, discarding the
-  edits, or undoing back to the saved state removes it.
-- **An untitled project** (M4 task 5) has no directory, so it autosaves to
+  edits (only for a project opened read-write). Saving, discarding the edits, or undoing
+  back to the saved state removes it.
+- **An untitled project** (M4 task 5) has no place of its own, so it autosaves to
   ``untitled_folder`` instead, one file per running RigidForge (named by its process id),
   with the original paths of the files it imported. A file whose process no longer runs is
   offered at the next start (``offer_untitled_recovery``), before any project is opened.
@@ -47,20 +48,16 @@ from rigidforge.app.action_log import action
 from rigidforge.app.document import Document
 from rigidforge.app.events import Event
 from rigidforge.core.project import (
-    PROJECT_FILE,
-    PROJECT_SUFFIX,
     LoadedProject,
     ProjectError,
-    check_assets,
+    check_asset_files,
     dumps_model,
-    load_project,
 )
 from rigidforge.core.recovery import (
     StaleSource,
     acquire_lock,
     held_by_other,
     left_untitled_recoveries,
-    project_file_hash,
     read_recovery,
     read_recovery_file,
     release_lock,
@@ -69,6 +66,14 @@ from rigidforge.core.recovery import (
     untitled_recovery_path,
     write_recovery,
     write_recovery_file,
+)
+from rigidforge.core.store import (
+    FileStore,
+    FolderStore,
+    ProjectStore,
+    is_project,
+    open_store,
+    with_suffix,
 )
 
 AUTOSAVE_MS = 30_000
@@ -97,7 +102,8 @@ class FilesHost(Protocol):
     def update_title(self) -> None: ...
     def cancel_imports(self) -> None: ...
     def choose_directory(self, title: str) -> Path | None: ...
-    def choose_save_path(self, title: str) -> Path | None: ...
+    def choose_project_file(self, title: str) -> Path | None: ...
+    def choose_save_path(self, title: str, folder: bool = False) -> Path | None: ...
     def save_workspace(self) -> bool: ...
     def load_workspace(self) -> None: ...
     def reset_workspace(self) -> None: ...
@@ -144,8 +150,8 @@ class ProjectFiles:
         self.window.update_title()
 
     def _name(self) -> str:
-        directory = self.document.project_dir
-        return directory.name if directory is not None else "the untitled project"
+        path = self.document.project_path
+        return path.name if path is not None else "the untitled project"
 
     # -- leaving the current project -----------------------------------------------------
 
@@ -169,11 +175,11 @@ class ProjectFiles:
     def _leave(self) -> None:
         """Let go of the open project (after ``maybe_save``)."""
         self.window.cancel_imports()
-        directory = self.document.project_dir
-        if directory is not None and not self.document.read_only:
+        store = self.document.store
+        if store is not None and not self.document.read_only:
             self.window.save_workspace()
-            remove_recovery(directory)
-            release_lock(directory)
+            remove_recovery(store.side_dir)
+            release_lock(store.side_dir)
         self._remove_untitled_recovery()
         self._autosaved = None
 
@@ -192,22 +198,22 @@ class ProjectFiles:
         workspace is saved and the lock released. Returns a line for the terminal."""
         self.window.cancel_imports()
         doc = self.document
-        directory = doc.project_dir
-        if directory is None:
+        store = doc.store
+        if store is None:
             kept = self.autosave() or self._autosaved is not None
             self._autosaved = None
             if kept:
                 where = self._untitled_path()
                 return f"unsaved edits to the untitled project kept for recovery in {where}"
             return "unsaved edits to the untitled project were lost" if self.model_dirty else ""
-        if doc.read_only or not directory.is_dir():
+        if doc.read_only or not store.side_dir.is_dir():
             self._autosaved = None
             return ""
         self.window.save_workspace()
         kept = self.autosave() or self._autosaved is not None
-        release_lock(directory)
+        release_lock(store.side_dir)
         self._autosaved = None
-        return f"unsaved edits kept for recovery in {directory}" if kept else ""
+        return f"unsaved edits kept for recovery in {store.side_dir}" if kept else ""
 
     def close(self) -> bool:
         """For the window's close: returns False if the user cancelled."""
@@ -230,15 +236,22 @@ class ProjectFiles:
         return True
 
     def open_dialog(self) -> bool:
-        path = self.window.choose_directory("Open Project")
+        """File > Open Project: a single-file project."""
+        path = self.window.choose_project_file("Open Project")
+        return self.open(path) if path is not None else False
+
+    def open_folder_dialog(self) -> bool:
+        """File > Open Project Folder: a ``*.rforge/`` folder (one dialog cannot choose a
+        file or a folder)."""
+        path = self.window.choose_directory("Open Project Folder")
         return self.open(path) if path is not None else False
 
     def open_sample(self, sample: Path, folder: Path) -> Path | None:
-        """Copy the sample project ``sample`` into ``folder`` and open the copy (M4 task 6;
-        the installed sample may be read-only). If a copy is already there, ask whether to
-        open it or make a new one beside it; a copy is never overwritten. Returns the
-        project opened, or ``None``."""
-        if not (sample / PROJECT_FILE).is_file():
+        """Copy the sample project ``sample`` (a file or a folder) into ``folder`` and open
+        the copy (M4 task 6; the installed sample may be read-only). If a copy is already
+        there, ask whether to open it or make a new one beside it; a copy is never
+        overwritten. Returns the project opened, or ``None``."""
+        if not is_project(sample):
             self.window.ask("Sample Project", f"The sample project is missing ({sample}).", [OK])
             return None
         target = folder / sample.name
@@ -259,27 +272,31 @@ class ProjectFiles:
                 target = folder / f"{sample.stem}-{n}{sample.suffix}"
         if not target.exists():
             folder.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(sample, target, ignore=shutil.ignore_patterns("cache", "*.lock"))
+            if sample.is_dir():
+                ignore = shutil.ignore_patterns("cache", "*.lock")
+                shutil.copytree(sample, target, ignore=ignore)
+            else:
+                shutil.copyfile(sample, target)  # the new file's mode follows the umask
             self.window.log(f"Copied the sample project to {target}")
         return target if self.open(target) else None
 
     def open(self, path: Path, create: bool = False) -> bool:
-        """Open the project directory ``path``. ``create`` (the command line) accepts a
-        directory without ``project.json`` as a new project there."""
+        """Open the project file or folder ``path``. ``create`` (the command line) accepts a
+        path with nothing there yet, or a folder without ``project.json``, as a new project
+        there."""
         path = path.resolve()
         action(f"open project: {path}")
-        has_file = (path / PROJECT_FILE).is_file()
-        if not has_file and not (create and (path.is_dir() or not path.exists())):
-            self.window.ask(
-                "Open Project", f"{path} is not a RigidForge project (no {PROJECT_FILE}).", [OK]
-            )
+        store = open_store(path)
+        exists = store.exists()
+        if not exists and not (create and (path.is_dir() or not path.exists())):
+            self.window.ask("Open Project", f"{path} is not a RigidForge project.", [OK])
             return False
         if not self.maybe_save():
             return False
 
         read_only = False
         force = False
-        other = held_by_other(path) if path.is_dir() else None
+        other = held_by_other(store.side_dir) if store.side_dir.is_dir() else None
         if other is not None:
             choice = self.window.ask(
                 "Project In Use",
@@ -295,26 +312,28 @@ class ProjectFiles:
             force = choice == OPEN_ANYWAY
 
         loaded = None
-        if has_file:
+        asset_files: dict[str, Path] = {}
+        if exists:
             try:
-                loaded = load_project(path)
-            except ProjectError as exc:
+                opened = store.open()
+            except (OSError, ProjectError) as exc:
                 self.window.ask("Open Project", f"Could not open {path.name}:\n\n{exc}", [OK])
                 return False
+            loaded, asset_files = opened.loaded, opened.asset_files
             read_only = read_only or loaded.read_only
 
         recovered = None
         discard = False
         if not read_only:
             try:
-                recovery = read_recovery(path)
+                recovery = read_recovery(store.side_dir)
             except ProjectError as exc:
                 recovery = None
                 self.window.log(f"Recovery file not usable, left in place: {exc}")
             if recovery is not None:
                 changed = (
-                    "\n\nproject.json has been saved since, so recovering replaces that save."
-                    if recovery.base_changed(path)
+                    "\n\nThe project has been saved since, so recovering replaces that save."
+                    if recovery.base_changed(store.disk_hash())
                     else ""
                 )
                 choice = self.window.ask(
@@ -333,26 +352,29 @@ class ProjectFiles:
                     return False
 
         self._leave()
-        path.mkdir(parents=True, exist_ok=True)
+        if store.folder:
+            path.mkdir(parents=True, exist_ok=True)
         if not read_only:
-            holder = acquire_lock(path, force=force)
+            store.prepare()
+            holder = acquire_lock(store.side_dir, force=force)
             if holder is not None:  # someone took it between the check and now
                 read_only = True
                 self.window.log(f"{path.name} was just opened by {holder.describe()}")
             if discard:
-                remove_recovery(path)
+                remove_recovery(store.side_dir)
         self.document.reset(
-            path,
+            store,
             loaded.model if loaded is not None else None,
             loaded.disk_hash if loaded is not None else None,
             read_only,
+            asset_files,
         )
         if recovered is not None:
             self.document.replace_model("Recover unsaved changes", recovered)
         self.window.load_workspace()
         self.mark_pose_saved()
         self._report_opened(path, loaded, read_only)
-        if has_file:
+        if exists:
             self.window.note_recent(path)
         self.window.load_project_geometry()
         return True
@@ -364,9 +386,9 @@ class ProjectFiles:
             log(warning)
         migrated = loaded.migrated_from if loaded is not None else None
         if migrated is not None:
-            log(f"{PROJECT_FILE} is schema version {migrated}; saving writes the current one")
+            log(f"The project is schema version {migrated}; saving writes the current one")
         model = self.document.model
-        for problem in check_assets(model, path):
+        for problem in check_asset_files(model, self.document.asset_files):
             what = {"missing": "is missing", "hash_mismatch": "has changed"}.get(
                 problem.problem, "has an unsafe path"
             )
@@ -384,87 +406,99 @@ class ProjectFiles:
     # -- save ----------------------------------------------------------------------------
 
     def has_project_file(self) -> bool:
-        """Whether the open directory holds a saved project (False for an untitled project,
-        or a directory given on the command line that was never saved)."""
-        directory = self.document.project_dir
-        return directory is not None and (directory / PROJECT_FILE).is_file()
+        """Whether the open project is saved (False for an untitled project, or a path given
+        on the command line that was never saved)."""
+        store = self.document.store
+        return store is not None and store.exists()
 
     def save(self) -> bool:
         """Save in place, or ask where (Save As) for a project never saved, or read-only."""
         doc = self.document
-        if doc.project_dir is None or doc.read_only or not self.has_project_file():
+        if doc.store is None or doc.read_only or not self.has_project_file():
             return self.save_as()
-        return self._save_into(doc.project_dir)
+        return self._save_into(doc.store)
 
-    def save_as(self, path: Path | None = None) -> bool:
+    def save_as(self, path: Path | None = None, folder: bool = False) -> bool:
+        """Save As: a single file, or with ``folder`` a ``*.rforge/`` folder (for version
+        control)."""
         if path is None:
-            path = self.window.choose_save_path("Save Project As")
+            title = "Save Project As Folder" if folder else "Save Project As"
+            path = self.window.choose_save_path(title, folder)
             if path is None:
                 return False
-        path = path.resolve()
-        if path.suffix != PROJECT_SUFFIX:
-            path = path.with_name(path.name + PROJECT_SUFFIX)
+        path = with_suffix(path.resolve())
+        store: ProjectStore = FolderStore(path) if folder else FileStore(path)
         doc = self.document
-        old = doc.project_dir
-        same = old is not None and old.resolve() == path
+        old = doc.store
+        same = old is not None and old == store
         if path.exists() and not same:
-            problem = None
-            if not path.is_dir():
-                problem = f"{path} is a file, not a directory."
-            elif held_by_other(path) is not None:
-                problem = f"{path.name} is open in another RigidForge."
-            elif (path / PROJECT_FILE).is_file():
-                choice = self.window.ask(
-                    "Save Project As",
-                    f"{path.name} already holds a project. Replace it?",
-                    [OVERWRITE, CANCEL],
-                )
-                if choice != OVERWRITE:
-                    return False
-            elif any(path.iterdir()):
-                problem = f"{path} is not empty. Choose a new or empty directory."
+            problem = self._replace_problem(store)
             if problem is not None:
-                self.window.ask("Save Project As", problem, [OK])
+                if problem:
+                    self.window.ask("Save Project As", problem, [OK])
                 return False
         was_read_only = doc.read_only
-        if not self._save_into(path, check_outside=same):
+        if not self._save_into(store, check_outside=same):
             return False
         if not same:
             if old is not None and not was_read_only:
-                remove_recovery(old)
-                release_lock(old)
+                remove_recovery(old.side_dir)
+                release_lock(old.side_dir)
             if old is None:  # an untitled project saved for the first time
                 self._remove_untitled_recovery()
-            holder = acquire_lock(path, force=True)
+            store.prepare()
+            holder = acquire_lock(store.side_dir, force=True)
             if holder is not None:
                 self.window.log(f"Could not take the lock of {path.name}")
         self.window.update_title()
         return True
 
-    def _save_into(self, path: Path, check_outside: bool = True) -> bool:
+    def _replace_problem(self, store: ProjectStore) -> str | None:
+        """Why Save As cannot write over what is at ``store``'s path: a message, ``""`` when
+        the user declined to replace it, or ``None`` to go ahead."""
+        path = store.path
+        if store.side_dir.is_dir() and held_by_other(store.side_dir) is not None:
+            return f"{path.name} is open in another RigidForge."
+        if store.folder:
+            if not path.is_dir():
+                return f"{path} is a file, not a folder."
+            if not store.exists() and any(path.iterdir()):
+                return f"{path} is not empty. Choose a new or empty folder."
+        elif path.is_dir():
+            return f"{path} is a folder. Choose a file name."
+        if store.exists() or path.is_file():
+            choice = self.window.ask(
+                "Save Project As", f"{path.name} already exists. Replace it?", [OVERWRITE, CANCEL]
+            )
+            if choice != OVERWRITE:
+                return ""
+        return None
+
+    def _save_into(self, store: ProjectStore, check_outside: bool = True) -> bool:
         doc = self.document
+        path = store.path
         if check_outside:
-            on_disk = project_file_hash(path)
+            on_disk = store.disk_hash()
             if on_disk is not None and on_disk != doc.disk_hash:
                 choice = self.window.ask(
                     "Project Changed on Disk",
-                    f"{PROJECT_FILE} in {path.name} was changed outside RigidForge since it "
-                    "was opened. Overwrite it with this version?",
+                    f"{path.name} was changed outside RigidForge since it was opened. "
+                    "Overwrite it with this version?",
                     [OVERWRITE, CANCEL],
                 )
                 if choice != OVERWRITE:
                     return False
         try:
-            problems = doc.save_to(path)
+            problems = doc.save_to(store)
         except (OSError, ProjectError) as exc:
             self.window.ask("Save Project", f"Could not save {path.name}:\n\n{exc}", [OK])
             return False
-        remove_recovery(path)
+        remove_recovery(store.side_dir)
         self._autosaved = None
         self.window.save_workspace()  # the pose (and layout) go with the save
         self.mark_pose_saved()
         for problem in problems:
-            self.window.log(f"Asset not copied: {problem}")
+            self.window.log(f"Asset not saved: {problem}")
         self.window.log(f"Saved {path}")
         self.window.note_recent(path)
         return True
@@ -475,9 +509,9 @@ class ProjectFiles:
         """Write the recovery file if there are unsaved edits it does not hold yet. Returns
         whether it wrote."""
         doc = self.document
-        directory = doc.project_dir
-        if directory is None:
+        if doc.store is None:
             return self._autosave_untitled()
+        directory = doc.store.side_dir
         if doc.read_only or not directory.is_dir():
             return False
         if not self.model_dirty:  # a moved pose alone is not worth recovering
@@ -511,7 +545,7 @@ class ProjectFiles:
             return False
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_recovery_file(path, doc.model, None, doc.pending_assets)
+            write_recovery_file(path, doc.model, None, doc.asset_files)
         except OSError as exc:
             self.window.log(f"Autosave failed: {exc}")
             return False
@@ -524,7 +558,7 @@ class ProjectFiles:
         project; Discard deletes it; Cancel keeps it for the next start. Returns whether one
         was recovered."""
         folder = self.untitled_folder
-        if folder is None or self.document.project_dir is not None or self.dirty:
+        if folder is None or self.document.store is not None or self.dirty:
             return False
         for path in left_untitled_recoveries(folder):
             try:
@@ -551,7 +585,7 @@ class ProjectFiles:
             doc = self.document
             doc.reset(None)
             doc.replace_model("Recover unsaved changes", recovery.model)
-            doc.pending_assets.update(recovery.pending_assets)
+            doc.asset_files.update(recovery.pending_assets)
             missing = [str(src) for src in recovery.pending_assets.values() if not src.is_file()]
             path.unlink(missing_ok=True)
             self.autosave()  # under this process's name from now on

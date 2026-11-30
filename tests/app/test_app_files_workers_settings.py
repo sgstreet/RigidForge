@@ -22,6 +22,7 @@ from rigidforge.app.theme import ViewOptions
 from rigidforge.app.workers import WorkerPool
 from rigidforge.core import edits
 from rigidforge.core.recovery import RECOVERY_FILE
+from rigidforge.core.store import FileStore
 from rigidforge.testing.jobs import echo_job, fail_job, sleep_job
 from rigidforge.testing.models import two_mount_leg
 
@@ -34,6 +35,8 @@ class Host:
         self.asked: list[str] = []
         self.logged: list[str] = []
         self.save_path: Path | None = None
+        self.save_folder: bool | None = None
+        self.open_path: Path | None = None
 
     def ask(self, title: str, text: str, choices: Sequence[str]) -> str:
         self.asked.append(title)
@@ -51,7 +54,11 @@ class Host:
     def choose_directory(self, title: str) -> Path | None:
         return None
 
-    def choose_save_path(self, title: str) -> Path | None:
+    def choose_project_file(self, title: str) -> Path | None:
+        return self.open_path
+
+    def choose_save_path(self, title: str, folder: bool = False) -> Path | None:
+        self.save_folder = folder
         return self.save_path
 
     def save_workspace(self) -> bool:
@@ -81,9 +88,12 @@ def test_save_as_open_and_recover(tmp_path: Path) -> None:
     host.save_path = tmp_path / "leg"
     assert files.save()  # untitled: Save As, which adds .rforge
     project = tmp_path / "leg.rforge"
-    assert doc.project_dir == project and not files.dirty
+    assert doc.store == FileStore(project) and not files.dirty and project.is_file()
+    assert host.save_folder is False  # a single file (issue #9)
     doc.execute("add", lambda m: edits.add_link(m))
-    assert files.autosave() and (project / RECOVERY_FILE).is_file()
+    side = FileStore(project).side_dir  # XDG state, not beside the file
+    assert files.autosave() and (side / RECOVERY_FILE).is_file()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["leg.rforge"]
     assert files.close_quietly().startswith("unsaved edits kept")
 
     again, doc2, host2 = _files([RECOVER])

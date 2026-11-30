@@ -10,9 +10,10 @@ from lxml import etree
 from rigidforge import collision_cache
 from rigidforge.collision_cache import CollisionState
 from rigidforge.core.model import CollisionShape, RobotModel
+from rigidforge.core.store import FolderStore
 from rigidforge.physics import collision
 from rigidforge.physics.collision import CollisionError, collision_geometry, convex_hull
-from rigidforge.pipeline import build_project, compute_collisions, export_project
+from rigidforge.pipeline import ProjectAssets, build_project, compute_collisions, export_project
 
 DATA = Path(__file__).parent.parent / "data" / "hexapod-leg"
 
@@ -49,7 +50,7 @@ def test_hull_and_pieces_of_a_concave_shape() -> None:
 @pytest.fixture(scope="module")
 def coxa(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, RobotModel]:
     project = tmp_path_factory.mktemp("collision") / "coxa.rforge"
-    return project, build_project(DATA / "coxa-link.step", project)
+    return project, build_project(DATA / "coxa-link.step", FolderStore(project))
 
 
 def _frame(model: RobotModel) -> RobotModel:
@@ -71,17 +72,17 @@ def test_cache_states(coxa: tuple[Path, RobotModel], tmp_path: Path) -> None:
     model = _frame(built)
     frame = next(p for p in model.parts if p.collision_shape is CollisionShape.PIECES)
     screw = next(p for p in model.parts if p.collision_shape is CollisionShape.MESH)
-    assert collision_cache.status(project, screw).state is CollisionState.MESH
-    assert collision_cache.status(project, frame).state is CollisionState.NOT_COMPUTED
+    assert collision_cache.status(project / "cache", screw).state is CollisionState.MESH
+    assert collision_cache.status(project / "cache", frame).state is CollisionState.NOT_COMPUTED
     assert collision_cache.status(None, frame).state is CollisionState.NOT_COMPUTED
-    counts = compute_collisions(model, project, [frame.id, screw.id])
+    counts = compute_collisions(model, ProjectAssets.folder(project), [frame.id, screw.id])
     assert set(counts) == {frame.id} and counts[frame.id] >= 2  # mesh parts are skipped
-    state = collision_cache.status(project, frame)
+    state = collision_cache.status(project / "cache", frame)
     assert state.state is CollisionState.COMPUTED and state.pieces == counts[frame.id]
     frame.collision_threshold = 0.2  # a setting changed: the result no longer fits
-    assert collision_cache.status(project, frame).state is CollisionState.OUT_OF_DATE
+    assert collision_cache.status(project / "cache", frame).state is CollisionState.OUT_OF_DATE
     frame.collision_threshold = 0.1
-    assert collision_cache.status(project, frame).state is CollisionState.COMPUTED
+    assert collision_cache.status(project / "cache", frame).state is CollisionState.COMPUTED
 
 
 def test_export_writes_one_collision_per_piece_and_reuses_the_cache(
@@ -92,20 +93,27 @@ def test_export_writes_one_collision_per_piece_and_reuses_the_cache(
     frames = [p for p in model.parts if p.collision_shape is CollisionShape.PIECES]
     assert len(frames) == 2  # two placed copies of one printed frame
     out = tmp_path / "out"
-    export_project(model, project, out, ["urdf", "sdf"], meshes=True, mesh_detail="coarse")
+    export_project(
+        model,
+        ProjectAssets.folder(project),
+        out,
+        ["urdf", "sdf"],
+        meshes=True,
+        mesh_detail="coarse",
+    )
     sig = collision_cache.signature(frames[0])
-    pieces = collision_cache.load(project, sig)
+    pieces = collision_cache.load(project / "cache", sig)
     assert pieces is not None and len(pieces) >= 2
     hull_files = sorted((out / "meshes").glob("coxa-frame*-[0-9].stl"))
     assert len(hull_files) == len(pieces)  # the two copies share one set of files
-    urdf = etree.parse(out / "coxa.urdf").getroot()
+    urdf = etree.parse(out / "coxa-link.urdf").getroot()
     collisions = urdf.findall("link/collision")
     frame_link = next(lk for lk in model.links if lk.id == frames[0].link)
     per_frame = urdf.findall(f"link[@name='{frame_link.name}']/collision")
     assert len(per_frame) == len(pieces)
     others = sum(1 for p in model.parts if p.collision_shape is CollisionShape.MESH)
     assert len(collisions) == others + 2 * len(pieces)
-    sdf = etree.parse(out / "coxa.sdf").getroot()
+    sdf = etree.parse(out / "coxa-link.sdf").getroot()
     assert len(sdf.findall("model/link/collision")) == len(collisions)
 
     def fail(*_args: object) -> None:
@@ -113,7 +121,14 @@ def test_export_writes_one_collision_per_piece_and_reuses_the_cache(
 
     monkeypatch.setattr("rigidforge.pipeline.collision_geometry", fail)
     again = tmp_path / "again"
-    export_project(model, project, again, ["urdf", "sdf"], meshes=True, mesh_detail="coarse")
+    export_project(
+        model,
+        ProjectAssets.folder(project),
+        again,
+        ["urdf", "sdf"],
+        meshes=True,
+        mesh_detail="coarse",
+    )
     for path in hull_files:
         assert (again / "meshes" / path.name).read_bytes() == path.read_bytes()
     assert collision.COLLISION_VERSION >= 1
