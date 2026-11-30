@@ -66,7 +66,9 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     text = _field(window, "collision.state", QLabel).text().replace(ZWSP, "")
     assert text == "Exports: a convex hull, computed (1 piece)"
     assert not _field(window, "collision.compute", QPushButton).isEnabled()
-    assert "Collision shapes computed: 1 part, 1 piece" in window.log_view.toPlainText()
+    log = window.log_view.toPlainText()
+    assert "Collision shapes computed: 1 part, 1 piece (kept in the project's cache" in log
+    assert not window.files.dirty  # computing is not an edit: nothing to save
 
     assert window.viewport.collision_actors == {}
     window.collision_action.trigger()  # View > Show Collision Shapes (C)

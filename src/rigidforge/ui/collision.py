@@ -67,7 +67,8 @@ class CollisionComputer(QObject):
         pieces = sum(counts.values())
         self.window.log(
             f"Collision shapes computed: {len(counts)} part{'s' * (len(counts) != 1)}, "
-            f"{pieces} piece{'s' * (pieces != 1)}"
+            f"{pieces} piece{'s' * (pieces != 1)} (kept in the project's cache, "
+            "not saved in the project)"
         )
         self.window.properties.rebuild()
         self.window.update_collision_shapes()

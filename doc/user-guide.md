@@ -71,7 +71,7 @@ Each link has at most one parent joint: the model is a tree. To close a loop (a 
 
 ### 6. Collision shapes
 
-Each part has a collision shape in **Properties**: a **convex hull** (the default for new parts), **convex pieces** (an approximate convex decomposition with a threshold), or the **mesh** itself. Hulls and pieces are computed when you export, or when you press **Compute**. **View > Show Collision Shapes** (C) draws them see-through.
+Each part has a collision shape in **Properties**: a **convex hull** (the default for new parts), **convex pieces** (an approximate convex decomposition with a threshold), or the **mesh** itself. Hulls and pieces are computed when you export, or when you press **Compute**. **View > Show Collision Shapes** (C) draws them see-through. Computed hulls and pieces are derived data, so they are not saved in the project and computing them does not ask you to save: they are kept in a cache (`~/.cache/rigidforge/projects/`, or `cache/` inside a project folder) and come back when you reopen the project. Only the shape you choose and its threshold are saved; on another machine, or after the cache is cleared, they are computed again.
 
 ### 7. Check and export
 
