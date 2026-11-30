@@ -69,14 +69,15 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
-      - name: Flatpak and Flathub's builder
+      - name: Flatpak and the distribution's flatpak-builder
         if: matrix.format == 'flatpak'
+        # Not Flathub's sandboxed org.flatpak.Builder (as on the development machine): on
+        # this runner it could not see the SDK Briefcase had installed (v0.5.0 run).
         run: |
-          sudo apt-get install -y flatpak
+          sudo apt-get install -y flatpak flatpak-builder
           # bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 restricts
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.flatpak.Builder
 
       - name: Build
         env:

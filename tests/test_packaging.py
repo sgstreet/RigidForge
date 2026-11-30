@@ -121,3 +121,14 @@ def test_the_workflows_run_the_checks_and_build_every_package() -> None:
     assert "format: [deb, appimage, flatpak]" in release
     assert "scripts/package.sh ${{ matrix.format }}" in release
     assert "--draft" in release and "scripts/release_notes.py" in release
+    assert "apt-get install -y flatpak flatpak-builder" in release
+
+
+def test_user_docs_name_the_deb_as_github_serves_it() -> None:
+    """GitHub turns the ~ in an uploaded file name into a dot (found with v0.5.0), so the
+    install commands users copy must use the dotted name."""
+    for doc in ("README.md", "CHANGELOG.md", "doc/user-guide.md"):
+        text = (ROOT / doc).read_text()
+        assert "~ubuntu-resolute" not in text, doc
+    version = PYPROJECT["project"]["version"]
+    assert f"rigidforge_{version}-1.ubuntu-resolute_amd64.deb" in (ROOT / "README.md").read_text()

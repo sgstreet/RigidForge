@@ -6,7 +6,7 @@ The first release: a desktop app for Linux that builds robot models from STEP as
 
 ### Install
 
-- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.5.0-1~ubuntu-resolute_amd64.deb`.
+- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.5.0-1.ubuntu-resolute_amd64.deb`.
 - **AppImage**: `chmod +x RigidForge-0.5.0-x86_64.AppImage` and run it. It needs FUSE (`sudo apt install libfuse2t64`), or `APPIMAGE_EXTRACT_AND_RUN=1`. It adds no menu entry by itself (sgstreet/RigidForge#6).
 - **Flatpak**: `flatpak install --user RigidForge-0.5.0-x86_64.flatpak`. The first time, install Flatpak and add Flathub, where its runtime (freedesktop 26.08) comes from:
   `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`. It can read and write your home folder, and keeps its settings in `~/.var/app/io.github.sgstreet.rigidforge`.

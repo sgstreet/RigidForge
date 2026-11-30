@@ -52,19 +52,25 @@ appimage_template() {
 }
 
 flatpak_builder() {
-    # Briefcase runs `flatpak-builder`; without the distribution package, use the Flathub
-    # build of it (org.flatpak.Builder, installed for the user) through a wrapper on PATH.
-    if command -v flatpak-builder > /dev/null; then
-        return
+    # Briefcase runs `flatpak-builder`. Use the distribution's when it is installed (the
+    # release workflow installs it: on GitHub's runner the sandboxed Flathub build could not
+    # see the SDK Briefcase had installed), else the Flathub build of it (org.flatpak.Builder,
+    # installed for the user, as on the development machine). Either way, through a wrapper
+    # that turns rofiles-fuse off: the Flathub build cannot start it inside its sandbox, and a
+    # CI runner may have no FUSE; it only saves disk space while building.
+    local real
+    if real=$(command -v flatpak-builder); then
+        real=$(printf '%q' "$real")
+    else
+        real="flatpak run --user org.flatpak.Builder"
     fi
     local tools="$PWD/build/tools"
     mkdir -p "$tools"
-    # The Flathub build cannot start rofiles-fuse inside its own sandbox: build without it.
-    cat > "$tools/flatpak-builder" <<'WRAP'
+    cat > "$tools/flatpak-builder" <<WRAP
 #!/bin/sh
-case "$1" in
-    --version) exec flatpak run --user org.flatpak.Builder "$@" ;;
-    *) exec flatpak run --user org.flatpak.Builder --disable-rofiles-fuse "$@" ;;
+case "\$1" in
+    --version) exec $real "\$@" ;;
+    *) exec $real --disable-rofiles-fuse "\$@" ;;
 esac
 WRAP
     chmod +x "$tools/flatpak-builder"

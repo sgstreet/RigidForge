@@ -39,7 +39,7 @@ RigidForge 0.5.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a
 - **`.deb`** (Ubuntu 26.04):
 
   ```bash
-  sudo apt install ./rigidforge_0.5.0-1~ubuntu-resolute_amd64.deb
+  sudo apt install ./rigidforge_0.5.0-1.ubuntu-resolute_amd64.deb
   ```
 
 - **AppImage** (needs FUSE: `sudo apt install libfuse2t64`):

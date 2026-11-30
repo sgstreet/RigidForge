@@ -10,7 +10,7 @@ Pick one package from the [release page](https://github.com/sgstreet/RigidForge/
 
 | Package | Install | Notes |
 | --- | --- | --- |
-| `.deb` (Ubuntu 26.04) | `sudo apt install ./rigidforge_0.5.0-1~ubuntu-resolute_amd64.deb` | Adds RigidForge to the Activities overview, with its icon. |
+| `.deb` (Ubuntu 26.04) | `sudo apt install ./rigidforge_0.5.0-1.ubuntu-resolute_amd64.deb` | Adds RigidForge to the Activities overview, with its icon. |
 | AppImage | `chmod +x RigidForge-0.5.0-x86_64.AppImage`, then run it | Needs FUSE (`sudo apt install libfuse2t64`), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. It does not add a menu entry by itself. |
 | Flatpak | `flatpak install --user RigidForge-0.5.0-x86_64.flatpak` | First time only: `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo` (the runtime, freedesktop 26.08, comes from Flathub). Run with `flatpak run io.github.sgstreet.rigidforge`. |
 

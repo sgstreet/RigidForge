@@ -104,7 +104,7 @@ scripts/package.sh run-deb    # build and start the .deb build without packaging
 scripts/vm-test.sh user@host  # clean-machine test of all three packages over SSH
 ```
 
-**Releasing:** set the version in `pyproject.toml` (twice: `[project]` and `[tool.briefcase]`) and `rigidforge.__version__`, run `uv lock`, and move the changelog's "Unreleased" entries under `## <version> (<date>)` (`scripts/release_notes.py` takes the release text from there). Build the three packages and run `scripts/vm-test.sh`. Then, with the user's go-ahead, push the branch and the tag `v<version>`: the release workflow checks that the tag matches the version, builds the packages on GitHub and drafts the release, which the user publishes. A version change makes `scripts/package.sh` start each format's build folder afresh.
+**Releasing:** set the version in `pyproject.toml` (twice: `[project]` and `[tool.briefcase]`) and `rigidforge.__version__`, run `uv lock`, and move the changelog's "Unreleased" entries under `## <version> (<date>)` (`scripts/release_notes.py` takes the release text from there). Build the three packages and run `scripts/vm-test.sh`. Then, with the user's go-ahead, push the branch and the tag `v<version>`: the release workflow checks that the tag matches the version, builds the packages on GitHub and drafts the release, which the user publishes. GitHub turns the `~` in an uploaded file name into `.`, so user-facing docs name the `.deb` `rigidforge_<version>-1.ubuntu-resolute_amd64.deb`. A version change makes `scripts/package.sh` start each format's build folder afresh.
 
 ## Testing
 
