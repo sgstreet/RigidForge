@@ -118,17 +118,18 @@ def test_dialog_collects_settings(qtbot: QtBot, tmp_path: Path) -> None:
     assert not blocked.export_button.isEnabled()
 
 
-def test_default_folder_is_inside_the_project(qtbot: QtBot, tmp_path: Path) -> None:
+def test_default_folder_is_beside_the_project(qtbot: QtBot, tmp_path: Path) -> None:
     window, _ = _window_with_link(qtbot)
     name = window.document.model.name
     assert window.exporter.default_settings().out == Path.home() / f"{name}-export"  # untitled
     assert window.files.save_as(tmp_path / "walker")
     project = tmp_path / "walker.rforge"
-    assert window.document.project_dir == project
-    assert window.exporter.default_settings() == ExportSettings(project / "export")
+    assert window.document.project_path == project and project.is_file()
+    # a single file: the export folder goes beside it (issue #9)
+    assert window.exporter.default_settings() == ExportSettings(tmp_path / "walker-export")
     assert window.exporter.run(window.exporter.default_settings()) is not None
     qtbot.waitUntil(lambda: window.exporter.job is None, timeout=60_000)
-    names = sorted(p.name for p in (project / "export").iterdir() if p.is_file())
+    names = sorted(p.name for p in (tmp_path / "walker-export").iterdir() if p.is_file())
     assert names == ["walker.urdf", "walker.xml"]  # named after the project
     window.close()
 

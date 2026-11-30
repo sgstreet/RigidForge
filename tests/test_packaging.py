@@ -132,3 +132,30 @@ def test_user_docs_name_the_deb_as_github_serves_it() -> None:
         assert "~ubuntu-resolute" not in text, doc
     version = PYPROJECT["project"]["version"]
     assert f"rigidforge_{version}-1.ubuntu-resolute_amd64.deb" in (ROOT / "README.md").read_text()
+
+
+def test_the_project_file_type_matches_the_container() -> None:
+    """The shared-mime-info file (issue #9) names the container's MIME type, matches its
+    magic (the "mimetype" entry at byte 30), and package.sh installs it with the icon and
+    the desktop entry's MimeType= for the .deb and the Flatpak."""
+    from xml.etree import ElementTree
+
+    from rigidforge.core.container import MIME_TYPE, MIMETYPE_ENTRY
+
+    DESKTOP_FILE = "io.github.sgstreet.rigidforge"  # as ui.branding, which needs Qt
+
+    path = ROOT / "packaging" / f"{DESKTOP_FILE}.xml"
+    ns = {"m": "http://www.freedesktop.org/standards/shared-mime-info"}
+    kind = ElementTree.parse(path).getroot().find("m:mime-type", ns)
+    assert kind is not None and kind.get("type") == MIME_TYPE
+    match = kind.find("m:magic/m:match", ns)
+    assert match is not None
+    assert (match.get("offset"), match.get("value")) == ("30", MIMETYPE_ENTRY + MIME_TYPE)
+    glob = kind.find("m:glob", ns)
+    assert glob is not None and glob.get("pattern") == "*.rforge"
+    icon = kind.find("m:icon", ns)
+    assert icon is not None and (icon.get("name") or "").startswith(DESKTOP_FILE)
+    script = (ROOT / "scripts" / "package.sh").read_text()
+    assert f'MIME_TYPE="{MIME_TYPE}"' in script and f'APP_ID="{DESKTOP_FILE}"' in script
+    assert script.count("document_type ") >= 2  # the .deb and the Flatpak
+    assert "flatpak_document_type" in script

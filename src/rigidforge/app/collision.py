@@ -53,13 +53,13 @@ def set_threshold(part_ids: Sequence[UUID], threshold: float) -> Edit:
     return edit
 
 
-def to_compute(project: Path | None, parts: Sequence[Part]) -> list[UUID]:
+def to_compute(cache: Path | None, parts: Sequence[Part]) -> list[UUID]:
     """Parts whose hull or pieces are missing or out of date (not mesh parts)."""
     return [
         p.id
         for p in parts
         if p.collision
-        and collision_cache.status(project, p).state
+        and collision_cache.status(cache, p).state
         in (CollisionState.NOT_COMPUTED, CollisionState.OUT_OF_DATE)
     ]
 
@@ -76,7 +76,7 @@ def _pieces(n: int) -> str:
     return f"{n} piece{'s' * (n != 1)}"
 
 
-def summary(project: Path | None, parts: Sequence[Part]) -> str:
+def summary(cache: Path | None, parts: Sequence[Part]) -> str:
     """The panel's status line: what these parts export as collision geometry, and whether
     their hull or pieces are computed (only the chosen shape is ever exported)."""
     colliding = [p for p in parts if p.collision]
@@ -87,7 +87,7 @@ def summary(project: Path | None, parts: Sequence[Part]) -> str:
         what = _EXPORTS[part.collision_shape][0]
         if part.collision_shape is CollisionShape.MESH:
             return "Exports: the mesh as it is (nothing to compute)"
-        state = collision_cache.status(project, part)
+        state = collision_cache.status(cache, part)
         if state.state is CollisionState.COMPUTED:
             return f"Exports: {what}, computed ({_pieces(state.pieces)})"
         if state.state is CollisionState.OUT_OF_DATE:
@@ -103,7 +103,7 @@ def summary(project: Path | None, parts: Sequence[Part]) -> str:
     shaped = [p for p in colliding if p.collision_shape is not CollisionShape.MESH]
     if not shaped:
         return text
-    states = [collision_cache.status(project, p) for p in shaped]
+    states = [collision_cache.status(cache, p) for p in shaped]
     computed = [s for s in states if s.state is CollisionState.COMPUTED]
     out_of_date = sum(1 for s in states if s.state is CollisionState.OUT_OF_DATE)
     missing = len(states) - len(computed) - out_of_date
@@ -117,26 +117,26 @@ def summary(project: Path | None, parts: Sequence[Part]) -> str:
     return f"{text}; {', '.join(notes)}"
 
 
-def clear_unused(project: Path | None, parts: Sequence[Part]) -> int:
+def clear_unused(cache: Path | None, parts: Sequence[Part]) -> int:
     """Delete cached hulls and pieces no part uses with its current shape and settings
     (switching a part's shape clears its old result). Returns how many were deleted."""
-    if project is None:
+    if cache is None:
         return 0
     keep = {
         collision_cache.signature(p) for p in parts if p.collision_shape is not CollisionShape.MESH
     }
-    return collision_cache.prune(project, keep)
+    return collision_cache.prune(cache, keep)
 
 
-def display_pieces(project: Path | None, parts: Sequence[Part]) -> dict[UUID, Pieces]:
+def display_pieces(cache: Path | None, parts: Sequence[Part]) -> dict[UUID, Pieces]:
     """The computed hulls or pieces of these parts, for drawing (parts frames, metres)."""
-    if project is None:
+    if cache is None:
         return {}
     shown: dict[UUID, Pieces] = {}
     for part in parts:
         if not part.collision or part.collision_shape is CollisionShape.MESH:
             continue
-        pieces = collision_cache.load(project, collision_cache.signature(part))
+        pieces = collision_cache.load(cache, collision_cache.signature(part))
         if pieces is not None:
             shown[part.id] = [(p.vertices, p.triangles) for p in pieces]
     return shown

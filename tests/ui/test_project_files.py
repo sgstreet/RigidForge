@@ -15,8 +15,10 @@ pytest.importorskip("PySide6")
 from pytestqt.qtbot import QtBot
 
 from rigidforge.core import edits
+from rigidforge.core.container import is_container
 from rigidforge.core.project import PROJECT_FILE, load_project
 from rigidforge.core.recovery import LOCK_FILE, RECOVERY_FILE, read_lock
+from rigidforge.core.store import FileStore
 from rigidforge.ui.main_window import MainWindow
 from rigidforge.ui.project_files import (
     CANCEL,
@@ -66,7 +68,7 @@ def _import(qtbot: QtBot, window: MainWindow, path: Path = HORN) -> None:
 def _saved_project(qtbot: QtBot, tmp_path: Path) -> Path:
     window = _window(qtbot)
     _import(qtbot, window)
-    assert window.files.save_as(tmp_path / "robot")
+    assert window.files.save_as(tmp_path / "robot", folder=True)  # folder internals checked
     window.close()
     return tmp_path / "robot.rforge"
 
@@ -76,7 +78,7 @@ def test_save_as_writes_the_project_and_its_assets(qtbot: QtBot, tmp_path: Path)
     _import(qtbot, window)
     window.document.execute("Make link", lambda m: edits.make_link_from_parts(m, [m.parts[0].id]))
     assert window.windowTitle().startswith("RigidForge *")
-    assert window.files.save_as(tmp_path / "robot")
+    assert window.files.save_as(tmp_path / "robot", folder=True)
     project = tmp_path / "robot.rforge"
     assert load_project(project).model == window.document.model
     (asset,) = (project / "assets").iterdir()
@@ -102,9 +104,12 @@ def test_reopen_loads_model_and_geometry(qtbot: QtBot, tmp_path: Path) -> None:
 def test_save_on_an_untitled_project_asks_where(qtbot: QtBot, tmp_path: Path) -> None:
     window = _window(qtbot)
     asked: list[str] = []
-    window.choose_save_path = lambda title: (asked.append(title), tmp_path / "a.rforge")[1]  # type: ignore[method-assign]
+    window.choose_save_path = lambda title, folder=False: (
+        asked.append(title),
+        tmp_path / "a.rforge",
+    )[1]  # type: ignore[method-assign]
     assert window.files.save()
-    assert asked == ["Save Project As"] and (tmp_path / "a.rforge" / PROJECT_FILE).is_file()
+    assert asked == ["Save Project As"] and is_container(tmp_path / "a.rforge")
 
 
 def test_save_as_refuses_a_non_empty_directory(qtbot: QtBot, tmp_path: Path) -> None:
@@ -224,7 +229,7 @@ def test_changed_sources_are_hinted(qtbot: QtBot, tmp_path: Path) -> None:
 def test_undo_past_a_save_keeps_the_asset(qtbot: QtBot, tmp_path: Path) -> None:
     window = _window(qtbot)
     _import(qtbot, window)
-    window.files.save_as(tmp_path / "robot")
+    window.files.save_as(tmp_path / "robot", folder=True)
     window.document.undo_stack.undo()  # the import
     assert not window.document.model.parts
     window.files.save()
@@ -244,13 +249,13 @@ def test_save_in_a_never_saved_directory_asks_where(qtbot: QtBot, tmp_path: Path
     window = _window(qtbot)
     window.files.open(tmp_path, create=True)  # rforge-gui <dir> on a directory without a project
     asked: list[str] = []
-    window.choose_save_path = lambda title: (asked.append(title), None)[1]  # type: ignore[method-assign]
+    window.choose_save_path = lambda title, folder=False: (asked.append(title), None)[1]  # type: ignore[method-assign]
     assert not window.files.save()
     assert asked == ["Save Project As"] and not (tmp_path / PROJECT_FILE).exists()
-    window.choose_save_path = lambda title: tmp_path / "leg"  # type: ignore[method-assign]
+    window.choose_save_path = lambda title, folder=False: tmp_path / "leg"  # type: ignore[method-assign]
     assert window.files.save()
-    assert (tmp_path / "leg.rforge" / PROJECT_FILE).is_file()
-    assert window.project_dir == tmp_path / "leg.rforge"
+    assert (tmp_path / "leg.rforge").is_file()  # Save As writes a single file (issue #9)
+    assert window.project_path == tmp_path / "leg.rforge"
     assert window.files.save()  # now saves in place without asking
 
 
@@ -303,7 +308,7 @@ def test_opening_a_project_fills_its_geometry_cache(qtbot: QtBot, tmp_path: Path
     window.import_step(frame)
     qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
     project = tmp_path / "frame.rforge"
-    assert window.files.save_as(project)
+    assert window.files.save_as(project, folder=True)
     cache = project / "cache" / "geometry"
     assert window.geometry_cache_dir() == cache.resolve()
     for _ in range(2):
@@ -342,7 +347,37 @@ def test_a_new_window_offers_an_untitled_project_left_unsaved(
     again = MainWindow()
     qtbot.addWidget(again)
     assert answers.titles() == ["Recover Unsaved Project"]
-    assert again.document.project_dir is None and len(again.document.model.parts) == parts
+    assert again.document.store is None and len(again.document.model.parts) == parts
     assert again.files.model_dirty
     qtbot.waitUntil(lambda: bool(again.document.geometry), timeout=60_000)
     again.document.undo_stack.clear()
+
+
+def test_a_single_file_project_round_trips_with_nothing_beside_it(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    """Issue #9: Save As writes one file; the lock, workspace and caches go to XDG folders,
+    and reopening loads the model and its geometry from the file."""
+    work = tmp_path / "work"
+    work.mkdir()
+    window = _window(qtbot)
+    _import(qtbot, window)
+    assert window.files.save_as(work / "robot")
+    project = work / "robot.rforge"
+    store = FileStore(project)
+    assert is_container(project) and window.document.store == store
+    assert read_lock(store.side_dir).pid == os.getpid()  # type: ignore[union-attr]
+    assert window.geometry_cache_dir() == store.cache_dir / "geometry"
+    assert window.windowTitle() == "robot.rforge - RigidForge"
+    window.close()
+    assert not (store.side_dir / LOCK_FILE).exists()
+    assert (store.side_dir / "workspace.json").exists()
+    assert sorted(p.name for p in work.iterdir()) == ["robot.rforge"]
+
+    again = _window(qtbot)
+    assert again.files.open(project)
+    assert again.document.model.parts and again.document.undo_stack.is_clean()
+    qtbot.waitUntil(lambda: bool(again.viewport.parts), timeout=60_000)
+    asset = again.document.model.parts[0].source.asset
+    assert again.document.asset_file(asset) is not None
+    assert again.exporter.default_settings().out == work / "robot-export"

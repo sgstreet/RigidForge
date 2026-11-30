@@ -5,11 +5,10 @@ All the behaviour is in ``rigidforge.app.document``. This adds ``changed`` and
 ``on_pose_changed``, so a widget's connection goes when the widget is deleted.
 """
 
-from pathlib import Path
-
 from PySide6.QtCore import QObject, Signal
 
 from rigidforge.app.document import Document, ItemKind
+from rigidforge.core.store import ProjectStore
 
 __all__ = ["ItemKind", "ProjectDocument"]
 
@@ -20,8 +19,8 @@ class _Signals(QObject):
 
 
 class ProjectDocument(Document):
-    def __init__(self, project_dir: Path | None = None, parent: QObject | None = None) -> None:
-        super().__init__(project_dir)
+    def __init__(self, store: ProjectStore | None = None, parent: QObject | None = None) -> None:
+        super().__init__(store)
         self._signals = _Signals(parent)
         self.changed = self._signals.changed
         self.pose_changed = self._signals.pose_changed

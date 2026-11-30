@@ -28,7 +28,12 @@ from rigidforge.ui.style import apply_style, install_logging_rules
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rforge-gui", description="RigidForge GUI.")
-    parser.add_argument("project", nargs="?", type=Path, help="a *.rforge project directory")
+    parser.add_argument(
+        "project",
+        nargs="?",
+        type=Path,
+        help="a *.rforge project file or folder (an empty folder starts a new project in it)",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -97,8 +102,8 @@ class SignalBridge(QObject):
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     project: Path | None = args.project
-    if project is not None and not project.is_dir():
-        _parser().error(f"not a project directory: {project}")
+    if project is not None and not project.exists():
+        _parser().error(f"not a project file or folder: {project}")
     os.environ.setdefault("QT_QPA_PLATFORMTHEME", PLATFORM_THEME)  # before QApplication
     install_logging_rules()
     set_desktop_file_name()  # before QApplication: the portal registers the app ID then

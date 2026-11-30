@@ -8,14 +8,18 @@ Qt signals.
 
 Geometry: imported files are tessellated in worker processes (``rigidforge.jobs``). The
 resulting ``LoadedStep`` is kept by file sha256, which is also the key of the file's copy in
-``assets/``, so a part finds its mesh through ``PartSource.sha256`` and ``assembly_path``.
-Without a project directory (or while it is open read-only), copies wait in
-``pending_assets`` until the first save.
+the project's assets, so a part finds its mesh through ``PartSource.sha256`` and
+``assembly_path``.
 
-Saving and opening (task 13): ``save_to(directory)`` writes ``project.json`` and the asset
-copies and marks the undo stack clean; ``reset(...)`` replaces everything with an opened
-project, whose geometry the window then loads from ``assets/`` in worker processes and
-hands back through ``add_geometry``.
+Where the project lives is its ``store`` (``core.store``: a single file or a folder; ``None``
+while untitled). Every asset the model or its undo history uses has a local file in
+``asset_files``: a folder project's ``assets/``, a single-file project's extracted copies,
+or, for imports into an untitled or read-only project, copies in the shared asset folder.
+
+Saving and opening (task 13; issue #9): ``save_to(store)`` saves the model with those files
+and marks the undo stack clean; ``reset(...)`` replaces everything with an opened project,
+whose geometry the window then loads from ``asset_files`` in worker processes and hands back
+through ``add_geometry``.
 """
 
 from collections.abc import Callable, Iterable
@@ -45,15 +49,7 @@ from rigidforge.core.model import (
     RobotModel,
 )
 from rigidforge.core.model_diff import describe_changes
-from rigidforge.core.project import (
-    ProjectError,
-    add_asset,
-    asset_name,
-    asset_path,
-    copy_asset,
-    remove_unused_assets,
-    save_project,
-)
+from rigidforge.core.store import ProjectStore, stage_asset
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.importers.faces import FaceInfo
 from rigidforge.importers.step import CadMaterial, candidate_parts
@@ -75,19 +71,20 @@ class ItemKind(StrEnum):
 class Document:
     """The model being edited, plus the geometry loaded for it."""
 
-    def __init__(self, project_dir: Path | None = None) -> None:
+    def __init__(self, store: ProjectStore | None = None) -> None:
         self.on_changed = Event[()]()
         """The model or its loaded geometry changed."""
         self.on_pose_changed = Event[()]()
         """The joint preview positions changed (not a model edit; task 12)."""
-        self.project_dir = project_dir
-        name = project_dir.stem if project_dir is not None else "robot"
-        self.model = RobotModel(name=name or "robot", materials=preset_materials())
+        self.store = store
+        name = store.name if store is not None else "robot"
+        self.model = RobotModel(name=name, materials=preset_materials())
         self.geometry: dict[str, LoadedStep] = {}
-        self.pending_assets: dict[str, Path] = {}
+        self.asset_files: dict[str, Path] = {}
+        """Asset name to a local file holding it, for every asset the model or its undo
+        history uses (issue #9; it replaces M2's ``pending_assets``)."""
         self._index = ModelIndex()
         """Id lookups into ``model`` (M4 task 5)."""
-        """Asset name to source file, for files imported before the project had a directory."""
         self.undo_stack = UndoStack(self.set_model)
         self.units: dict[str, UnitMassProperties] = {}
         """Unit-density geometry results by ``physics.live.unit_key`` (task 11), computed
@@ -96,9 +93,9 @@ class Document:
         self.unit_errors: dict[str, str] = {}
         self.read_only = False
         """Opened read-only (a newer schema, or another process holds the lock): Save must
-        go to a new directory."""
+        go somewhere new."""
         self.disk_hash: str | None = None
-        """sha256 of ``project.json`` as last read or written, to notice outside edits."""
+        """``store.disk_hash()`` as last read or written, to notice outside edits."""
         self.joint_positions: dict[UUID, float] = {}
         """Joint preview values (rad or m) by joint id (task 12). View state, not the model:
         every world transform the GUI uses comes from ``world()`` with these, so the view,
@@ -121,26 +118,37 @@ class Document:
 
     # -- opening and saving (task 13) -----------------------------------------------------
 
+    @property
+    def project_path(self) -> Path | None:
+        """The project's file or folder (``None`` while untitled)."""
+        return self.store.path if self.store is not None else None
+
+    @property
+    def cache_dir(self) -> Path | None:
+        """Where derived data may be cached: ``None`` for an untitled or read-only project."""
+        if self.store is None or self.read_only:
+            return None
+        return self.store.cache_dir
+
     def reset(
         self,
-        project_dir: Path | None,
+        store: ProjectStore | None,
         model: RobotModel | None = None,
         disk_hash: str | None = None,
         read_only: bool = False,
+        asset_files: dict[str, Path] | None = None,
     ) -> None:
         """Start over with an opened (or new, empty) project: no geometry, no undo history,
         joints at zero."""
-        self.project_dir = project_dir
-        name = project_dir.stem if project_dir is not None else "robot"
+        self.store = store
+        name = store.name if store is not None else "robot"
         self.model = (
-            model
-            if model is not None
-            else RobotModel(name=name or "robot", materials=preset_materials())
+            model if model is not None else RobotModel(name=name, materials=preset_materials())
         )
         self.disk_hash = disk_hash
         self.read_only = read_only
         self.geometry.clear()
-        self.pending_assets.clear()
+        self.asset_files = dict(asset_files or {})
         self.units.clear()
         self.unit_errors.clear()
         self.undo_stack.clear()
@@ -178,34 +186,24 @@ class Document:
                 used.update(p.source.asset for p in model.parts)
         return used
 
-    def save_to(self, directory: Path) -> list[str]:
-        """Save the project into ``directory`` (created if needed) and mark it clean.
+    def asset_file(self, name: str) -> Path | None:
+        """The local file holding an asset, if there is one."""
+        return self.asset_files.get(name)
 
-        Copies every asset the model or its undo history uses: from the files imported
-        before the project had a directory, or from the previous project directory on a
-        save to a new one. Then removes asset files nothing uses any more. Returns the
-        problems met (assets that could not be copied); the save goes ahead regardless.
+    def save_to(self, store: ProjectStore) -> list[str]:
+        """Save the project to ``store`` and mark it clean (``store`` becomes the project's).
+
+        A folder keeps every asset the model or its undo history uses (so undoing past the
+        save still finds its files); a single file holds the model's. Returns the problems
+        met (assets that could not be written); the save goes ahead regardless.
         """
-        directory.mkdir(parents=True, exist_ok=True)
-        problems: list[str] = []
         needed = self.history_assets()
-        old = self.project_dir
-        for name in sorted(needed):
-            source = self.pending_assets.get(name)
-            try:
-                if source is None and old is not None and old.resolve() != directory.resolve():
-                    candidate = asset_path(old, name)
-                    source = candidate if candidate.is_file() else None
-                if source is None:
-                    continue
-                copy_asset(directory, name, source)
-            except (OSError, ProjectError) as exc:
-                problems.append(f"{name}: {exc}")
-                continue
-            self.pending_assets.pop(name, None)
-        self.disk_hash = save_project(self.model, directory)
-        remove_unused_assets(self.model, directory, keep=needed)
-        self.project_dir = directory
+        files = {n: f for n, f in self.asset_files.items() if n in needed}
+        self.disk_hash, problems = store.save(self.model, files)
+        if store.folder:
+            local = {n: store.path / "assets" / n for n in files}
+            self.asset_files.update({n: f for n, f in local.items() if f.is_file()})
+        self.store = store
         self.read_only = False
         self.undo_stack.set_clean()
         return problems
@@ -523,19 +521,25 @@ class Document:
 
     # -- edits ---------------------------------------------------------------------------
 
+    def import_asset(self, original: Path) -> tuple[str, str]:
+        """Copy an imported file where the project keeps its assets: a folder project's
+        ``assets/``, otherwise the shared asset folder (written into a single file when it is
+        saved). Returns ``(asset name, sha256)``."""
+        store = self.store
+        if store is not None and store.folder and not self.read_only:
+            name, digest, file = store.import_asset(original)
+        else:
+            name, digest, file = stage_asset(original)
+        self.asset_files[name] = file
+        return name, digest
+
     def add_step(self, loaded: LoadedStep, original: Path) -> list[UUID]:
         """Add one unassigned part per placed leaf of a loaded STEP file.
 
-        The file is copied into ``assets/`` now if the project has a directory, otherwise
-        when it is first saved. Undoing the import removes the parts; the geometry and the
-        asset copy stay (unused assets are cleaned up on save).
+        The file is copied now (``import_asset``). Undoing the import removes the parts; the
+        geometry and the asset copy stay (unused assets are cleaned up on save).
         """
-        if self.project_dir is not None and not self.read_only:
-            asset, digest = add_asset(self.project_dir, original)
-        else:
-            digest = loaded.sha256
-            asset = asset_name(original, digest)
-            self.pending_assets[asset] = original
+        asset, digest = self.import_asset(original)
         self.geometry[digest] = loaded
         parts = candidate_parts(loaded, asset, digest, str(original.resolve()))
         self.execute(f"Import {original.name}", lambda model: model.parts.extend(parts))

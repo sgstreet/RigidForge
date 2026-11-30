@@ -25,7 +25,7 @@ def _saved_window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
     qtbot.addWidget(window)
     window.import_step(HORN)
     qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
-    assert window.files.save_as(tmp_path / "horn")
+    assert window.files.save_as(tmp_path / "horn", folder=True)  # its cache/ is checked
     return window
 
 

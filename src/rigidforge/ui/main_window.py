@@ -63,13 +63,8 @@ from rigidforge.app.workspace import (
 )
 from rigidforge.core import edits
 from rigidforge.core.model_diff import format_pose
-from rigidforge.core.project import (
-    CACHE_DIR,
-    PROJECT_FILE,
-    PROJECT_SUFFIX,
-    ProjectError,
-    asset_path,
-)
+from rigidforge.core.project import PROJECT_SUFFIX
+from rigidforge.core.store import is_project
 from rigidforge.core.transforms import pose_from_matrix
 from rigidforge.core.validation import validate
 from rigidforge.importers.faces import FaceInfo, SnapTarget, SurfaceKind, snap_target
@@ -131,6 +126,7 @@ LAYOUT_VERSION = 2
 saved layout is ignored instead of being half applied."""
 
 APP_NAME = "RigidForge"
+PROJECT_FILTER = "RigidForge project (*.rforge)"
 
 
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
@@ -208,9 +204,9 @@ def dock_object_name(key: str) -> str:
 
 
 class MainWindow(QMainWindow):
-    """The application window. ``project_dir`` is a ``*.rforge/`` directory or ``None``."""
+    """The application window. ``project`` is a ``*.rforge`` file or folder, or ``None``."""
 
-    def __init__(self, project_dir: Path | None = None, parent: QWidget | None = None) -> None:
+    def __init__(self, project: Path | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("MainWindow")
         self.workspace = Workspace()
@@ -297,9 +293,9 @@ class MainWindow(QMainWindow):
         self._refresh_physics()
         self.statusBar().showMessage("Ready")
         self.update_title()
-        if project_dir is not None:
-            splash_message(f"Opening {project_dir.name}")
-            self.files.open(project_dir, create=True)
+        if project is not None:
+            splash_message(f"Opening {project.name}")
+            self.files.open(project, create=True)
         else:  # an untitled project a crashed session left unsaved (M4 task 5)
             self.files.offer_untitled_recovery()
 
@@ -356,15 +352,23 @@ class MainWindow(QMainWindow):
                 QKeySequence.StandardKey.Open,
                 self.files.open_dialog,
             ),
+            ("Open Project &Folder...", "action_open_folder", None, self.files.open_folder_dialog),
             ("&Save", "action_save", QKeySequence.StandardKey.Save, self.files.save),
             ("Save &As...", "action_save_as", QKeySequence.StandardKey.SaveAs, self.files.save_as),
+            (
+                "Save As Fol&der...",
+                "action_save_as_folder",
+                None,
+                lambda: self.files.save_as(folder=True),
+            ),
         ):
             item = QAction(text, self)
             item.setObjectName(name)
-            item.setShortcut(QKeySequence(shortcut))
+            if shortcut is not None:
+                item.setShortcut(QKeySequence(shortcut))
             item.triggered.connect(lambda _=False, slot=slot: slot())
             file_menu.addAction(item)
-            if name == "action_open":
+            if name == "action_open_folder":
                 self.recent_menu = file_menu.addMenu("Open &Recent")
                 self.recent_menu.setObjectName("menu_recent")
                 self.recent_menu.setToolTipsVisible(True)
@@ -565,13 +569,15 @@ class MainWindow(QMainWindow):
         self.update_title()
 
     @property
-    def project_dir(self) -> Path | None:
-        return self.document.project_dir
+    def project_path(self) -> Path | None:
+        """The open project's file or folder (``None`` while untitled)."""
+        return self.document.project_path
 
     def update_title(self) -> None:
         """``name - RigidForge``, with ``*`` after the name while there are unsaved edits and
         "(read-only)" when saving must go elsewhere."""
-        name = self.project_dir.name if self.project_dir is not None else None
+        path = self.project_path
+        name = path.name if path is not None else None
         files = getattr(self, "files", None)  # not yet while the window is built
         dirty = "*" if self._dirty or (files is not None and files.pose_dirty) else ""
         if name is None:
@@ -603,6 +609,12 @@ class MainWindow(QMainWindow):
 
     def choose_directory(self, title: str) -> Path | None:
         path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
+        return Path(path) if path else None
+
+    def choose_project_file(self, title: str) -> Path | None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, title, str(self._dialog_start()), PROJECT_FILTER
+        )
         return Path(path) if path else None
 
     def open_materials(self) -> MaterialsDialog:
@@ -645,18 +657,23 @@ class MainWindow(QMainWindow):
         dialog = ExportDialog(settings, issues, blocked, self)
         return dialog.settings() if dialog.exec() == ExportDialog.DialogCode.Accepted else None
 
-    def choose_save_path(self, title: str) -> Path | None:
+    def choose_save_path(self, title: str, folder: bool = False) -> Path | None:
+        """A name to save the project as: a file, or with ``folder`` a folder to make (a
+        save dialog either way, since the folder need not exist)."""
         start = self._dialog_start() / (self.document.model.name + PROJECT_SUFFIX)
-        path, _ = QFileDialog.getSaveFileName(
-            self, title, str(start), "RigidForge project (*.rforge)"
-        )
+        name = "RigidForge project folder (*.rforge)" if folder else PROJECT_FILTER
+        path, _ = QFileDialog.getSaveFileName(self, title, str(start), name)
         return Path(path) if path else None
 
     def _dialog_start(self) -> Path:
-        """Beside the open project; inside a directory that holds no project yet."""
-        if self.project_dir is None:
+        """Beside the open project; inside a folder given on the command line that holds no
+        project yet."""
+        path = self.project_path
+        if path is None:
             return Path.home()
-        return self.project_dir.parent if self.files.has_project_file() else self.project_dir
+        if not self.files.has_project_file() and path.is_dir():
+            return path
+        return path.parent
 
     def _tree_menu(self, position: QPoint) -> None:
         index = self.tree.indexAt(position)
@@ -842,7 +859,7 @@ class MainWindow(QMainWindow):
         for path in paths:
             item = menu.addAction(path.name.removesuffix(PROJECT_SUFFIX) or str(path))
             item.setToolTip(str(path))
-            exists = (path / PROJECT_FILE).is_file()
+            exists = is_project(path)
             item.setEnabled(exists)
             if not exists:
                 item.setText(item.text() + " (not found)")
@@ -857,7 +874,7 @@ class MainWindow(QMainWindow):
     def open_recent(self, path: Path) -> bool:
         """Open a recent project (asking to save unsaved changes first, as File > Open
         does); one that has gone is dropped from the list, with a message."""
-        if not (path / PROJECT_FILE).is_file():
+        if not is_project(path):
             remove_recent(path)
             self.ask("Open Recent", f"{path} is no longer there; removed from the list.", ["OK"])
             return False
@@ -966,31 +983,19 @@ class MainWindow(QMainWindow):
             self._show_busy(False)
 
     def geometry_cache_dir(self) -> Path | None:
-        """``cache/geometry`` in the project directory (M2 task 25), or ``None`` for an
+        """``geometry/`` in the project's cache folder (M2 task 25), or ``None`` for an
         untitled or read-only project."""
-        directory = self.project_dir
-        if directory is None or self.document.read_only:
-            return None
-        return directory / CACHE_DIR / "geometry"
+        cache = self.document.cache_dir
+        return cache / "geometry" if cache is not None else None
 
     def load_project_geometry(self) -> int:
-        """Load every source file the opened model uses from ``assets/``, in worker
-        processes; for an untitled project (a recovered one, M4 task 5), from the files it
-        imported. Returns the number of files submitted."""
-        directory = self.project_dir
+        """Load every source file the opened model uses from its asset files, in worker
+        processes (for a recovered untitled project, M4 task 5, the copies made when its
+        files were imported). Returns the number of files submitted."""
         count = 0
         for digest, (asset, scale) in sorted(self.document.geometry_sources().items()):
-            if directory is None:
-                pending = self.document.pending_assets.get(asset)
-                if pending is None:
-                    continue
-                file = pending
-            else:
-                try:
-                    file = asset_path(directory, asset)
-                except ProjectError:
-                    continue
-            if not file.is_file():
+            file = self.document.asset_file(asset)
+            if file is None or not file.is_file():
                 continue  # reported when the project was opened
             job_id = self.worker.submit(
                 load_step,
@@ -1127,7 +1132,7 @@ class MainWindow(QMainWindow):
         if show:
             doc = self.document
             self.viewport.set_collision_shapes(
-                collision_view.display_pieces(doc.project_dir, doc.model.parts)
+                collision_view.display_pieces(doc.cache_dir, doc.model.parts)
             )
         self.viewport.set_show_collision_shapes(show)
 
@@ -1753,20 +1758,23 @@ class MainWindow(QMainWindow):
         self.apply_workspace(Workspace())
 
     def load_workspace(self) -> None:
-        if self.project_dir is None:
+        store = self.document.store
+        if store is None:
             return
-        workspace, warnings = load_workspace(self.project_dir)
+        workspace, warnings = load_workspace(store.side_dir)
         for warning in warnings:
             self.log(warning)
         self.apply_workspace(workspace)
 
     def save_workspace(self) -> bool:
-        """Write ``workspace.json`` if a project directory is open. Returns whether it wrote."""
-        if self.project_dir is None or not self.project_dir.is_dir() or self.document.read_only:
+        """Write ``workspace.json`` (in the store's ``side_dir``) if a project is open
+        read-write. Returns whether it wrote."""
+        store = self.document.store
+        if store is None or not store.side_dir.is_dir() or self.document.read_only:
             return False
         self.workspace = self.capture_workspace()
         try:
-            save_workspace(self.project_dir, self.workspace)
+            save_workspace(store.side_dir, self.workspace)
         except OSError as exc:
             self.log(f"Could not save workspace.json: {exc}")
             return False

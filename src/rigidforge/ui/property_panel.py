@@ -807,7 +807,7 @@ class PropertyPanel(QScrollArea):
         """A new collision shape or threshold; then the results no part uses any more are
         deleted, so a switched part reads as not computed (only the chosen shape exports)."""
         if self._apply(text, merge_key, edit) and collision_view.clear_unused(
-            self.document.project_dir, self.document.model.parts
+            self.document.cache_dir, self.document.model.parts
         ):
             self.rebuild()
 
@@ -862,7 +862,7 @@ class PropertyPanel(QScrollArea):
             )
         )
         form.addRow("Concavity threshold:", threshold)
-        project = self.document.project_dir
+        project = self.document.cache_dir
         state = _wrapped(collision_view.summary(project, parts))
         state.setObjectName("collision_state")
         self.fields["collision.state"] = state

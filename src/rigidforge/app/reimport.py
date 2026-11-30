@@ -17,7 +17,6 @@ from numpy.typing import NDArray
 
 from rigidforge.app.document import Document
 from rigidforge.core.model import RobotModel, SourceKind
-from rigidforge.core.project import add_asset, asset_name
 from rigidforge.core.reimport import (
     LeafChange,
     LeafInfo,
@@ -170,12 +169,7 @@ def apply_plan(
     """Apply a plan with the user's choices for its orphans (remap to an unmatched new leaf,
     or delete their parts; the rest are kept on the old file), as one undoable step."""
     new = plan.new
-    if doc.project_dir is not None and not doc.read_only:
-        asset, digest = add_asset(doc.project_dir, plan.new_path)
-    else:
-        digest = new.sha256
-        asset = asset_name(plan.new_path, digest)
-        doc.pending_assets[asset] = plan.new_path
+    asset, digest = doc.import_asset(plan.new_path)
     doc.geometry[digest] = new
     mapping = {old: new_path for old, (new_path, _how) in plan.matching.matches.items()}
     mapping.update(remaps or {})

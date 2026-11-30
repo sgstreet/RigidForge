@@ -18,6 +18,7 @@ from rigidforge.app.reimport import (
 from rigidforge.core import edits
 from rigidforge.core.model import CollisionShape, Density, JointType, RobotModel
 from rigidforge.core.reimport import MatchKind, match_leaves, parts_of_asset
+from rigidforge.core.store import FolderStore
 from rigidforge.core.transforms import matrix_from_pose
 from rigidforge.jobs import load_step
 from rigidforge.testing.step_fixtures import (
@@ -61,7 +62,7 @@ def _doc(tmp_path: Path) -> tuple[Document, str]:
     link's geometry turned 90 degrees (a user orientation the re-import must keep)."""
     (tmp_path / "src").mkdir(exist_ok=True)
     original = write_step(BASE, tmp_path / "src" / "gripper.step")
-    doc = Document(tmp_path / "p.rforge")
+    doc = Document(FolderStore(tmp_path / "p.rforge"))
     (tmp_path / "p.rforge").mkdir()
     doc.add_step(load_step(original), original)
     ids = [p.id for p in doc.model.parts]

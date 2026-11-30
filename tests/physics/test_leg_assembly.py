@@ -23,7 +23,7 @@ from rigidforge.core.model import Massless, MeasuredMass
 from rigidforge.core.project import asset_path, load_project
 from rigidforge.importers.step import read_step
 from rigidforge.physics.brep import brep_unit_mass_properties
-from rigidforge.pipeline import compute_link_masses, export_project
+from rigidforge.pipeline import ProjectAssets, compute_link_masses, export_project
 from rigidforge.testing.hexapod_leg import (
     DATA_DIR,
     EFFORT,
@@ -109,7 +109,7 @@ def _volume(stem: str) -> float:
 
 
 def test_link_masses_match_geometry_and_datasheet(leg: LegBuild) -> None:
-    masses = compute_link_masses(leg.model, leg.project)
+    masses = compute_link_masses(leg.model, ProjectAssets.folder(leg.project))
     rho = FRAME_DENSITY
     idle = (
         _volume("xl330-idle-horn") * IDLE_HORN_DENSITY
@@ -134,7 +134,7 @@ def test_link_masses_match_geometry_and_datasheet(leg: LegBuild) -> None:
 
 def test_base_link_is_the_datasheet_servo(leg: LegBuild) -> None:
     ov = servo_override()
-    props = compute_link_masses(leg.model, leg.project)[leg.links["base"]]
+    props = compute_link_masses(leg.model, ProjectAssets.folder(leg.project))[leg.links["base"]]
     assert props.mass == pytest.approx(0.018)
     # the PDF's CoM, mapped from its frame (origin on the horn face) to the servo centre frame
     np.testing.assert_allclose(props.com, ov.com, atol=1e-12)
@@ -161,9 +161,13 @@ def test_base_link_is_the_datasheet_servo(leg: LegBuild) -> None:
 
 
 def test_project_reload_exports_identically(leg: LegBuild, tmp_path: Path) -> None:
-    first = export_project(leg.model, leg.project, tmp_path / "a", ("urdf", "mjcf", "sdf"))
+    first = export_project(
+        leg.model, ProjectAssets.folder(leg.project), tmp_path / "a", ("urdf", "mjcf", "sdf")
+    )
     loaded = load_project(leg.project).model
-    second = export_project(loaded, leg.project, tmp_path / "b", ("urdf", "mjcf", "sdf"))
+    second = export_project(
+        loaded, ProjectAssets.folder(leg.project), tmp_path / "b", ("urdf", "mjcf", "sdf")
+    )
     assert [p.name for p in first.written] == [p.name for p in second.written]
     for a, b in zip(first.written, second.written, strict=True):
         assert a.read_bytes() == b.read_bytes()
@@ -176,7 +180,12 @@ def test_sdf_with_meshes_passes_gazebo(leg: LegBuild, tmp_path: Path) -> None:
 
     out = tmp_path / "sdf"
     result = export_project(
-        leg.model, leg.project, out, ("sdf",), meshes=True, mesh_detail="coarse"
+        leg.model,
+        ProjectAssets.folder(leg.project),
+        out,
+        ("sdf",),
+        meshes=True,
+        mesh_detail="coarse",
     )
     sdf = [p for p in result.written if p.suffix == ".sdf"]
     assert len(sdf) == 1 and any(p.suffix == ".stl" for p in result.written)
@@ -246,7 +255,13 @@ def test_each_frame_seats_on_its_horn(leg: LegBuild) -> None:
 
 
 def test_exports_compile_and_agree_at_random_poses(leg: LegBuild, tmp_path: Path) -> None:
-    result = export_project(leg.model, leg.project, tmp_path, ("urdf", "mjcf"))
+    result = export_project(
+        leg.model,
+        ProjectAssets.folder(leg.project),
+        tmp_path,
+        ("urdf", "mjcf"),
+        name="hexapod-leg",
+    )
     assert result.warnings == ()
     files = {p.name: p.read_bytes() for p in result.written}
     robot = URDF.load(
@@ -276,9 +291,9 @@ def test_exports_compile_and_agree_at_random_poses(leg: LegBuild, tmp_path: Path
 
 
 def test_home_pose_tip_and_masses_in_mjcf(leg: LegBuild, tmp_path: Path) -> None:
-    result = export_project(leg.model, leg.project, tmp_path, ("mjcf",))
+    result = export_project(leg.model, ProjectAssets.folder(leg.project), tmp_path, ("mjcf",))
     m = mujoco.MjModel.from_xml_path(str(result.written[0]))
-    masses = compute_link_masses(leg.model, leg.project)
+    masses = compute_link_masses(leg.model, ProjectAssets.folder(leg.project))
     for name, uid in leg.links.items():
         bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, name)
         assert m.body_mass[bid] == pytest.approx(masses[uid].mass, rel=1e-12)
@@ -300,5 +315,5 @@ def test_shaft_uses_the_hollow_geometry_with_the_measured_mass(leg: LegBuild) ->
     volume = _volume("tiba-shaft")
     assert volume == pytest.approx(763.5e-9, rel=1e-3)
     assert volume < 0.5 * math.pi * (3.76 * MM) ** 2 * 0.044
-    props = compute_link_masses(leg.model, leg.project)[leg.links["tibia"]]
+    props = compute_link_masses(leg.model, ProjectAssets.folder(leg.project))[leg.links["tibia"]]
     assert props.mass > SHAFT_MASS

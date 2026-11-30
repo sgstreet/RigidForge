@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
 from rigidforge.app.reimport import ReimportPlan
-from rigidforge.core.project import asset_path
 from rigidforge.core.recovery import StaleSource
 from rigidforge.core.reimport import LeafPath, parts_of_asset
 from rigidforge.importers.tessellation import (
@@ -270,14 +269,15 @@ class SourceChecker(QObject):
         window.worker.cancelled.connect(self._on_cancelled)
 
     def check(self, changed: list[StaleSource]) -> None:
-        project = self.window.document.project_dir
-        if project is None:
+        doc = self.window.document
+        if doc.store is None:
             return
         self.results = []
         for source in changed:
-            job = self.window.worker.submit(
-                compare_source_files, str(asset_path(project, source.asset)), source.original_path
-            )
+            copy = doc.asset_file(source.asset)
+            if copy is None:
+                continue
+            job = self.window.worker.submit(compare_source_files, str(copy), source.original_path)
             self.jobs[job] = source
 
     def _record(self, job_id: int, result: SourceComparison | str) -> None:

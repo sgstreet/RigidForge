@@ -19,7 +19,13 @@ from rigidforge.ui.shortcuts_dialog import MOUSE, menu_shortcuts
 
 pytestmark = pytest.mark.gui
 
-NO_KEY = {"Clear Recent", "About RigidForge", "Open Sample Project"}
+NO_KEY = {
+    "Clear Recent",
+    "About RigidForge",
+    "Open Sample Project",
+    "Open Project Folder",
+    "Save As Folder",
+}
 """Menu actions allowed without a key."""
 
 
@@ -190,7 +196,7 @@ def test_saving_and_opening_fill_open_recent(qtbot: QtBot, tmp_path: Path) -> No
     assert gone not in recent_projects()
     assert window.files.new()
     assert window.open_recent(project.resolve())
-    assert window.document.project_dir == project.resolve()
+    assert window.document.project_path == project.resolve()
     clear_recent()
 
 

@@ -21,6 +21,10 @@ TEMPLATE_COMMIT="7f4202ff08129a086ac76a171826c71b54e9e679"
 TEMPLATE_DIR="build/templates/briefcase-linux-appimage-template"
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+APP_ID="io.github.sgstreet.rigidforge"
+MIME_TYPE="application/x-rigidforge"
+MIME_XML="packaging/$APP_ID.xml"
+ICON_SIZES="16 24 32 48 64 128 256 512"
 
 fresh() {
     # Briefcase's --update refreshes the app code but not a build folder made for another
@@ -49,6 +53,41 @@ appimage_template() {
     # never reaches the app (M4 task 3): exec Python instead.
     sed -i 's|^"${APPDIR}/usr/python/bin/python3"|exec &|' \
         "$TEMPLATE_DIR/{{ cookiecutter.format }}/{{ cookiecutter.formal_name }}.AppDir/usr/bin/"*
+}
+
+document_type() {
+    # The .rforge file type (issue #9; design doc section 7): Briefcase 0.4.7's Linux
+    # templates ignore [tool.briefcase.app.*.document_type], so add it here. $1 is the
+    # share/ folder to install into, $2 the desktop entry to give the MIME type. The
+    # document icon is the app icon until the brand kit has one; its name starts with the
+    # app ID, the only names a Flatpak may export.
+    local share="$1" entry="$2" size
+    install -D -m 0644 "$MIME_XML" "$share/mime/packages/$APP_ID.xml"
+    for size in $ICON_SIZES; do
+        install -D -m 0644 "src/rigidforge/ui/brand/rigidforge-icon-$size.png" \
+            "$share/icons/hicolor/${size}x${size}/mimetypes/$APP_ID-project.png"
+    done
+    if ! grep -q '^MimeType=' "$entry"; then
+        echo "MimeType=$MIME_TYPE;" >> "$entry"
+    fi
+}
+
+flatpak_document_type() {
+    # The Flatpak's "resources" module installs the desktop entry and copies icons/ to
+    # /app/share/icons: put the MIME icons there, and have the module install the MIME file.
+    local dir="build/rigidforge/linux/flatpak"
+    document_type "$dir/share" "$dir/$APP_ID.desktop"
+    mkdir -p "$dir/icons"
+    cp -r "$dir/share/icons/hicolor" "$dir/icons/"
+    cp "$dir/share/mime/packages/$APP_ID.xml" "$dir/$APP_ID.xml"
+    if ! grep -q "/app/share/mime/packages" "$dir/manifest.yml"; then
+        sed -i "s|^      - cp --archive icons /app/share/icons\$|&\n      - install -D $APP_ID.xml /app/share/mime/packages/$APP_ID.xml|" \
+            "$dir/manifest.yml"
+        sed -i "s|^        path: $APP_ID.desktop\$|&\n      - type: file\n        path: $APP_ID.xml|" \
+            "$dir/manifest.yml"
+        grep -q "/app/share/mime/packages" "$dir/manifest.yml" \
+            || { echo "package.sh: could not add the MIME type to the Flatpak manifest" >&2; exit 1; }
+    fi
 }
 
 flatpak_builder() {
@@ -80,6 +119,10 @@ WRAP
 flatpak_bundle() {
     flatpak_builder
     fresh linux/flatpak
+    # Create first, so the file type goes into the generated files before the build
+    # (``build --update`` refreshes the app code, not the desktop entry or the manifest).
+    [ -d build/rigidforge/linux/flatpak ] || $BRIEFCASE create linux flatpak --no-input
+    flatpak_document_type
     $BRIEFCASE build linux flatpak --update --update-requirements --no-input
     stamp linux/flatpak
     $BRIEFCASE package linux flatpak --no-input --adhoc-sign
@@ -91,9 +134,24 @@ deb() {
         target=(--target "$DEB_TARGET")
     fi
     fresh ubuntu
+    local root
+    root=$(deb_root)
+    if [ -z "$root" ]; then
+        $BRIEFCASE create linux system "${target[@]}" --no-input
+        root=$(deb_root)
+    fi
+    document_type "$root/usr/share" "$root/usr/share/applications/$APP_ID.desktop"
     $BRIEFCASE build linux system "${target[@]}" --update --update-requirements --no-input
     stamp ubuntu
     $BRIEFCASE package linux system "${target[@]}" --no-input --adhoc-sign
+}
+
+deb_root() {
+    # The .deb's file tree, build/rigidforge/<vendor>/<codename>/rigidforge-<version>
+    local dir
+    for dir in build/rigidforge/*/*/rigidforge-"$VERSION"; do
+        [ -d "$dir/usr/share/applications" ] && { echo "$dir"; return; }
+    done
 }
 
 appimage() {

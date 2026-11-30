@@ -236,20 +236,24 @@ class ExportOutcome:
 
 def export_model(
     model_json: str,
-    project: str | None,
     asset_files: dict[str, str],
+    cache: str | None,
     out: str,
     formats: list[str],
     meshes: bool,
     urdf_visual_format: str = "dae_link",
     mesh_detail: str = "medium",
+    name: str | None = None,
 ) -> ExportOutcome:
     """Export a model (as JSON) with ``pipeline.export_project``, then compile the MJCF in
-    MuJoCo and check the SDF with ``gz sdf -k`` (when Gazebo is installed). Raises
-    ``pipeline.BuildError`` when the export cannot be made."""
+    MuJoCo and check the SDF with ``gz sdf -k`` (when Gazebo is installed). ``asset_files``
+    maps asset names to local files, ``cache`` is the project's cache folder and ``name``
+    the exported files' stem (the project's name). Raises ``pipeline.BuildError`` when the
+    export cannot be made."""
     from rigidforge.core.model import RobotModel
     from rigidforge.pipeline import (
         FORMATS,
+        ProjectAssets,
         check_mjcf,
         check_sdf,
         check_usd,
@@ -259,16 +263,20 @@ def export_model(
     )
 
     model = RobotModel.model_validate_json(model_json)
+    assets = ProjectAssets(
+        {asset: Path(path) for asset, path in asset_files.items()},
+        Path(cache) if cache is not None else None,
+    )
     result = export_project(
         model,
-        Path(project) if project is not None else None,
+        assets,
         Path(out),
         [f for f in FORMATS if f in formats],
         meshes=meshes,
-        asset_files={name: Path(path) for name, path in asset_files.items()},
         urdf_visual_format=parse_urdf_visual_format(urdf_visual_format),
         progress=report_progress,
         mesh_detail=parse_mesh_detail(mesh_detail),
+        name=name,
     )
     report_progress("checking", 0.9)
     xml = [p for p in result.written if p.suffix == ".xml" and p.parent == Path(out)]
@@ -298,7 +306,7 @@ def export_model(
 
 
 def compute_collision_shapes(
-    model_json: str, project: str, asset_files: dict[str, str], part_ids: list[str]
+    model_json: str, cache: str, asset_files: dict[str, str], part_ids: list[str]
 ) -> dict[str, int]:
     """Compute and cache these parts' collision hulls or coacd pieces (M3 task 4; the
     property panel's Compute). Returns each part's piece count by part ID. Raises
@@ -306,13 +314,12 @@ def compute_collision_shapes(
     from uuid import UUID
 
     from rigidforge.core.model import RobotModel
-    from rigidforge.pipeline import compute_collisions
+    from rigidforge.pipeline import ProjectAssets, compute_collisions
 
     counts = compute_collisions(
         RobotModel.model_validate_json(model_json),
-        Path(project),
+        ProjectAssets({n: Path(f) for n, f in asset_files.items()}, Path(cache)),
         [UUID(i) for i in part_ids],
-        {name: Path(path) for name, path in asset_files.items()},
         progress=report_progress,
     )
     report_progress("done", 1.0)

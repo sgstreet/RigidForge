@@ -10,10 +10,12 @@ from lxml import etree
 from rigidforge.core.colour import linear_to_srgb
 from rigidforge.core.model import CollisionShape, Density, RobotModel
 from rigidforge.core.project import PROJECT_SUFFIX
+from rigidforge.core.store import FolderStore
 from rigidforge.exporters.mesh_files import dae_bytes, stl_bytes
 from rigidforge.jobs import export_model
 from rigidforge.pipeline import (
     MESH_DETAILS,
+    ProjectAssets,
     build_project,
     check_mjcf,
     export_name,
@@ -26,7 +28,8 @@ type Leg = tuple[Path, RobotModel]
 
 PRODUCTS = 14
 """Distinct products among the 39 leaves of ``coxa-link.step``."""
-NAME = "coxa"
+NAME = "coxa-link"
+"""The model's name (from the STEP file), which exports take by default."""
 """The fixture project's name; exported URDF and MJCF files are named after it."""
 
 DATA = Path(__file__).parent.parent / "data" / "hexapod-leg"
@@ -66,8 +69,8 @@ def test_collada_holds_the_mesh_and_colour() -> None:
 
 @pytest.fixture(scope="module")
 def leg_link(tmp_path_factory: pytest.TempPathFactory) -> Leg:
-    project = tmp_path_factory.mktemp("p") / f"{NAME}{PROJECT_SUFFIX}"
-    return project, build_project(DATA / "coxa-link.step", project)
+    project = tmp_path_factory.mktemp("p") / f"coxa{PROJECT_SUFFIX}"
+    return project, build_project(DATA / "coxa-link.step", FolderStore(project))
 
 
 def test_export_writes_meshes_mujoco_and_urdf_load(leg_link: Leg, tmp_path: Path) -> None:
@@ -75,7 +78,12 @@ def test_export_writes_meshes_mujoco_and_urdf_load(leg_link: Leg, tmp_path: Path
 
     project, model = leg_link
     result = export_project(
-        model, project, tmp_path, ["urdf", "mjcf"], True, urdf_visual_format="stl"
+        model,
+        ProjectAssets.folder(project),
+        tmp_path,
+        ["urdf", "mjcf"],
+        True,
+        urdf_visual_format="stl",
     )
     meshes = sorted(p for p in result.written if p.parent.name == "meshes")
     assert meshes and all(p.suffix == ".stl" for p in meshes)
@@ -95,21 +103,34 @@ def test_export_writes_meshes_mujoco_and_urdf_load(leg_link: Leg, tmp_path: Path
     assert len(urdf.scene.geometry) == len(model.parts)
 
     again = tmp_path / "again"
-    export_project(model, project, again, ["urdf", "mjcf"], True, urdf_visual_format="stl")
+    export_project(
+        model,
+        ProjectAssets.folder(project),
+        again,
+        ["urdf", "mjcf"],
+        True,
+        urdf_visual_format="stl",
+    )
     for path in result.written:
         assert (again / path.relative_to(tmp_path)).read_bytes() == path.read_bytes()
 
 
-def test_exported_files_are_named_after_the_project(leg_link: Leg, tmp_path: Path) -> None:
+def test_exported_files_are_named_after_the_model_or_the_given_name(
+    leg_link: Leg, tmp_path: Path
+) -> None:
+    """By default the model's name; front ends pass the project's (``ProjectStore.name``)."""
     project, model = leg_link
-    assert model.name != NAME and export_name(model, project) == NAME
-    written = export_project(model, project, tmp_path / "a", ["urdf", "mjcf"]).written
+    assert model.name == NAME and export_name(model.name) == NAME
+    written = export_project(
+        model, ProjectAssets.folder(project), tmp_path / "a", ["urdf", "mjcf"]
+    ).written
     assert sorted(p.name for p in written) == [f"{NAME}.urdf", f"{NAME}.xml"]
     urdf = etree.parse(tmp_path / "a" / f"{NAME}.urdf").getroot()
     assert urdf.get("name") == model.name  # the robot keeps the model's name
-    named = export_project(model, project, tmp_path / "b", ["urdf"], name="leg one").written
+    named = export_project(
+        model, ProjectAssets.folder(project), tmp_path / "b", ["urdf"], name="leg one"
+    ).written
     assert [p.name for p in named] == ["leg_one.urdf"]
-    assert export_name(model, None) == model.name  # untitled: the model's name
 
 
 def test_flags_choose_visual_and_collision(leg_link: Leg) -> None:
@@ -118,7 +139,7 @@ def test_flags_choose_visual_and_collision(leg_link: Leg) -> None:
     model.parts[0].visual = False
     model.parts[1].collision = False
     model.parts[2].visual = model.parts[2].collision = False
-    built = link_meshes(model, project)
+    built = link_meshes(model, ProjectAssets.folder(project))
     visual = {r.uri for refs in built.visuals.values() for r in refs}
     collision = {r.uri for refs in built.collisions.values() for r in refs}
     count = sum(len(refs) for refs in built.visuals.values())
@@ -130,7 +151,12 @@ def test_flags_choose_visual_and_collision(leg_link: Leg) -> None:
 def test_collada_visuals_for_urdf_keep_mjcf_on_stl(leg_link: Leg, tmp_path: Path) -> None:
     project, model = leg_link
     result = export_project(
-        model, project, tmp_path, ["urdf", "mjcf"], meshes=True, urdf_visual_format="dae"
+        model,
+        ProjectAssets.folder(project),
+        tmp_path,
+        ["urdf", "mjcf"],
+        meshes=True,
+        urdf_visual_format="dae",
     )
     urdf = (tmp_path / f"{NAME}.urdf").read_text()
     xml = (tmp_path / f"{NAME}.xml").read_text()
@@ -145,7 +171,12 @@ def test_collada_visuals_for_urdf_keep_mjcf_on_stl(leg_link: Leg, tmp_path: Path
     for part in model.parts:
         part.collision = False
     written = export_project(
-        model, project, only_urdf, ["urdf"], meshes=True, urdf_visual_format="dae"
+        model,
+        ProjectAssets.folder(project),
+        only_urdf,
+        ["urdf"],
+        meshes=True,
+        urdf_visual_format="dae",
     ).written
     assert not any(p.suffix == ".stl" for p in written)  # nothing uses STL then
 
@@ -159,17 +190,33 @@ def test_mesh_detail_sets_the_triangle_count(leg_link: Leg, tmp_path: Path) -> N
     model = model.model_copy(deep=True)
     for part in model.parts:  # hulls come from the fine tessellation whatever the detail
         part.collision_shape = CollisionShape.MESH
-    counts = {d: _stl_triangles(link_meshes(model, project, detail=d).files) for d in MESH_DETAILS}
+    counts = {
+        d: _stl_triangles(link_meshes(model, ProjectAssets.folder(project), detail=d).files)
+        for d in MESH_DETAILS
+    }
     assert counts["coarse"] < counts["medium"] < counts["fine"]
     assert counts["medium"] < 0.6 * counts["fine"]  # about half on the hexapod links
-    assert link_meshes(model, project).files == link_meshes(model, project, detail="medium").files
+    assert (
+        link_meshes(model, ProjectAssets.folder(project)).files
+        == link_meshes(model, ProjectAssets.folder(project), detail="medium").files
+    )
 
     # Only the meshes change: masses come from the B-Rep, and the mesh files keep their names.
     fine = export_project(
-        model, project, tmp_path / "f", ["urdf", "mjcf"], True, mesh_detail="fine"
+        model,
+        ProjectAssets.folder(project),
+        tmp_path / "f",
+        ["urdf", "mjcf"],
+        True,
+        mesh_detail="fine",
     )
     coarse = export_project(
-        model, project, tmp_path / "c", ["urdf", "mjcf"], True, mesh_detail="coarse"
+        model,
+        ProjectAssets.folder(project),
+        tmp_path / "c",
+        ["urdf", "mjcf"],
+        True,
+        mesh_detail="coarse",
     )
     for name in (f"{NAME}.urdf", f"{NAME}.xml"):
         assert (tmp_path / "f" / name).read_bytes() == (tmp_path / "c" / name).read_bytes()
@@ -191,7 +238,7 @@ def test_part_colours_are_written_as_srgb(leg_link: Leg) -> None:
     from rigidforge.importers.step import read_step
 
     project, model = leg_link
-    built = link_meshes(model, project)
+    built = link_meshes(model, ProjectAssets.folder(project))
     imported = read_step(DATA / "coxa-link.step")
     colours = {p.colour for p in imported.products.values() if p.colour is not None}
     rgba = {r.rgba for refs in built.visuals.values() for r in refs if r.rgba is not None}
@@ -202,12 +249,11 @@ def test_part_colours_are_written_as_srgb(leg_link: Leg) -> None:
 
 def test_export_job_reports_the_mujoco_check(leg_link: Leg, tmp_path: Path) -> None:
     project, model = leg_link
-    outcome = export_model(model.model_dump_json(), str(project), {}, str(tmp_path), ["mjcf"], True)
+    files = {n: str(f) for n, f in ProjectAssets.folder(project).files.items()}
+    outcome = export_model(model.model_dump_json(), files, None, str(tmp_path), ["mjcf"], True)
     assert outcome.mjcf_checked and outcome.mujoco_error is None
     assert any(p.endswith(".xml") for p in outcome.written)
-    outcome = export_model(
-        model.model_dump_json(), str(project), {}, str(tmp_path), ["urdf"], False
-    )
+    outcome = export_model(model.model_dump_json(), files, None, str(tmp_path), ["urdf"], False)
     assert not outcome.mjcf_checked
 
 
@@ -247,11 +293,16 @@ def test_one_collada_file_per_link(leg_link: Leg, tmp_path: Path) -> None:
         part.mass = Density(density=1000.0)
 
     stl = export_project(
-        model, project, tmp_path / "stl", ["urdf"], meshes=True, urdf_visual_format="stl"
+        model,
+        ProjectAssets.folder(project),
+        tmp_path / "stl",
+        ["urdf"],
+        meshes=True,
+        urdf_visual_format="stl",
     )
     per_link = export_project(
         model,
-        project,
+        ProjectAssets.folder(project),
         tmp_path / "link",
         ["urdf", "mjcf"],
         meshes=True,
@@ -272,5 +323,7 @@ def test_one_collada_file_per_link(leg_link: Leg, tmp_path: Path) -> None:
     assert [p for p in stl.written if p.suffix == ".urdf"]
     np.testing.assert_allclose(bounds(tmp_path / "link"), bounds(tmp_path / "stl"), atol=1e-6)
 
-    again = export_project(model, project, tmp_path / "again", ["urdf"], meshes=True)  # default
+    again = export_project(
+        model, ProjectAssets.folder(project), tmp_path / "again", ["urdf"], meshes=True
+    )  # default
     assert [p.read_bytes() for p in again.written if p.suffix == ".dae"] == [dae[0].read_bytes()]

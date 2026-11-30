@@ -39,7 +39,6 @@ from rigidforge.jobs import ExportOutcome, export_model
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
 
-EXPORT_DIR = "export"
 """The default export folder, inside the project directory."""
 URDF = "urdf"
 MJCF = "mjcf"
@@ -198,15 +197,16 @@ class Exporter(QObject):
     # -- settings ------------------------------------------------------------------------
 
     def default_settings(self) -> ExportSettings:
-        """The last settings used for this project, or its ``export`` folder (an
-        ``<name>-export`` folder in the home directory while the project is untitled) with
+        """The last settings used for this project, or its default export folder
+        (``ProjectStore.export_dir``: ``export/`` in a project folder, ``<name>-export``
+        beside a single file, or in the home directory while the project is untitled) with
         the mesh defaults from Edit > Settings."""
         ws = self.window.workspace
         doc = self.window.document
         stored = ws.export
         user = self.window.settings
-        if doc.project_dir is not None:
-            out = doc.project_dir / EXPORT_DIR
+        if doc.store is not None:
+            out = doc.store.export_dir
         else:
             out = Path.home() / f"{doc.model.name or 'robot'}-export"
         settings = ExportSettings(
@@ -278,10 +278,10 @@ class Exporter(QObject):
             self.window.ask("Export", f"{out} is a file, not a folder.", ["OK"])
             return None
         doc = self.window.document
-        project = doc.project_dir
-        if project is not None and out == project.resolve():
+        store = doc.store
+        if store is not None and (out == store.path or out == store.side_dir):
             self.window.ask(
-                "Export", "Choose a folder other than the project directory itself.", ["OK"]
+                "Export", "Choose a folder other than the project folder itself.", ["OK"]
             )
             return None
         self._remember(settings)
@@ -290,13 +290,14 @@ class Exporter(QObject):
         self.job = self.window.worker.submit(
             export_model,
             doc.model.model_dump_json(),
-            str(project) if project is not None else None,
-            {name: str(path) for name, path in doc.pending_assets.items()},
+            {name: str(path) for name, path in doc.asset_files.items()},
+            str(doc.cache_dir) if doc.cache_dir is not None else None,
             str(out),
             list(settings.formats),
             settings.meshes,
             settings.urdf_visual_format,
             settings.mesh_detail,
+            store.name if store is not None else None,
         )
         self.window.log(
             f"Exporting {' and '.join(f.upper() for f in settings.formats)} to {out}..."

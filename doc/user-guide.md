@@ -41,7 +41,7 @@ The leg has four links (a base and the coxa, femur and tibia), three Dynamixel X
 
 ### 1. Start a project and import CAD
 
-**File > New Project** (Ctrl+N), then **File > Import STEP** (Ctrl+I). A STEP assembly keeps its structure, names and colours. The parts are converted to metres and kilograms when they come in. Save with **File > Save** (Ctrl+S): a project is a folder ending in `.rforge` (see [Project files](#project-files)).
+**File > New Project** (Ctrl+N), then **File > Import STEP** (Ctrl+I). A STEP assembly keeps its structure, names and colours. The parts are converted to metres and kilograms when they come in. Save with **File > Save** (Ctrl+S): a project is a single file ending in `.rforge` (see [Project files](#project-files)).
 
 ### 2. Make links
 
@@ -90,13 +90,27 @@ If a STEP file changes, select its parts and choose **File > Re-import Source Fi
 
 ## Project files
 
-A project is a folder, `name.rforge/`:
+A project is one file, `name.rforge`, holding the model (links, joints, parts, masses, materials) and copies of the CAD files it was imported from. Copy it, mail it or put it on a shared drive like any other document. With the `.deb` or the Flatpak installed, double-clicking it in the file manager opens it in RigidForge. **File > Open Project** (Ctrl+O) opens one, and **File > Open Recent** lists the latest.
 
-- `project.json`: the model (links, joints, parts, masses, materials). This is the one file to keep in version control, with `assets/`.
+What RigidForge makes for itself stays out of the file:
+
+- **The default export folder**, `name-export/`, sits beside the file.
+- **Your view of the project** (camera, hidden items, panels, the joint pose), **crash recovery** and the **lock** live in `~/.local/state/rigidforge/projects/`, one folder per project; its `path.txt` says which.
+- **Caches and extracted CAD copies** live in `~/.cache/rigidforge/` and are safe to delete while RigidForge is closed.
+
+Moving or renaming a project file starts it with a fresh view and cache; nothing in the project is lost.
+
+Saving is atomic: the new file is written beside the old one and replaces it in one step, so a crash never leaves a half-written project, and the previous save is kept as one backup (`project.rforge.bak` in the project's state folder). While a project is open, RigidForge autosaves unsaved changes (every 30 s by default) and offers to recover them after a crash. Unsaved changes to a project that was never saved are kept too, and offered at the next start. A project open in another RigidForge on the same computer is detected; you can open it read-only.
+
+### Project folders, for version control
+
+A single file is awkward in git, so a project can also be a folder, `name.rforge/`: **File > Save As Folder** writes one and **File > Open Project Folder** opens one. A folder keeps everything inside it:
+
+- `project.json`: the model, as sorted, indented JSON that diffs well. Keep it in version control, with `assets/`.
 - `assets/`: copies of the imported CAD files, named by content.
-- `cache/`, `workspace.json` (camera, hidden items, panels) and `export/`: made by the app; safe to delete and better left out of version control.
+- `cache/`, `workspace.json` (your view), `rforge.lock`, `project.recovery.json` and `export/`: made by the app. Leave them out of version control.
 
-Saving is atomic, so a crash never leaves a half-written `project.json`. While a project is open, RigidForge autosaves unsaved changes to `project.recovery.json` (every 30 s by default) and offers to recover them after a crash. Unsaved changes to a project that was never saved are kept too, and offered at the next start. A project open in another RigidForge is detected; you can open it read-only.
+From a source checkout, `rforge pack` and `rforge unpack` convert between the two (see [Command line](#command-line)). Projects saved by RigidForge 0.5.0 are folders and still open and save as folders.
 
 ## Settings
 
@@ -113,9 +127,12 @@ The `rforge` command works without a window. In 0.5.0 it comes with a source che
 
 ```bash
 uv run rforge build robot.step --out out              # import, save out/robot.rforge, export
+uv run rforge build robot.step --out out --folder     # the same, saving a project folder
 uv run rforge validate out/robot.rforge
 uv run rforge export out/robot.rforge --out export --meshes   # all four formats
 uv run rforge export out/robot.rforge --out export --format usd
+uv run rforge unpack out/robot.rforge robot-git       # a file into a folder (robot-git.rforge/)
+uv run rforge pack robot-git.rforge robot-shared      # a folder into a file (robot-shared.rforge)
 uv run rforge licences                                # third-party licence notices
 ```
 

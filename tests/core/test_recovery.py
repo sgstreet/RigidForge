@@ -92,9 +92,9 @@ def test_recovery_round_trip_and_base_hash(tmp_path: Path) -> None:
     write_recovery(tmp_path, edited, base)
     recovery = read_recovery(tmp_path)
     assert recovery is not None and recovery.model == edited
-    assert recovery.base_hash == base and not recovery.base_changed(tmp_path)
+    assert recovery.base_hash == base and not recovery.base_changed(project_file_hash(tmp_path))
     save_project(RobotModel(name="saved again"), tmp_path)
-    assert recovery.base_changed(tmp_path)
+    assert recovery.base_changed(project_file_hash(tmp_path))
     remove_recovery(tmp_path)
     assert read_recovery(tmp_path) is None
 

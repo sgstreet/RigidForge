@@ -54,11 +54,12 @@ Copies of the design doc elsewhere (the claude.ai Project) are not authoritative
 
 ## Persistence
 
-A project is a `*.rforge/` folder: `project.json` (the canonical model), `assets/` (copied, content-hashed CAD and meshes), and the gitignored `cache/`, `workspace.json` (view state) and `export/`. The full rules are in design doc section 7. Keep in mind:
+A project is a single `*.rforge` file (a ZIP container, `core.container`) or a `*.rforge/` folder kept for version control; both hold `project.json` (the canonical model) and `assets/` (copied, content-hashed CAD and meshes). `core.store` puts both behind one interface (`ProjectStore`): code reads assets through `asset_files` (name to local file) and writes side files to `side_dir`, never to a path inside the project. A file's lock, recovery, workspace and caches go in per-project XDG folders; a folder keeps them inside (`cache/`, `workspace.json`, `export/`). The full rules are in design doc section 7. Keep in mind:
 
 - Persist inputs, not derived data. Every link, joint, part and joint origin is referenced by a stable UUID; names are not keys. Joint frames are numeric and authoritative; B-Rep snap references are hints.
 - JSON is written with sorted keys and stable order. Saves are atomic (temp file, fsync, rename). While open, the GUI keeps `rforge.lock` and an autosaved `project.recovery.json` in the project (`core.recovery`); untitled projects autosave beside the settings file.
 - **Changing the model schema** means, in one change: bump `core.model.SCHEMA_VERSION`, add a dict-to-dict migration to `core.project.MIGRATIONS` (it runs before pydantic validation), add a golden fixture `tests/data/golden/project-v<N>`, rebuild the sample with `uv run python scripts/make_sample.py`, and describe the version in design doc section 7.
+- **Changing the container** (the ZIP layout in `core.container`) means bumping `CONTAINER_VERSION` and adding `tests/data/golden/container-v<N>`; keep reading every older version. The `mimetype` entry stays first and uncompressed: the desktop's magic rule (`packaging/io.github.sgstreet.rigidforge.xml`) depends on it.
 - Caches are keyed by a hash of their inputs and a code version. The geometry cache (`geometry_cache`, signed pickles: never load one without checking its signature) has `CACHE_VERSION`; collision arrays (`collision_cache`) have `physics.collision.COLLISION_VERSION`. Bump the version when what they hold changes.
 - User preferences live in `QSettings` (`~/.config/RigidForge/rigidforge.ini`; data in `app.settings`, dialog in `ui.settings`), never in a project. New user-adjustable behaviour goes there (the user asked for this).
 
@@ -110,7 +111,7 @@ scripts/vm-test.sh user@host  # clean-machine test of all three packages over SS
 
 - Inertia against analytic box, cylinder and sphere.
 - Export round-trips: MJCF loaded in MuJoCo, URDF in yourdfpy, USD with `Usd.Stage.Open`, and `gz sdf -k` when available.
-- Persistence: save/load equality, one golden fixture per schema version, and byte-identical exports from a loaded project and from the in-memory model.
+- Persistence: save/load equality, one golden fixture per schema version (and per container version, `tests/data/golden/container-v<N>`), and byte-identical exports from a loaded project and from the in-memory model. `tests/conftest.py` points `XDG_CACHE_HOME` and `XDG_STATE_HOME` at temporary folders, so tests never touch the user's.
 - Markers skip environment-dependent tests cleanly (`tests/conftest.py`): `gui` needs PySide6, `gazebo` needs `gz` on PATH, `isaac` needs `ISAAC_PATH` or an importable `isaacsim`. Qt tests run headless with `QT_QPA_PLATFORM=offscreen`, where the viewport cannot render: never assert on its pixels, though geometric picking works.
 - Fix a regression with a test that fails before the fix.
 

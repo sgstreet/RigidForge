@@ -25,8 +25,9 @@ from rigidforge.core.model import (
     JointType,
     RobotModel,
 )
+from rigidforge.core.store import FolderStore
 from rigidforge.jobs import load_step
-from rigidforge.pipeline import check_mjcf, check_sdf, check_usd, export_project
+from rigidforge.pipeline import ProjectAssets, check_mjcf, check_sdf, check_usd, export_project
 from rigidforge.testing.step_fixtures import (
     AssemblyDef,
     FixtureSpec,
@@ -58,18 +59,19 @@ def _changed() -> FixtureSpec:
 
 
 def _export(doc: Document, out: Path) -> list[Path]:
-    assert doc.project_dir is not None
+    assert doc.store is not None
     result = export_project(
         doc.model,
-        doc.project_dir,
+        ProjectAssets(doc.asset_files, doc.cache_dir),
         out,
         ("urdf", "mjcf", "sdf", "usd"),
         meshes=True,
         mesh_detail="coarse",
+        name=doc.store.name,
     )
-    xml = out / f"{doc.project_dir.stem}.xml"
-    sdf = out / f"{doc.project_dir.stem}.sdf"
-    usd = out / "usd" / f"{doc.project_dir.stem}.usda"
+    xml = out / f"{doc.store.name}.xml"
+    sdf = out / f"{doc.store.name}.sdf"
+    usd = out / "usd" / f"{doc.store.name}.usda"
     assert check_mjcf(xml) is None
     assert check_usd(usd) is None
     if shutil.which("gz"):
@@ -82,7 +84,7 @@ def test_m3_done_definition(tmp_path: Path) -> None:
     source = write_step(gripper_arm(), tmp_path / "cad" / "gripper.step")
     project = tmp_path / "arm.rforge"
     project.mkdir()
-    doc = Document(project)
+    doc = Document(FolderStore(project))
     doc.add_step(load_step(source), source)
 
     # a model: two links, a revolute joint, an override, densities and collision shapes
@@ -113,7 +115,7 @@ def test_m3_done_definition(tmp_path: Path) -> None:
                 part.collision_threshold = 0.2
 
     doc.execute("build", build)
-    doc.save_to(project)
+    doc.save_to(FolderStore(project))
     joint_before = doc.model.joints[0].model_copy(deep=True)
     tip_id = next(p.id for p in doc.model.parts if p.source.assembly_path[-1] == "tip_1")
 
@@ -122,7 +124,7 @@ def test_m3_done_definition(tmp_path: Path) -> None:
     assert {p.suffix for p in written} >= {".urdf", ".xml", ".sdf", ".usda", ".stl"}
     tip = doc.part(tip_id)
     assert tip is not None
-    assert collision_cache.status(project, tip).state is CollisionState.COMPUTED
+    assert collision_cache.status(project / "cache", tip).state is CollisionState.COMPUTED
 
     # re-import the changed CAD file, with a change report
     changed = write_step(_changed(), tmp_path / "cad" / "gripper-v2.step")
@@ -141,7 +143,7 @@ def test_m3_done_definition(tmp_path: Path) -> None:
     assert tip is not None and tip.collision_shape is CollisionShape.PIECES
     assert tip.mass == Density(density=1240.0) and tip.link == after.links[1].id
     # the tip's geometry changed, so its pieces are made again on the next export
-    assert collision_cache.status(project, tip).state is not CollisionState.COMPUTED
-    doc.save_to(project)
+    assert collision_cache.status(project / "cache", tip).state is not CollisionState.COMPUTED
+    doc.save_to(FolderStore(project))
     _export(doc, tmp_path / "out2")
-    assert collision_cache.status(project, tip).state is CollisionState.COMPUTED
+    assert collision_cache.status(project / "cache", tip).state is CollisionState.COMPUTED
