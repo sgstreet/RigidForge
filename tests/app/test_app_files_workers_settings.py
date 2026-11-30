@@ -146,6 +146,25 @@ def test_save_as_offers_the_project_s_own_name_and_kind(
     assert host.suggested == tmp_path / "leg-git" and host.save_folder is True
 
 
+def test_save_as_never_names_a_folder_with_the_suffix(tmp_path: Path) -> None:
+    """PR #11 review: Save As to a folder drops ``.rforge``, even onto a 0.5.0 folder named
+    ``name.rforge/``; saving that folder in place keeps its name."""
+    old = tmp_path / "leg.rforge"
+    files, doc, _host = _files()
+    assert files.save_as(old, folder=True)  # renamed below into a 0.5.0-style folder
+    assert doc.store == FolderStore(tmp_path / "leg")
+    FolderStore(tmp_path / "leg").path.rename(old)
+    assert files.close()
+    again, doc2, host2 = _files()
+    assert again.open(old) and doc2.store == FolderStore(old)
+    doc2.execute("add", lambda m: edits.add_link(m))
+    assert again.save() and doc2.store == FolderStore(old)  # in place: keeps its name
+    host2.save_path, host2.save_as_folder = old, True
+    assert again.save_as()
+    assert doc2.store == FolderStore(tmp_path / "leg") and old.is_dir()
+    assert again.close()
+
+
 def test_open_takes_a_folder_s_project_json_for_the_folder(tmp_path: Path) -> None:
     files, _doc, host = _files()
     host.save_path, host.save_as_folder = tmp_path / "leg", True

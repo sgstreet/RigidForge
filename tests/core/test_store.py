@@ -58,7 +58,7 @@ def test_open_store_picks_by_what_is_on_disk(tmp_path: Path) -> None:
     assert project_path(tmp_path / "x", folder=False) == tmp_path / "x.rforge"
     assert project_path(tmp_path / "x", folder=True) == tmp_path / "x"
     assert project_path(tmp_path / "x.rforge", folder=True) == tmp_path / "x"
-    assert project_path(folder, folder=True) == folder  # a 0.5.0 folder keeps its name
+    assert project_path(folder, folder=True) == tmp_path / "a"  # never on a folder
     assert FileStore(tmp_path / "b.rforge") == FileStore(tmp_path / "." / "b.rforge")
     assert FileStore(folder) != FolderStore(folder)
 

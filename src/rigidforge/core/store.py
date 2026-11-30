@@ -348,10 +348,11 @@ def with_suffix(path: Path) -> Path:
 
 def project_path(path: Path, folder: bool) -> Path:
     """Where a project saved at ``path`` goes: a single file always ends with ``.rforge``; a
-    new folder never does (the suffix marks the single file, PR #11 review), though an
-    existing folder keeps its name (0.5.0 saved folders as ``name.rforge/``)."""
+    folder never does (the suffix marks the single file, PR #11 review), even when typed or
+    when Save As picks a 0.5.0 ``name.rforge/`` folder. Saving such a folder in place does
+    not come through here, so it keeps its name."""
     if not folder:
         return with_suffix(path)
-    if path.suffix == PROJECT_SUFFIX and not path.is_dir() and path.stem:
+    if path.suffix == PROJECT_SUFFIX and path.stem:
         return path.with_name(path.stem)
     return path

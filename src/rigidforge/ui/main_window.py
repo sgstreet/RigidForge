@@ -652,12 +652,28 @@ class MainWindow(QMainWindow):
         self, title: str, suggested: Path, folder: bool
     ) -> tuple[Path, bool] | None:
         """Where to save, and whether as a folder: the dialog's file type chooses (a save
-        dialog either way, since a new folder need not exist)."""
-        chosen = FOLDER_FILTER if folder else PROJECT_FILTER
-        path, used = QFileDialog.getSaveFileName(
-            self, title, str(suggested), f"{PROJECT_FILTER};;{FOLDER_FILTER}", chosen
-        )
-        return (Path(path), used == FOLDER_FILTER) if path else None
+        dialog either way, since a new folder need not exist). Switching the type adds or
+        drops ``.rforge`` on the typed name, since only a single file takes it; whatever
+        is typed, ``core.store.project_path`` settles the name."""
+        dialog = QFileDialog(self, title, str(suggested.parent))
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
+        dialog.setNameFilters([PROJECT_FILTER, FOLDER_FILTER])
+        dialog.selectNameFilter(FOLDER_FILTER if folder else PROJECT_FILTER)
+        dialog.selectFile(suggested.name)
+
+        def switched(name_filter: str) -> None:
+            chosen = dialog.selectedFiles()
+            if not chosen:
+                return
+            name = Path(chosen[0]).name.removesuffix(PROJECT_SUFFIX)
+            if name:
+                dialog.selectFile(name if name_filter == FOLDER_FILTER else name + PROJECT_SUFFIX)
+
+        dialog.filterSelected.connect(switched)
+        if not dialog.exec() or not dialog.selectedFiles():
+            return None
+        return Path(dialog.selectedFiles()[0]), dialog.selectedNameFilter() == FOLDER_FILTER
 
     def _dialog_start(self) -> Path:
         return self.files.dialog_folder()
