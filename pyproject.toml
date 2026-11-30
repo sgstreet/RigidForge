@@ -149,6 +149,10 @@ finish_arg."filesystem=xdg-config" = false
 finish_arg."filesystem=xdg-data" = false
 finish_arg."filesystem=xdg-documents" = false
 finish_arg."filesystem=home" = true
+# Removable and extra drives, which Qt's own file dialogs (ui.file_dialogs) can then browse.
+finish_arg."filesystem=/media" = true
+finish_arg."filesystem=/run/media" = true
+finish_arg."filesystem=/mnt" = true
 
 [tool.ruff]
 line-length = 100

@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -35,6 +34,7 @@ from rigidforge.app.action_log import action
 from rigidforge.app.settings import MESH_DETAIL_LABELS, MESH_FORMATS
 from rigidforge.core.validation import Severity, validate
 from rigidforge.jobs import ExportOutcome, export_model
+from rigidforge.ui.file_dialogs import existing_folder
 
 if TYPE_CHECKING:
     from rigidforge.ui.main_window import MainWindow
@@ -155,9 +155,9 @@ class ExportDialog(QDialog):
         self._update()
 
     def _browse(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Export Folder", self.folder.text())
-        if path:
-            self.folder.setText(path)
+        path = existing_folder(self, "Export Folder", self.folder.text())
+        if path is not None:
+            self.folder.setText(str(path))
 
     def _update(self) -> None:
         self.urdf_mesh.setEnabled(self.urdf.isChecked() and self.meshes.isChecked())

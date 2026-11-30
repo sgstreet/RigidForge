@@ -72,7 +72,14 @@ def test_flatpak_settings_follow_the_user_s_choices() -> None:
     assert flatpak["flatpak_runtime"] == "org.freedesktop.Platform"
     assert flatpak["flatpak_sdk"] == "org.freedesktop.Sdk"
     granted = {k for k, v in flatpak["finish_arg"].items() if v}
-    assert granted == {"socket=wayland", "socket=fallback-x11", "filesystem=home"}
+    assert granted == {
+        "socket=wayland",
+        "socket=fallback-x11",
+        "filesystem=home",
+        "filesystem=/media",
+        "filesystem=/run/media",
+        "filesystem=/mnt",
+    }
     assert flatpak["finish_arg"]["nosocket=wayland"] is False
     assert flatpak["finish_arg"]["share=network"] is False
 

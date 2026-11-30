@@ -14,7 +14,7 @@ Pick one package from the [release page](https://github.com/sgstreet/RigidForge/
 | AppImage | `chmod +x RigidForge-0.5.0-x86_64.AppImage`, then run it | Needs FUSE (`sudo apt install libfuse2t64`), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. It does not add a menu entry by itself. |
 | Flatpak | `flatpak install --user RigidForge-0.5.0-x86_64.flatpak` | First time only: `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo` (the runtime, freedesktop 26.08, comes from Flathub). Run with `flatpak run io.github.sgstreet.rigidforge`. |
 
-The Flatpak can read and write your home folder. It keeps its own settings and recovery files in `~/.var/app/io.github.sgstreet.rigidforge`, separate from the `.deb`'s.
+The Flatpak can read and write your home folder and drives mounted under `/media`, `/run/media` or `/mnt`; other places outside your home folder are out of its reach. It keeps its own settings and recovery files in `~/.var/app/io.github.sgstreet.rigidforge`, separate from the `.deb`'s.
 
 ## A first look: the sample project
 
@@ -104,7 +104,7 @@ Saving is atomic: the new file is written beside the old one and replaces it in 
 
 ### Project folders, for version control
 
-A single file is awkward in git, so a project can also be a folder, `name/`. In **File > Save As**, choose the file type **RigidForge project folder** to write one; **File > Open Project** opens either kind (for a folder, choose the `project.json` inside it). The `.rforge` suffix marks a single file only, so a folder is never named with it, even if you type it; switching the file type adds or drops it on the name. A folder keeps everything inside it:
+A single file is awkward in git, so a project can also be a folder, `name/`. In **File > Save As**, choose the file type **RigidForge project folder** to write one; **File > Open Project** opens either kind: choose the `.rforge` file, or the project folder itself. The `.rforge` suffix marks a single file only, so a folder is never named with it, even if you type it; switching the file type adds or drops it on the name. A folder keeps everything inside it:
 
 - `project.json`: the model, as sorted, indented JSON that diffs well. Keep it in version control, with `assets/`.
 - `assets/`: copies of the imported CAD files, named by content.
