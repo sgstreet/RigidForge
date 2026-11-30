@@ -74,9 +74,9 @@ def test_appimage_carries_update_information_for_the_release_s_zsync() -> None:
     version = PYPROJECT["project"]["version"]
     zsync = f"RigidForge-{version}-x86_64.AppImage.zsync"  # Briefcase's binary name + .zsync
     assert fnmatch.fnmatch(zsync, pattern)
-    assert (
-        "RigidForge-$VERSION-x86_64.AppImage.zsync" in (ROOT / "scripts" / "package.sh").read_text()
-    )
+    script = (ROOT / "scripts" / "package.sh").read_text()
+    copied = "RigidForge-$VERSION-*.AppImage.zsync"  # any architecture (review of PR #12)
+    assert copied in script and fnmatch.fnmatch(zsync, copied.replace("$VERSION", version))
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     assert "dist/*.AppImage.zsync" in release
 
