@@ -10,7 +10,8 @@ whose ``Exec=`` runs the AppImage, so that entry is the app's when the AppImage 
 The ``.deb`` and the Flatpak also install the ``.rforge`` MIME type and its icons. An
 AppImage carries them in its ``usr/share`` (``scripts/package.sh``), and
 ``register_file_type`` copies them into the user's data folder when they differ, so files
-get their type and icon. Nothing here imports Qt.
+get their type and icon, and rebuilds the user's GTK icon cache when it predates them.
+Nothing here imports Qt.
 """
 
 import os
@@ -126,4 +127,29 @@ def register_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bo
         applications = home / "applications"
         if applications.is_dir() and shutil.which("update-desktop-database"):
             run(["update-desktop-database", str(applications)])
+    theme = home / "icons" / "hicolor"
+    if _icon_cache_stale(theme):
+        _refresh_icon_cache(theme, run)
+        changed = True
     return changed
+
+
+def _icon_cache_stale(theme: Path) -> bool:
+    """Whether the theme folder has a GTK icon cache older than one of our icons. GTK trusts
+    a cache that is not older than the theme folder itself, and adding a file to a size
+    folder does not change that, so the cache hides the icon (user report on PR #12)."""
+    cache = theme / "icon-theme.cache"
+    if not cache.is_file():
+        return False
+    built = cache.stat().st_mtime
+    return any(icon.stat().st_mtime > built for icon in theme.glob(f"*/mimetypes/{MIME_ICON}"))
+
+
+def _refresh_icon_cache(theme: Path, run: Runner) -> None:
+    """Rebuild the theme's icon cache, or, without the tool, mark the folder changed so GTK
+    ignores the old cache."""
+    tool = shutil.which("gtk-update-icon-cache") or shutil.which("gtk4-update-icon-cache")
+    if tool is not None:
+        run([tool, "--force", "--ignore-theme-index", "--quiet", str(theme)])
+    if _icon_cache_stale(theme):
+        os.utime(theme)
