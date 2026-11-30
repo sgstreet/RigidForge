@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The RigidForge project file type (issue #9), installed by scripts/package.sh into
-     share/mime/packages/ of the .deb and the Flatpak. The magic is core.container's layout:
+     share/mime/packages/ of the .deb, the Flatpak and the AppImage's AppDir (which
+     registers it for the user when it runs: rigidforge.app.desktop). The magic is core.container's layout:
      the uncompressed "mimetype" entry comes first, so its name is at byte 30 and its value
      follows, as for OpenDocument files. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
