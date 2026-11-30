@@ -1,7 +1,7 @@
 """Main window: 3D viewport, dock layout, imports, and ``workspace.json`` load/save.
 
 The File menu's new/open/save/recover rules live in ``rigidforge.ui.project_files`` (task
-13); the window supplies the dialogs (``ask``, ``choose_directory``, ``choose_save_path``,
+13); the window supplies the dialogs (``ask``, ``choose_project_file``, ``choose_save_path``,
 which tests replace) and loads an opened project's geometry in worker processes.
 
 Every dock is live: the project tree, properties, physics and validation (task 11: mass
@@ -127,6 +127,8 @@ saved layout is ignored instead of being half applied."""
 
 APP_NAME = "RigidForge"
 PROJECT_FILTER = "RigidForge project (*.rforge)"
+FOLDER_FILTER = "RigidForge project folder (*)"
+OPEN_FILTER = "RigidForge project: a file, or a folder's project.json (*.rforge project.json)"
 
 
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
@@ -352,15 +354,8 @@ class MainWindow(QMainWindow):
                 QKeySequence.StandardKey.Open,
                 self.files.open_dialog,
             ),
-            ("Open Project &Folder...", "action_open_folder", None, self.files.open_folder_dialog),
             ("&Save", "action_save", QKeySequence.StandardKey.Save, self.files.save),
             ("Save &As...", "action_save_as", QKeySequence.StandardKey.SaveAs, self.files.save_as),
-            (
-                "Save As Fol&der...",
-                "action_save_as_folder",
-                None,
-                lambda: self.files.save_as(folder=True),
-            ),
         ):
             item = QAction(text, self)
             item.setObjectName(name)
@@ -368,7 +363,7 @@ class MainWindow(QMainWindow):
                 item.setShortcut(QKeySequence(shortcut))
             item.triggered.connect(lambda _=False, slot=slot: slot())
             file_menu.addAction(item)
-            if name == "action_open_folder":
+            if name == "action_open":
                 self.recent_menu = file_menu.addMenu("Open &Recent")
                 self.recent_menu.setObjectName("menu_recent")
                 self.recent_menu.setToolTipsVisible(True)
@@ -529,7 +524,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction(shortcuts)
         sample = QAction("Open &Sample Project", self)
         sample.setObjectName("action_open_sample")
-        sample.setToolTip("Copy the hexapod leg sample to ~/RigidForge and open it")
+        sample.setToolTip("Copy the hexapod leg sample to your Documents folder and open it")
         sample.triggered.connect(lambda _=False: self.open_sample())
         help_menu.addAction(sample)
         help_menu.addSeparator()
@@ -607,14 +602,10 @@ class MainWindow(QMainWindow):
         clicked = box.clickedButton()
         return next((c for c, b in zip(choices, buttons, strict=True) if b is clicked), choices[-1])
 
-    def choose_directory(self, title: str) -> Path | None:
-        path = QFileDialog.getExistingDirectory(self, title, str(self._dialog_start()))
-        return Path(path) if path else None
-
-    def choose_project_file(self, title: str) -> Path | None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, title, str(self._dialog_start()), PROJECT_FILTER
-        )
+    def choose_project_file(self, title: str, start: Path) -> Path | None:
+        """A project file, or a project folder's ``project.json`` (one dialog cannot choose
+        a file or a folder)."""
+        path, _ = QFileDialog.getOpenFileName(self, title, str(start), OPEN_FILTER)
         return Path(path) if path else None
 
     def open_materials(self) -> MaterialsDialog:
@@ -657,23 +648,19 @@ class MainWindow(QMainWindow):
         dialog = ExportDialog(settings, issues, blocked, self)
         return dialog.settings() if dialog.exec() == ExportDialog.DialogCode.Accepted else None
 
-    def choose_save_path(self, title: str, folder: bool = False) -> Path | None:
-        """A name to save the project as: a file, or with ``folder`` a folder to make (a
-        save dialog either way, since the folder need not exist)."""
-        start = self._dialog_start() / (self.document.model.name + PROJECT_SUFFIX)
-        name = "RigidForge project folder (*.rforge)" if folder else PROJECT_FILTER
-        path, _ = QFileDialog.getSaveFileName(self, title, str(start), name)
-        return Path(path) if path else None
+    def choose_save_path(
+        self, title: str, suggested: Path, folder: bool
+    ) -> tuple[Path, bool] | None:
+        """Where to save, and whether as a folder: the dialog's file type chooses (a save
+        dialog either way, since a new folder need not exist)."""
+        chosen = FOLDER_FILTER if folder else PROJECT_FILTER
+        path, used = QFileDialog.getSaveFileName(
+            self, title, str(suggested), f"{PROJECT_FILTER};;{FOLDER_FILTER}", chosen
+        )
+        return (Path(path), used == FOLDER_FILTER) if path else None
 
     def _dialog_start(self) -> Path:
-        """Beside the open project; inside a folder given on the command line that holds no
-        project yet."""
-        path = self.project_path
-        if path is None:
-            return Path.home()
-        if not self.files.has_project_file() and path.is_dir():
-            return path
-        return path.parent
+        return self.files.dialog_folder()
 
     def _tree_menu(self, position: QPoint) -> None:
         index = self.tree.indexAt(position)
@@ -885,8 +872,8 @@ class MainWindow(QMainWindow):
         add_recent(path, self.settings.recent_count)
 
     def open_sample(self, folder: Path | None = None) -> Path | None:
-        """Help > Open Sample Project: a copy of the hexapod leg, in ``~/RigidForge`` unless
-        ``folder`` is given (M4 task 6)."""
+        """Help > Open Sample Project: a copy of the hexapod leg, in the documents folder
+        unless ``folder`` is given (M4 task 6; PR #11 review)."""
         action("open sample project")
         return self.files.open_sample(HEXAPOD_LEG, folder or copy_folder())
 

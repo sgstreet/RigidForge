@@ -3,9 +3,11 @@
 ## Unreleased
 
 - **A project is now a single `.rforge` file** ([#9](https://github.com/sgstreet/RigidForge/issues/9)). It holds the model and the CAD copies, and opens in RigidForge on a double-click once the `.deb` or the Flatpak is installed. Your view, crash recovery and caches go in `~/.local/state/rigidforge` and `~/.cache/rigidforge`, and the default export folder is `name-export/` beside the file.
-- Project folders (`name.rforge/`, as 0.5.0 saved them) still open and save as folders, for version control: **File > Open Project Folder** and **File > Save As Folder**.
+- Project folders still open and save as folders, for version control. **File > Open Project** opens either kind (for a folder, choose its `project.json`), and **File > Save As** offers both, starting from the project's own name. A new folder is named without `.rforge`; folders saved by 0.5.0 (`name.rforge/`) keep their name.
+- New projects and the sample's copy go to `~/Documents` when it exists.
+- Closing a project opened read-only with unsaved changes offers **Save As**, not Save.
 - Command line: `rforge build` writes a single file (`--folder` for a folder), and `rforge pack` and `rforge unpack` convert between the two.
-- The sample project is a single file.
+- The sample project is a single file, copied to `~/Documents` (or your home folder).
 
 ## 0.5.0 (2026-11-29)
 

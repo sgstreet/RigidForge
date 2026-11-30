@@ -23,8 +23,6 @@ NO_KEY = {
     "Clear Recent",
     "About RigidForge",
     "Open Sample Project",
-    "Open Project Folder",
-    "Save As Folder",
 }
 """Menu actions allowed without a key."""
 

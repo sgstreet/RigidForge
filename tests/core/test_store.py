@@ -25,6 +25,7 @@ from rigidforge.core.store import (
     is_project,
     open_store,
     project_key,
+    project_path,
     shared_assets_dir,
     stage_asset,
     with_suffix,
@@ -53,6 +54,11 @@ def test_open_store_picks_by_what_is_on_disk(tmp_path: Path) -> None:
     assert open_store(folder).name == "a" and FileStore(tmp_path / ".rforge").name == "robot"
     assert with_suffix(tmp_path / "x") == tmp_path / "x.rforge"
     assert with_suffix(tmp_path / "x.rforge") == tmp_path / "x.rforge"
+    # the suffix marks a single file: never added to a new folder (PR #11 review)
+    assert project_path(tmp_path / "x", folder=False) == tmp_path / "x.rforge"
+    assert project_path(tmp_path / "x", folder=True) == tmp_path / "x"
+    assert project_path(tmp_path / "x.rforge", folder=True) == tmp_path / "x"
+    assert project_path(folder, folder=True) == folder  # a 0.5.0 folder keeps its name
     assert FileStore(tmp_path / "b.rforge") == FileStore(tmp_path / "." / "b.rforge")
     assert FileStore(folder) != FolderStore(folder)
 

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from rigidforge.app.document import Document
-from rigidforge.app.files import CANCEL, DONT_SAVE, RECOVER, SAVE, ProjectFiles
+from rigidforge.app.files import CANCEL, DONT_SAVE, RECOVER, SAVE, SAVE_AS, ProjectFiles
 from rigidforge.app.settings import (
     JsonSettingsStore,
     Settings,
@@ -22,7 +22,7 @@ from rigidforge.app.theme import ViewOptions
 from rigidforge.app.workers import WorkerPool
 from rigidforge.core import edits
 from rigidforge.core.recovery import RECOVERY_FILE
-from rigidforge.core.store import FileStore
+from rigidforge.core.store import FileStore, FolderStore
 from rigidforge.testing.jobs import echo_job, fail_job, sleep_job
 from rigidforge.testing.models import two_mount_leg
 
@@ -35,8 +35,13 @@ class Host:
         self.asked: list[str] = []
         self.logged: list[str] = []
         self.save_path: Path | None = None
+        self.save_as_folder = False
+        """The kind the user picks in the save dialog."""
         self.save_folder: bool | None = None
+        """The kind the save dialog was offered first."""
+        self.suggested: Path | None = None
         self.open_path: Path | None = None
+        self.open_start: Path | None = None
 
     def ask(self, title: str, text: str, choices: Sequence[str]) -> str:
         self.asked.append(title)
@@ -51,15 +56,15 @@ class Host:
     def cancel_imports(self) -> None:
         pass
 
-    def choose_directory(self, title: str) -> Path | None:
-        return None
-
-    def choose_project_file(self, title: str) -> Path | None:
+    def choose_project_file(self, title: str, start: Path) -> Path | None:
+        self.open_start = start
         return self.open_path
 
-    def choose_save_path(self, title: str, folder: bool = False) -> Path | None:
-        self.save_folder = folder
-        return self.save_path
+    def choose_save_path(
+        self, title: str, suggested: Path, folder: bool
+    ) -> tuple[Path, bool] | None:
+        self.suggested, self.save_folder = suggested, folder
+        return (self.save_path, self.save_as_folder) if self.save_path is not None else None
 
     def save_workspace(self) -> bool:
         return True
@@ -112,6 +117,60 @@ def test_leaving_unsaved_edits_asks(tmp_path: Path) -> None:
     assert files.new()  # don't save
     assert host.asked == ["Unsaved Changes", "Unsaved Changes"] and doc.model.links == []
     assert SAVE != DONT_SAVE
+
+
+def test_save_as_offers_the_project_s_own_name_and_kind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """PR #11 review: one Save As dialog for both kinds, starting from the open project's
+    name (an untitled one: its model's name, in the documents folder); only a single file
+    takes the .rforge suffix."""
+    home = tmp_path / "home"
+    (home / "Documents").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    files, doc, host = _files()
+    host.save_path = tmp_path / "leg"
+    assert files.save_as()
+    assert host.suggested == home / "Documents" / f"{doc.model.name}.rforge"
+    assert host.save_folder is False and doc.store == FileStore(tmp_path / "leg.rforge")
+
+    host.save_path, host.save_as_folder = tmp_path / "leg-git.rforge", True
+    assert files.save_as()
+    assert host.suggested == tmp_path / "leg.rforge"  # beside it, under its own name
+    assert doc.store == FolderStore(tmp_path / "leg-git")  # no suffix on a folder
+    assert (tmp_path / "leg-git" / "project.json").is_file()
+
+    host.save_path = None
+    assert not files.save_as()  # cancelled
+    assert host.suggested == tmp_path / "leg-git" and host.save_folder is True
+
+
+def test_open_takes_a_folder_s_project_json_for_the_folder(tmp_path: Path) -> None:
+    files, _doc, host = _files()
+    host.save_path, host.save_as_folder = tmp_path / "leg", True
+    assert files.save()
+    other, doc2, host2 = _files()
+    host2.open_path = tmp_path / "leg" / "project.json"
+    assert other.open_dialog()
+    assert doc2.store == FolderStore(tmp_path / "leg") and host2.open_start is not None
+    assert files.close() and other.close()
+
+
+def test_closing_a_read_only_project_offers_save_as(tmp_path: Path) -> None:
+    """PR #11 review: a read-only project's edits cannot be saved to it, so closing offers
+    Save As (a new project), never Save."""
+    files, doc, host = _files()
+    host.save_path = tmp_path / "leg"
+    assert files.save()
+    doc.read_only = True
+    doc.execute("add", lambda m: edits.add_link(m))
+    host.answers = [SAVE_AS]
+    host.save_path = tmp_path / "copy"
+    assert files.close()
+    assert doc.store == FileStore(tmp_path / "copy.rforge") and not files.dirty
+    assert len(FileStore(tmp_path / "copy.rforge").open().loaded.model.links) == 4
+    assert len(FileStore(tmp_path / "leg.rforge").open().loaded.model.links) == 3
 
 
 def _wait(pool: WorkerPool, done: dict[int, Any], ids: Sequence[int], seconds: float) -> None:

@@ -41,7 +41,7 @@ def test_quit_quietly_keeps_edits_for_recovery_without_asking(
 ) -> None:
     window = MainWindow()
     qtbot.addWidget(window)
-    project = tmp_path / "walker.rforge"
+    project = tmp_path / "walker"
     window.document.execute("add", lambda m: edits.add_link(m, "base"))
     assert window.files.save_as(project, folder=True)  # the lock is checked inside it
     window.document.execute("add", lambda m: edits.add_link(m, "arm"))  # unsaved
@@ -57,7 +57,7 @@ def test_quit_quietly_keeps_edits_for_recovery_without_asking(
 def test_ctrl_c_in_the_terminal_closes_a_running_gui(tmp_path: Path) -> None:
     """A real process gets SIGINT on its whole process group, as a terminal sends it, with
     a worker process busy on a job; the GUI closes cleanly and stops it."""
-    project = tmp_path / "walker.rforge"
+    project = tmp_path / "walker"
     script = tmp_path / "run_gui.py"
     script.write_text(
         textwrap.dedent(

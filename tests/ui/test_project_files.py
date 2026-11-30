@@ -70,7 +70,7 @@ def _saved_project(qtbot: QtBot, tmp_path: Path) -> Path:
     _import(qtbot, window)
     assert window.files.save_as(tmp_path / "robot", folder=True)  # folder internals checked
     window.close()
-    return tmp_path / "robot.rforge"
+    return tmp_path / "robot"
 
 
 def test_save_as_writes_the_project_and_its_assets(qtbot: QtBot, tmp_path: Path) -> None:
@@ -79,12 +79,12 @@ def test_save_as_writes_the_project_and_its_assets(qtbot: QtBot, tmp_path: Path)
     window.document.execute("Make link", lambda m: edits.make_link_from_parts(m, [m.parts[0].id]))
     assert window.windowTitle().startswith("RigidForge *")
     assert window.files.save_as(tmp_path / "robot", folder=True)
-    project = tmp_path / "robot.rforge"
+    project = tmp_path / "robot"
     assert load_project(project).model == window.document.model
     (asset,) = (project / "assets").iterdir()
     assert asset.name == window.document.model.parts[0].source.asset
     assert read_lock(project).pid == os.getpid()  # type: ignore[union-attr]
-    assert window.windowTitle() == "robot.rforge - RigidForge"
+    assert window.windowTitle() == "robot - RigidForge"
     assert window.document.undo_stack.is_clean()
     window.close()
     assert not (project / LOCK_FILE).exists()
@@ -104,9 +104,9 @@ def test_reopen_loads_model_and_geometry(qtbot: QtBot, tmp_path: Path) -> None:
 def test_save_on_an_untitled_project_asks_where(qtbot: QtBot, tmp_path: Path) -> None:
     window = _window(qtbot)
     asked: list[str] = []
-    window.choose_save_path = lambda title, folder=False: (
+    window.choose_save_path = lambda title, suggested, folder: (
         asked.append(title),
-        tmp_path / "a.rforge",
+        (tmp_path / "a.rforge", False),
     )[1]  # type: ignore[method-assign]
     assert window.files.save()
     assert asked == ["Save Project As"] and is_container(tmp_path / "a.rforge")
@@ -233,7 +233,7 @@ def test_undo_past_a_save_keeps_the_asset(qtbot: QtBot, tmp_path: Path) -> None:
     window.document.undo_stack.undo()  # the import
     assert not window.document.model.parts
     window.files.save()
-    assert list((tmp_path / "robot.rforge" / "assets").iterdir())  # undo history uses it
+    assert list((tmp_path / "robot" / "assets").iterdir())  # undo history uses it
     window.document.undo_stack.redo()
     assert window.files.save()
 
@@ -249,10 +249,10 @@ def test_save_in_a_never_saved_directory_asks_where(qtbot: QtBot, tmp_path: Path
     window = _window(qtbot)
     window.files.open(tmp_path, create=True)  # rforge-gui <dir> on a directory without a project
     asked: list[str] = []
-    window.choose_save_path = lambda title, folder=False: (asked.append(title), None)[1]  # type: ignore[method-assign]
+    window.choose_save_path = lambda title, suggested, folder: (asked.append(title), None)[1]  # type: ignore[method-assign]
     assert not window.files.save()
     assert asked == ["Save Project As"] and not (tmp_path / PROJECT_FILE).exists()
-    window.choose_save_path = lambda title, folder=False: tmp_path / "leg"  # type: ignore[method-assign]
+    window.choose_save_path = lambda title, suggested, folder: (tmp_path / "leg", False)  # type: ignore[method-assign]
     assert window.files.save()
     assert (tmp_path / "leg.rforge").is_file()  # Save As writes a single file (issue #9)
     assert window.project_path == tmp_path / "leg.rforge"
@@ -268,7 +268,7 @@ def test_a_moved_pose_is_an_unsaved_change(qtbot: QtBot, tmp_path: Path) -> None
     assert not window.files.dirty
     window.document.set_joint_position(joint, 0.5)
     assert window.files.dirty and not window.files.model_dirty
-    assert window.windowTitle().startswith("robot.rforge*")
+    assert window.windowTitle().startswith("robot*")
     assert not window.files.autosave()  # the pose alone is not recovered
     window.close()  # Don't Save: workspace.json keeps the pose last saved
     assert answers.titles() == ["Unsaved Changes"]
@@ -307,7 +307,7 @@ def test_opening_a_project_fills_its_geometry_cache(qtbot: QtBot, tmp_path: Path
     assert window.geometry_cache_dir() is None  # untitled: no cache
     window.import_step(frame)
     qtbot.waitUntil(lambda: bool(window.document.model.parts), timeout=60_000)
-    project = tmp_path / "frame.rforge"
+    project = tmp_path / "frame"
     assert window.files.save_as(project, folder=True)
     cache = project / "cache" / "geometry"
     assert window.geometry_cache_dir() == cache.resolve()

@@ -88,6 +88,19 @@ def test_a_missing_sample_says_so(tmp_path: Path) -> None:
     assert host.asked == ["Sample Project"]
 
 
-def test_copies_go_to_the_home_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_copies_go_to_the_documents_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """PR #11 review: the documents folder if there is one, else the home folder."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert copy_folder() == tmp_path / "RigidForge"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    assert copy_folder() == tmp_path
+    (tmp_path / "Documents").mkdir()
+    assert copy_folder() == tmp_path / "Documents"
+    # a localised desktop names it in user-dirs.dirs
+    (tmp_path / "Dokumente").mkdir()
+    (tmp_path / ".config").mkdir()
+    (tmp_path / ".config" / "user-dirs.dirs").write_text(
+        '# written by xdg-user-dirs-update\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n'
+    )
+    assert copy_folder() == tmp_path / "Dokumente"
+    (tmp_path / ".config" / "user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/"\n')
+    assert copy_folder() == tmp_path / "Documents"  # unset in user-dirs: ~/Documents

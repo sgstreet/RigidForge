@@ -80,7 +80,7 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     window.selection.set({part.id})
     shape = _field(window, "collision.shape", QComboBox)
     shape.setCurrentIndex(shape.findText("Mesh"))
-    assert not list((tmp_path / "horn.rforge" / "cache" / "collision").glob("*.npz"))
+    assert not list((tmp_path / "horn" / "cache" / "collision").glob("*.npz"))
     assert window.viewport.collision_actors == {}
     doc.undo_stack.undo()  # back to the hull, which must be computed again
     window.selection.set({part.id})
@@ -94,7 +94,7 @@ def test_panel_compute_and_view(qtbot: QtBot, tmp_path: Path) -> None:
     again = MainWindow()
     again.ask = lambda title, text, choices: choices[-1]  # type: ignore[method-assign]
     qtbot.addWidget(again)
-    assert again.files.open(tmp_path / "horn.rforge")
+    assert again.files.open(tmp_path / "horn")
     assert again.collision_action.isChecked()  # kept in workspace.json
     qtbot.waitUntil(lambda: bool(again.viewport.parts), timeout=60_000)
     assert set(again.viewport.collision_actors) == {part.id}

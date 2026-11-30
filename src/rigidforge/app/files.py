@@ -10,7 +10,8 @@ GUI's ``MainWindow``; tests replace its ``ask``). It runs no timer: the front en
 
 Rules (design doc section 7, "Save mechanics"):
 
-- **Open** a ``*.rforge`` file or ``*.rforge/`` folder (issue #9). If another live
+- **Open** a ``*.rforge`` file or a project folder (issue #9): one dialog for both, which
+  takes a folder's ``project.json`` for the folder. If another live
   RigidForge holds its lock, offer read-only or open anyway. If a recovery file is left from
   a session that did not save, offer to recover it (as one undoable step, so the project
   shows unsaved changes) or to discard it. Then load the geometry from its assets in worker
@@ -18,8 +19,10 @@ Rules (design doc section 7, "Save mechanics"):
   since import (``on_sources_changed``).
 - **Save** writes to the open project, after asking if it changed on disk since it was
   read. Untitled, never-saved (a path from the command line with nothing there yet) or
-  read-only projects go to **Save As**, which writes a single file (or a folder:
-  ``save_as(folder=True)``), adds ``.rforge`` to its name if missing, and moves the lock.
+  read-only projects go to **Save As**, which writes a single file or a folder (the dialog
+  offers both, starting from the open project's kind and name), adds ``.rforge`` to a
+  file's name if missing (never to a new folder's), and moves the lock. Closing a read-only
+  project with edits offers Save As, not Save.
 - **The lock, recovery file and workspace** go in the store's ``side_dir``: inside a folder
   project, or a per-project XDG state folder for a single file.
 - **Autosave** writes the recovery file every ``AUTOSAVE_MS`` while there are unsaved
@@ -47,7 +50,10 @@ from uuid import UUID
 from rigidforge.app.action_log import action
 from rigidforge.app.document import Document
 from rigidforge.app.events import Event
+from rigidforge.app.places import documents_folder
 from rigidforge.core.project import (
+    PROJECT_FILE,
+    PROJECT_SUFFIX,
     LoadedProject,
     ProjectError,
     check_asset_files,
@@ -73,12 +79,13 @@ from rigidforge.core.store import (
     ProjectStore,
     is_project,
     open_store,
-    with_suffix,
+    project_path,
 )
 
 AUTOSAVE_MS = 30_000
 
 SAVE = "Save"
+SAVE_AS = "Save As..."
 DONT_SAVE = "Don't Save"
 CANCEL = "Cancel"
 OK = "OK"
@@ -101,9 +108,17 @@ class FilesHost(Protocol):
     def log(self, message: str) -> None: ...
     def update_title(self) -> None: ...
     def cancel_imports(self) -> None: ...
-    def choose_directory(self, title: str) -> Path | None: ...
-    def choose_project_file(self, title: str) -> Path | None: ...
-    def choose_save_path(self, title: str, folder: bool = False) -> Path | None: ...
+    def choose_project_file(self, title: str, start: Path) -> Path | None:
+        """A project to open, from a dialog starting in the folder ``start``."""
+        ...
+
+    def choose_save_path(
+        self, title: str, suggested: Path, folder: bool
+    ) -> tuple[Path, bool] | None:
+        """Where to save, and whether as a folder: a dialog offering both kinds, starting at
+        ``suggested`` with the kind ``folder`` chosen."""
+        ...
+
     def save_workspace(self) -> bool: ...
     def load_workspace(self) -> None: ...
     def reset_workspace(self) -> None: ...
@@ -159,12 +174,19 @@ class ProjectFiles:
         """Ask to save unsaved edits. Returns False if the user cancelled."""
         if not self.dirty:
             return True
-        choice = self.window.ask(
-            "Unsaved Changes",
-            f"Save the changes to {self._name()} before closing it?",
-            [SAVE, DONT_SAVE, CANCEL],
-        )
+        if self.document.read_only:  # it cannot be saved in place: offer a new project
+            text = (
+                f"{self._name()} is open read-only, so your changes cannot be saved to it.\n\n"
+                "Save them as a new project before closing it?"
+            )
+            choices = [SAVE_AS, DONT_SAVE, CANCEL]
+        else:
+            text = f"Save the changes to {self._name()} before closing it?"
+            choices = [SAVE, DONT_SAVE, CANCEL]
+        choice = self.window.ask("Unsaved Changes", text, choices)
         action(f"unsaved changes: {choice}")
+        if choice == SAVE_AS:
+            return self.save_as()
         if choice == SAVE:
             return self.save()
         if choice == DONT_SAVE:
@@ -235,16 +257,26 @@ class ProjectFiles:
         self.window.update_title()
         return True
 
-    def open_dialog(self) -> bool:
-        """File > Open Project: a single-file project."""
-        path = self.window.choose_project_file("Open Project")
-        return self.open(path) if path is not None else False
+    def dialog_folder(self) -> Path:
+        """Where the file dialogs start: beside the open project, inside a folder given on
+        the command line that holds no project yet, else the documents folder."""
+        path = self.document.project_path
+        if path is None:
+            return documents_folder()
+        if not self.has_project_file() and path.is_dir():
+            return path
+        return path.parent
 
-    def open_folder_dialog(self) -> bool:
-        """File > Open Project Folder: a ``*.rforge/`` folder (one dialog cannot choose a
-        file or a folder)."""
-        path = self.window.choose_directory("Open Project Folder")
-        return self.open(path) if path is not None else False
+    def open_dialog(self) -> bool:
+        """File > Open Project: a single file or a folder, told apart by what is on disk. A
+        file dialog cannot choose a file or a folder, so a folder is opened by choosing its
+        ``project.json``."""
+        path = self.window.choose_project_file("Open Project", self.dialog_folder())
+        if path is None:
+            return False
+        if path.name == PROJECT_FILE and is_project(path.parent):
+            path = path.parent
+        return self.open(path)
 
     def open_sample(self, sample: Path, folder: Path) -> Path | None:
         """Copy the sample project ``sample`` (a file or a folder) into ``folder`` and open
@@ -418,17 +450,21 @@ class ProjectFiles:
             return self.save_as()
         return self._save_into(doc.store)
 
-    def save_as(self, path: Path | None = None, folder: bool = False) -> bool:
-        """Save As: a single file, or with ``folder`` a ``*.rforge/`` folder (for version
-        control)."""
-        if path is None:
-            title = "Save Project As Folder" if folder else "Save Project As"
-            path = self.window.choose_save_path(title, folder)
-            if path is None:
-                return False
-        path = with_suffix(path.resolve())
-        store: ProjectStore = FolderStore(path) if folder else FileStore(path)
+    def save_as(self, path: Path | None = None, folder: bool | None = None) -> bool:
+        """Save As: a single file, or with ``folder`` a folder (for version control). Without
+        ``path`` the user chooses both, starting from the open project's name and kind."""
         doc = self.document
+        if path is None:
+            kind = folder if folder is not None else doc.store is not None and doc.store.folder
+            name = doc.store.name if doc.store is not None else doc.model.name
+            suggested = self.dialog_folder() / (name if kind else name + PROJECT_SUFFIX)
+            chosen = self.window.choose_save_path("Save Project As", suggested, kind)
+            if chosen is None:
+                return False
+            path, folder = chosen
+        folder = bool(folder)
+        path = project_path(path.resolve(), folder)
+        store: ProjectStore = FolderStore(path) if folder else FileStore(path)
         old = doc.store
         same = old is not None and old == store
         if path.exists() and not same:

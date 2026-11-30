@@ -60,7 +60,7 @@ RigidForge 0.5.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a
 
 ## Your first robot
 
-1. Start RigidForge and choose **Help > Open Sample Project**. You get your own copy of a hexapod leg (three Dynamixel XL330 servos, three joints) in `~/RigidForge`.
+1. Start RigidForge and choose **Help > Open Sample Project**. You get your own copy of a hexapod leg (three Dynamixel XL330 servos, three joints) in your Documents folder.
 2. Move the sliders in the **Joints** tab to pose the leg, and look at each link's mass in the **Physics** tab.
 3. Choose **File > Export** and write all four formats.
 
