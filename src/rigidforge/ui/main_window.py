@@ -652,10 +652,20 @@ class MainWindow(QMainWindow):
         self, title: str, suggested: Path, folder: bool
     ) -> tuple[Path, bool] | None:
         """Where to save, and whether as a folder: the dialog's file type chooses (a save
-        dialog either way, since a new folder need not exist). Switching the type adds or
-        drops ``.rforge`` on the typed name, since only a single file takes it; whatever
-        is typed, ``core.store.project_path`` settles the name."""
+        dialog either way, since a new folder need not exist)."""
+        dialog = self.save_dialog(title, suggested, folder)
+        if not dialog.exec() or not dialog.selectedFiles():
+            return None
+        return Path(dialog.selectedFiles()[0]), dialog.selectedNameFilter() == FOLDER_FILTER
+
+    def save_dialog(self, title: str, suggested: Path, folder: bool) -> QFileDialog:
+        """The Save As dialog. Switching the file type adds or drops ``.rforge`` on the typed
+        name, since only a single file takes it. That needs Qt's own dialog: the desktop's
+        (GTK or the portal) neither reports the switch nor lets the name be changed while it
+        is open (PR #11 review). Whatever is typed, ``core.store.project_path`` settles the
+        name."""
         dialog = QFileDialog(self, title, str(suggested.parent))
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setFileMode(QFileDialog.FileMode.AnyFile)
         dialog.setNameFilters([PROJECT_FILTER, FOLDER_FILTER])
@@ -664,16 +674,12 @@ class MainWindow(QMainWindow):
 
         def switched(name_filter: str) -> None:
             chosen = dialog.selectedFiles()
-            if not chosen:
-                return
-            name = Path(chosen[0]).name.removesuffix(PROJECT_SUFFIX)
+            name = Path(chosen[0]).name.removesuffix(PROJECT_SUFFIX) if chosen else ""
             if name:
                 dialog.selectFile(name if name_filter == FOLDER_FILTER else name + PROJECT_SUFFIX)
 
         dialog.filterSelected.connect(switched)
-        if not dialog.exec() or not dialog.selectedFiles():
-            return None
-        return Path(dialog.selectedFiles()[0]), dialog.selectedNameFilter() == FOLDER_FILTER
+        return dialog
 
     def _dialog_start(self) -> Path:
         return self.files.dialog_folder()

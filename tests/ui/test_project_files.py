@@ -381,3 +381,35 @@ def test_a_single_file_project_round_trips_with_nothing_beside_it(
     asset = again.document.model.parts[0].source.asset
     assert again.document.asset_file(asset) is not None
     assert again.exporter.default_settings().out == work / "robot-export"
+
+
+def test_save_as_dialog_swaps_the_suffix_with_the_file_type(qtbot: QtBot, tmp_path: Path) -> None:
+    """PR #11 review: choosing the folder type drops ``.rforge`` from the name, and choosing
+    the file type puts it back (the user's report: it stayed on with the desktop's dialog)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QComboBox, QLineEdit
+
+    from rigidforge.ui.main_window import FOLDER_FILTER, PROJECT_FILTER
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    dialog = window.save_dialog("Save Project As", tmp_path / "leg.rforge", False)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    types = dialog.findChild(QComboBox, "fileTypeCombo")
+    name = dialog.findChild(QLineEdit, "fileNameEdit")
+    assert isinstance(types, QComboBox) and isinstance(name, QLineEdit)
+    assert name.text() == "leg.rforge" and dialog.selectedNameFilter() == PROJECT_FILTER
+
+    def pick(name_filter: str) -> None:  # with the keyboard, as a user does
+        key = Qt.Key.Key_Down if name_filter == FOLDER_FILTER else Qt.Key.Key_Up
+        types.setFocus()
+        QTest.keyClick(types, key)
+        assert types.currentText() == name_filter
+
+    pick(FOLDER_FILTER)
+    assert name.text() == "leg" and dialog.selectedNameFilter() == FOLDER_FILTER
+    pick(PROJECT_FILTER)
+    assert name.text() == "leg.rforge"
+    dialog.reject()
