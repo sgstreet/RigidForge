@@ -71,3 +71,33 @@ def test_an_appimage_registers_its_file_type_for_the_user(tmp_path: Path) -> Non
     (share / "mime" / "packages" / MIME_FILE).write_text("<mime-info>new</mime-info>")
     assert register_file_type(env, ran.append)  # a newer AppImage: updated
     assert not register_file_type(_env(tmp_path, APPIMAGE="x", APPDIR=str(tmp_path / "none")))
+
+
+def test_a_stale_gtk_icon_cache_is_refreshed(tmp_path: Path) -> None:
+    """User report on PR #12: a GTK icon cache in the user's hicolor folder, made before
+    the icons were copied, hid them (files showed a generic icon). It is rebuilt, or the
+    folder is marked changed, at start-up even when the icons themselves are unchanged."""
+    import os
+
+    appdir = tmp_path / "AppDir"
+    share = appdir / "usr" / "share"
+    (share / "mime" / "packages").mkdir(parents=True)
+    (share / "mime" / "packages" / MIME_FILE).write_text("<mime-info/>")
+    icon = share / "icons" / "hicolor" / "16x16" / "mimetypes" / MIME_ICON
+    icon.parent.mkdir(parents=True)
+    icon.write_bytes(b"png")
+    env = _env(tmp_path, APPIMAGE=str(tmp_path / "r.appimage"), APPDIR=str(appdir))
+    ran: list[Sequence[str]] = []
+    assert register_file_type(env, ran.append)  # the first start copies the icons
+    theme = tmp_path / "home" / "icons" / "hicolor"
+    cache = theme / "icon-theme.cache"
+    cache.write_bytes(b"old")
+    os.utime(cache, (1, 1))  # made long before the icons
+    os.utime(theme, (1, 1))
+    ran.clear()
+    assert register_file_type(env, ran.append)  # icons unchanged, but the cache is stale
+    if shutil.which("gtk-update-icon-cache") or shutil.which("gtk4-update-icon-cache"):
+        assert any("--force" in c and str(theme) in c for c in ran)
+    assert theme.stat().st_mtime > 1  # the runner here builds nothing: the folder is marked
+    os.utime(cache)  # a cache built after the icons
+    assert not register_file_type(env, ran.append)  # nothing to do
