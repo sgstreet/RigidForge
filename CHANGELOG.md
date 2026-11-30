@@ -11,6 +11,7 @@
 - After **Compute** on collision shapes, the log says the hulls and pieces are kept in the project's cache, not saved in the project, which is why computing them does not ask you to save.
 - All file dialogs are now RigidForge's own, so they look the same everywhere. The Flatpak can also reach drives under `/media`, `/run/media` and `/mnt`.
 - After **Save As**, File > Export defaults to the new project's export folder, not the old project's.
+- **AppImage updates** (sgstreet/RigidForge#7): the AppImage carries update information, and each release has a `.zsync` file beside it, so Gear Lever, AppImageUpdate or AppImageLauncher can update it in place, downloading only the blocks that changed. 0.5.0 has no update information: replace it by hand once.
 
 ## 0.5.0 (2026-11-29)
 

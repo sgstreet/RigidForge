@@ -170,12 +170,35 @@ deb_root() {
     done
 }
 
+appimage_dockerfile_current() {
+    # Briefcase writes dockerfile_extra_content into the build folder's Dockerfile at
+    # `create` only; `build --update` keeps the old one. True when the Dockerfile there
+    # holds the extra content pyproject.toml has now (or there is no build folder yet).
+    local dockerfile="build/rigidforge/linux/appimage/Dockerfile"
+    [ -f "$dockerfile" ] || return 0
+    python3 - "$dockerfile" <<'PY'
+import sys, tomllib
+app = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]
+extra = app["linux"]["appimage"]["dockerfile_extra_content"].strip()
+sys.exit(0 if extra in open(sys.argv[1]).read() else 1)
+PY
+}
+
 appimage() {
     appimage_template
     fresh linux/appimage
+    if ! appimage_dockerfile_current; then
+        echo "== linux/appimage: Dockerfile predates dockerfile_extra_content; starting afresh"
+        rm -rf build/rigidforge/linux/appimage
+    fi
     $BRIEFCASE build linux appimage --update --update-requirements --no-input
     stamp linux/appimage
     $BRIEFCASE package linux appimage --no-input --adhoc-sign
+    # The update information's .zsync file (issue #7), written by linuxdeploy beside the
+    # AppImage; Briefcase copies only the AppImage to dist/.
+    local zsync="build/rigidforge/linux/appimage/RigidForge-$VERSION-x86_64.AppImage.zsync"
+    [ -f "$zsync" ] || { echo "package.sh: linuxdeploy wrote no $zsync" >&2; exit 1; }
+    cp "$zsync" dist/
 }
 
 case "${1:-}" in
