@@ -341,6 +341,21 @@ def is_project(path: Path) -> bool:
     return open_store(path).exists()
 
 
+def another_project_export(out: Path, store: "ProjectStore") -> bool:
+    """Whether ``out`` is the default export folder of a project other than ``store``: a
+    folder's ``export/``, or ``name-export`` beside ``name.rforge``. A remembered export
+    folder like that came along from the project this one was saved from (Save As keeps
+    the workspace), so the dialog uses ``store``'s own default instead (PR #11 review)."""
+    if out == store.export_dir:
+        return False
+    if out.name == EXPORT_DIR and out.parent.is_dir() and is_project(out.parent):
+        return True
+    if out.name.endswith(EXPORT_SUFFIX):
+        beside = out.with_name(out.name.removesuffix(EXPORT_SUFFIX) + PROJECT_SUFFIX)
+        return beside.is_file() and is_project(beside)
+    return False
+
+
 def with_suffix(path: Path) -> Path:
     """``path`` with ``.rforge`` added if it does not end with it."""
     return path if path.suffix == PROJECT_SUFFIX else path.with_name(path.name + PROJECT_SUFFIX)

@@ -10,6 +10,7 @@
 - The sample project is a single file, copied to `~/Documents` (or your home folder).
 - After **Compute** on collision shapes, the log says the hulls and pieces are kept in the project's cache, not saved in the project, which is why computing them does not ask you to save.
 - All file dialogs are now RigidForge's own, so they look the same everywhere. The Flatpak can also reach drives under `/media`, `/run/media` and `/mnt`.
+- After **Save As**, File > Export defaults to the new project's export folder, not the old project's.
 
 ## 0.5.0 (2026-11-29)
 
