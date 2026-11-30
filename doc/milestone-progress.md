@@ -12,6 +12,16 @@ State file for the `/milestone-step` loop (`.claude/skills/milestone-step/SKILL.
 
 ## Answered questions
 
+- 2026-11-29: **M4 close-out: release 0.5.0?** Every M4 task is done. The done definition, checked end to end: the `.deb`, the AppImage (and the Flatpak) install and run headless on the clean Ubuntu 26.04 VM, each opens the hexapod leg sample it ships and exports all four formats, byte for byte as the source tree (42 files; MuJoCo and USD checks pass; no Gazebo in the VM). Not yet done: the GitHub release, and the GUI checklists (M2, M3, M4 tasks 2, 4 to 9), which a headless run cannot cover. Things to know before releasing: CI and the release workflow have only been dry-run here (in an `ubuntu:24.04` container, and the `.deb` route in Briefcase's Docker image), never on GitHub; the sample ships the ROBOTIS XL330 CAD, which you agreed to ship; and the AppImage still adds no menu entry (sgstreet/RigidForge#6).
+
+  The release goes like this, each step only on your go-ahead:
+    1. Merge `m4-release` into `main` (fast-forward) and tag `m4` (annotated, as m1 to m3).
+    2. Tag `v0.5.0` on that commit and push `main` and both tags to GitHub. CI runs on `main`; the tag starts the release workflow, which reruns the checks, builds the three packages on GitHub and creates a **draft** release with them and the changelog notes.
+    3. You check the draft (or I fall back to uploading the VM-tested packages from `dist/` with `gh release` if a build fails there) and publish it.
+
+  Recommended answer: "yes: merge, tag m4 and v0.5.0, push; I publish the draft". If you want to run the GUI checklists first, answer "wait".
+
+  Answer (user, in chat): proceed with the release. Applied: `m4-release` fast-forwarded into `main`, tagged `m4` and `v0.5.0` (annotated), `main` and the tags pushed; the release workflow drafts the release for the user to publish.
 - 2026-11-29: M4 task 9 (UI bug fixes) is the only task that can start (task 6, the release, waits for it), and it needs your list. Which GUI problems should it fix? For each, say where it shows up (panel, dialog, menu, viewport; which package: source tree, `.deb`, AppImage or Flatpak), what happens, and what you expect instead. If there is nothing to fix, say "none" and the loop will mark task 9 done and start task 6.
   Recommended: work through the open GUI checklists in this file (M2, M3, and M4 tasks 2, 4, 5, 7 and 8) and list what fails.
 
@@ -108,7 +118,7 @@ Tasks (numbers and dependencies as in `doc/milestones.md`):
 | 3 | Fix bundling gaps, licence notices | DONE (commit f62160f) |
 | 4 | Clean-machine test | DONE (needs GUI check) (commit 9ee937c) |
 | 5 | Migration tests, crash recovery, performance | DONE (needs GUI check) (commit e96f415) |
-| 6 | Sample project, user docs, release notes, version tag | DONE (needs GUI check; the release itself awaits the go-ahead) (commit "M4 task 6: sample project, docs, CI and release workflow") |
+| 6 | Sample project, user docs, release notes, version tag | DONE (needs GUI check; the release itself awaits the go-ahead) (commit 94401ba) |
 | 7 | Icons and splash screen | DONE (needs GUI check) (commit bc71d4d) |
 | 8 | Flatpak | DONE (needs GUI check) (commit 5c5253b) |
 | 9 | UI bug fixes | DONE (needs GUI check) (commit 053bce5) |
@@ -869,3 +879,5 @@ Best done with a real edit in your CAD tool: re-export one of the hexapod link f
 - 2026-11-29: task 9 follow-up (user): a link origin used as a joint side becomes a linked joint origin at the link frame, so it shows with the joint origins.
 - 2026-11-29: user request: a taken joint origin name gets `:2` instead of `_2` (joint origins only; exported names keep `_2`).
 - 2026-11-29: M4 task 6 done: hexapod leg sample shipped (Help > Open Sample Project copies it to ~/RigidForge), version 0.5.0, README with logo, user guide, release notes, CI (dry run green in ubuntu:24.04 after adding libraries and Xvfb), release workflow (a v* tag drafts the release; its .deb route checked in Docker here), CLAUDE.md archived and refactored. The clean-VM test found saved files were owner-only (atomic writes); fixed. All three 0.5.0 packages export the shipped sample identically to the source tree in the VM. Release not done: it needs the user's go-ahead.
+- 2026-11-29: M4 close-out: done definition met headless (all three packages in the clean VM); release, merge and tags need the user's go-ahead. Paused with that question.
+- 2026-11-29: user: proceed with the release. `m4-release` merged into `main` (fast-forward), tagged `m4` and `v0.5.0`, pushed; M4 is closed. Next milestone: none planned yet.
