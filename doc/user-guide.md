@@ -104,13 +104,13 @@ Saving is atomic: the new file is written beside the old one and replaces it in 
 
 ### Project folders, for version control
 
-A single file is awkward in git, so a project can also be a folder, `name/`. In **File > Save As**, choose the file type **RigidForge project folder** to write one; **File > Open Project** opens either kind (for a folder, choose the `project.json` inside it). The `.rforge` suffix marks a single file only, so a new folder is named without it. A folder keeps everything inside it:
+A single file is awkward in git, so a project can also be a folder, `name/`. In **File > Save As**, choose the file type **RigidForge project folder** to write one; **File > Open Project** opens either kind (for a folder, choose the `project.json` inside it). The `.rforge` suffix marks a single file only, so a folder is never named with it, even if you type it; switching the file type adds or drops it on the name. A folder keeps everything inside it:
 
 - `project.json`: the model, as sorted, indented JSON that diffs well. Keep it in version control, with `assets/`.
 - `assets/`: copies of the imported CAD files, named by content.
 - `cache/`, `workspace.json` (your view), `rforge.lock`, `project.recovery.json` and `export/`: made by the app. Leave them out of version control.
 
-From a source checkout, `rforge pack` and `rforge unpack` convert between the two (see [Command line](#command-line)). Projects saved by RigidForge 0.5.0 are folders named `name.rforge/`; they still open and save as folders under that name.
+From a source checkout, `rforge pack` and `rforge unpack` convert between the two (see [Command line](#command-line)). Projects saved by RigidForge 0.5.0 are folders named `name.rforge/`; they still open, and **Save** keeps that name; **Save As** to a folder names the new one without the suffix.
 
 ## Settings
 
@@ -131,7 +131,7 @@ uv run rforge build robot.step --out out --folder     # the same, saving a proje
 uv run rforge validate out/robot.rforge
 uv run rforge export out/robot.rforge --out export --meshes   # all four formats
 uv run rforge export out/robot.rforge --out export --format usd
-uv run rforge unpack out/robot.rforge robot-git       # a file into a folder (robot-git.rforge/)
+uv run rforge unpack out/robot.rforge robot-git       # a file into a folder (robot-git/)
 uv run rforge pack robot-git.rforge robot-shared      # a folder into a file (robot-shared.rforge)
 uv run rforge licences                                # third-party licence notices
 ```
