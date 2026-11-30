@@ -49,6 +49,8 @@ RigidForge 0.5.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a
   ./RigidForge-0.5.0-x86_64.AppImage
   ```
 
+  Later releases update in place with Gear Lever, AppImageLauncher or AppImageUpdate (`appimageupdatetool`), downloading only what changed ([user guide](doc/user-guide.md#install)).
+
 - **Flatpak** (the first time, install Flatpak and add Flathub for its runtime):
 
   ```bash

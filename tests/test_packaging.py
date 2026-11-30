@@ -59,6 +59,28 @@ def test_appimage_leaves_glib_to_the_desktop() -> None:
         assert f"lib{lib}-2.0.so*" in extra
 
 
+def test_appimage_carries_update_information_for_the_release_s_zsync() -> None:
+    """Issue #7: linuxdeploy's AppImage plugin embeds the update information and writes the
+    .zsync file; package.sh copies it to dist/, and the release uploads it beside the
+    AppImage, under a name the update information's pattern matches."""
+    import fnmatch
+
+    appimage = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["linux"]["appimage"]
+    extra = appimage["dockerfile_extra_content"]
+    line = next(x for x in extra.splitlines() if x.startswith("ENV LDAI_UPDATE_INFORMATION="))
+    info = line.split("=", 1)[1].strip('"')
+    kind, owner, repo, tag, pattern = info.split("|")
+    assert (kind, owner, repo, tag) == ("gh-releases-zsync", "sgstreet", "RigidForge", "latest")
+    version = PYPROJECT["project"]["version"]
+    zsync = f"RigidForge-{version}-x86_64.AppImage.zsync"  # Briefcase's binary name + .zsync
+    assert fnmatch.fnmatch(zsync, pattern)
+    assert (
+        "RigidForge-$VERSION-x86_64.AppImage.zsync" in (ROOT / "scripts" / "package.sh").read_text()
+    )
+    release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    assert "dist/*.AppImage.zsync" in release
+
+
 def test_briefcase_finds_an_icon_for_every_linux_size() -> None:
     icon = PYPROJECT["tool"]["briefcase"]["app"]["rigidforge"]["icon"]
     for size in (16, 32, 64, 128, 256, 512):  # Briefcase's Linux sizes (hicolor)

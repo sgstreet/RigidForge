@@ -120,8 +120,12 @@ template = "build/templates/briefcase-linux-appimage-template"
 # linuxdeploy must not bundle the build image's GLib (AlmaLinux 9): once a PySide6 module loads
 # it, Qt's GTK3 theme plugin fails against the desktop's newer GObject ("undefined symbol:
 # g_dir_unref"), and the app loses the desktop's accent colour, font and colour scheme.
+# linuxdeploy's AppImage plugin embeds the update information (issue #7) and writes the
+# .zsync file beside the AppImage; scripts/package.sh copies it to dist/ and the release
+# attaches it, so AppImageUpdate and Gear Lever fetch only the changed blocks.
 dockerfile_extra_content = """
 ENV LINUXDEPLOY_EXCLUDED_LIBRARIES="libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libgthread-2.0.so*"
+ENV LDAI_UPDATE_INFORMATION="gh-releases-zsync|sgstreet|RigidForge|latest|RigidForge-*-x86_64.AppImage.zsync"
 USER root
 RUN ln -sf /app/RigidForge.AppDir/usr/python/bin/python3.14 /usr/bin/python3.14
 USER brutus
