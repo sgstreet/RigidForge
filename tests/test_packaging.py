@@ -169,9 +169,8 @@ def test_the_project_file_type_matches_the_container() -> None:
     the desktop entry's MimeType= for the .deb and the Flatpak."""
     from xml.etree import ElementTree
 
+    from rigidforge.app.desktop import APP_ID as DESKTOP_FILE  # headless, no Qt
     from rigidforge.core.container import MIME_TYPE, MIMETYPE_ENTRY
-
-    DESKTOP_FILE = "io.github.sgstreet.rigidforge"  # as ui.branding, which needs Qt
 
     path = ROOT / "packaging" / f"{DESKTOP_FILE}.xml"
     ns = {"m": "http://www.freedesktop.org/standards/shared-mime-info"}

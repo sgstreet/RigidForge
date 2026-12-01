@@ -30,12 +30,10 @@ from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QMouseEvent, Q
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QSplashScreen, QWidget
 
-from rigidforge.app.desktop import APP_ID, desktop_entry_id
+from rigidforge.app.desktop import desktop_entry_id
 
 BRAND = Path(__file__).parent / "brand"
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
-DESKTOP_FILE = APP_ID
-"""The bundle ID (``[tool.briefcase] bundle`` + app name): the ``.desktop`` file's name."""
 DARK_STEEL = "#17202B"
 OFF_WHITE = "#F1F4F7"
 SPLASH_WIDTH = 560

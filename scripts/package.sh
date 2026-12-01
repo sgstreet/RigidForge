@@ -178,13 +178,17 @@ appimage_config_hash() {
     # at `create` only (`build --update` keeps the old one): the whole
     # [tool.briefcase.app.rigidforge.linux.appimage] table (manylinux, system_requires,
     # linuxdeploy_plugins, dockerfile_extra_content, ...) and the plain keys of its parent
-    # [...linux] table. Fails loudly if pyproject.toml cannot be read.
-    python3 - <<'PY' || { echo "package.sh: cannot read the AppImage settings from pyproject.toml" >&2; return 1; }
-import hashlib, json, tomllib
+    # [...linux] table; and the template the build folder is made from, defined here: its
+    # pinned URL and commit and what appimage_template does to it (review of PR #12). Fails
+    # loudly if pyproject.toml cannot be read.
+    TEMPLATE_PIN="$TEMPLATE_URL@$TEMPLATE_COMMIT" TEMPLATE_STEPS="$(declare -f appimage_template)" \
+        python3 - <<'PY' || { echo "package.sh: cannot read the AppImage settings from pyproject.toml" >&2; return 1; }
+import hashlib, json, os, tomllib
 linux = tomllib.load(open("pyproject.toml", "rb"))["tool"]["briefcase"]["app"]["rigidforge"]["linux"]
 settings = {
     "appimage": linux["appimage"],
     "linux": {k: v for k, v in linux.items() if not isinstance(v, dict)},
+    "template": [os.environ["TEMPLATE_PIN"], os.environ["TEMPLATE_STEPS"]],
 }
 print(hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest())
 PY
