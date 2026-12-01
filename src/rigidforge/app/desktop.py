@@ -29,7 +29,8 @@ APP_ID = "io.github.sgstreet.rigidforge"
 MIME_FILE = f"{APP_ID}.xml"
 MIME_ICON = f"{APP_ID}-project.png"
 
-Runner = Callable[[Sequence[str]], object]
+Runner = Callable[[Sequence[str]], bool]
+"""Runs a command and says whether it succeeded."""
 
 
 def data_home(env: Mapping[str, str]) -> Path:
@@ -68,11 +69,16 @@ def _exec_line(entry: Path) -> str | None:
 
 
 def appimage_entry(appimage: Path, env: Mapping[str, str]) -> str | None:
-    """The ID (file name without ``.desktop``) of a user's desktop entry that runs
-    ``appimage``, such as the one Gear Lever writes, or ``None``."""
-    folder = data_home(env) / "applications"
+    """The ID (file name without ``.desktop``) of a desktop entry that runs ``appimage``,
+    such as the one Gear Lever writes, or ``None``. The user's entries come first, then the
+    system's (``$XDG_DATA_DIRS``: AppImageLauncher can integrate system-wide)."""
     target = os.path.realpath(appimage)
-    for entry in sorted(folder.glob("*.desktop")):
+    entries = (
+        entry
+        for folder in data_folders(env)
+        for entry in sorted((folder / "applications").glob("*.desktop"))
+    )
+    for entry in entries:
         line = _exec_line(entry)
         if line is None:
             continue
@@ -86,13 +92,15 @@ def appimage_entry(appimage: Path, env: Mapping[str, str]) -> str | None:
 
 
 def desktop_entry_id(env: Mapping[str, str]) -> str | None:
-    """The desktop entry the app's windows belong to (their Wayland app ID): the packages'
-    entry when installed, else, in an AppImage, an entry that runs it. ``None`` when there
-    is neither, since the portal refuses an ID without an entry."""
-    if installed_entry(env) is not None:
-        return APP_ID
+    """The desktop entry the app's windows belong to (their Wayland app ID). In an AppImage,
+    an entry that runs that AppImage, never the ``.deb``'s or the Flatpak's entry, which
+    would merge their dock icons and launch the other install (review of PR #12);
+    otherwise the packages' entry when installed. ``None`` when there is none, since the
+    portal refuses an ID without an entry."""
     appimage = env.get("APPIMAGE")
-    return appimage_entry(Path(appimage), env) if appimage else None
+    if appimage:
+        return appimage_entry(Path(appimage), env)
+    return APP_ID if installed_entry(env) is not None else None
 
 
 def _copy_if_changed(source: Path, target: Path) -> bool:
@@ -103,8 +111,20 @@ def _copy_if_changed(source: Path, target: Path) -> bool:
     return True
 
 
-def _run_quietly(command: Sequence[str]) -> object:
-    return subprocess.run(command, check=False, capture_output=True, timeout=60)
+def _run_quietly(command: Sequence[str]) -> bool:
+    try:
+        done = subprocess.run(command, check=False, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def _run(run: Runner, command: Sequence[str]) -> bool:
+    """Run ``command``; a runner that raises counts as a failure, so a fallback still runs."""
+    try:
+        return bool(run(command))
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _registered_files(home: Path) -> list[Path]:
@@ -118,7 +138,8 @@ def _registered_files(home: Path) -> list[Path]:
 
 
 def marker_path(env: Mapping[str, str]) -> Path:
-    """Which AppImage registered the file type (JSON: ``{"appimage": path}``)."""
+    """Which AppImage registered the file type, and whether the MIME and application
+    databases were refreshed since (JSON: ``{"appimage": path, "refreshed": bool}``)."""
     return data_home(env) / "rigidforge" / "file-type.json"
 
 
@@ -138,20 +159,27 @@ def _integrated_appimage(env: Mapping[str, str]) -> tuple[Path, Path] | None:
     return Path(appimage), mime
 
 
-def _refresh_databases(home: Path, run: Runner) -> None:
+def _refresh_databases(home: Path, run: Runner) -> bool:
+    """Refresh the MIME database, and the applications' one if that folder exists, with
+    whichever tools are installed. Returns whether no run failed."""
+    ok = True
     if shutil.which("update-mime-database"):
-        run(["update-mime-database", str(home / "mime")])
+        ok = _run(run, ["update-mime-database", str(home / "mime")]) and ok
     applications = home / "applications"
     if applications.is_dir() and shutil.which("update-desktop-database"):
-        run(["update-desktop-database", str(applications)])
+        ok = _run(run, ["update-desktop-database", str(applications)]) and ok
+    return ok
 
 
 def register_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bool:
     """In an AppImage that the user has added to the applications menu (an entry runs
-    ``$APPIMAGE``, such as Gear Lever's), copy its ``.rforge`` MIME type and icons into the
+    ``$APPIMAGE``, such as Gear Lever's): copy its ``.rforge`` MIME type and icons into the
     user's data folder when they differ, record which AppImage did (``marker_path``), and
-    refresh the MIME, application and icon databases. Returns whether anything changed.
-    Otherwise nothing happens: an AppImage that is only run leaves nothing behind."""
+    refresh the MIME and application databases after a copy, or again at a later start if
+    the last refresh failed. Also, at each start, rebuild a GTK icon cache that predates the
+    icons, or mark the theme folder changed so GTK ignores it (``_refresh_icon_cache``).
+    Returns whether any of this was done. Otherwise nothing happens: an AppImage that is
+    only run leaves nothing behind."""
     found = _integrated_appimage(env)
     if found is None:
         return False
@@ -163,13 +191,17 @@ def register_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bo
     for icon in sorted(icons.glob(f"*/mimetypes/{MIME_ICON}")):
         target = home / "icons" / "hicolor" / icon.relative_to(icons)
         changed = _copy_if_changed(icon, target) or changed
+    path = os.path.realpath(appimage)
+    before = _read_marker(env)
+    refreshed = bool(before.get("refreshed")) and before.get("appimage") == path
+    if changed or not refreshed:
+        refreshed = _refresh_databases(home, run)
+        changed = True
+    record = json.dumps({"appimage": path, "refreshed": refreshed}, sort_keys=True)
     marker = marker_path(env)
-    record = json.dumps({"appimage": os.path.realpath(appimage)}, sort_keys=True)
     if not marker.is_file() or marker.read_text(encoding="utf-8") != record:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(record, encoding="utf-8")
-    if changed:
-        _refresh_databases(home, run)
     theme = home / "icons" / "hicolor"
     if _icon_cache_stale(theme):
         _refresh_icon_cache(theme, run)
@@ -195,14 +227,16 @@ def remove_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bool
     return removed
 
 
-def _registered_by(env: Mapping[str, str]) -> Path | None:
+def _read_marker(env: Mapping[str, str]) -> dict[str, object]:
     try:
         data: object = json.loads(marker_path(env).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    appimage = cast(dict[str, object], data).get("appimage")
+        return {}
+    return cast(dict[str, object], data) if isinstance(data, dict) else {}
+
+
+def _registered_by(env: Mapping[str, str]) -> Path | None:
+    appimage = _read_marker(env).get("appimage")
     return Path(appimage) if isinstance(appimage, str) else None
 
 
@@ -223,22 +257,28 @@ def sync_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> str | 
 
 
 def _icon_cache_stale(theme: Path) -> bool:
-    """Whether the theme folder has a GTK icon cache older than one of our icons. GTK trusts
-    a cache that is not older than the theme folder itself, and adding a file to a size
-    folder does not change that, so the cache hides the icon (user report on PR #12)."""
+    """Whether the theme folder has a GTK icon cache that GTK still trusts (it is not older
+    than the folder itself) but that is older than one of our icons. Adding a file to a size
+    folder leaves the theme folder's time alone, so such a cache hides the icon (user report
+    on PR #12). A cache GTK already ignores is not stale: refreshing it would change
+    nothing."""
     cache = theme / "icon-theme.cache"
     if not cache.is_file():
         return False
     built = cache.stat().st_mtime
+    if built < theme.stat().st_mtime:
+        return False
     return any(icon.stat().st_mtime > built for icon in theme.glob(f"*/mimetypes/{MIME_ICON}"))
 
 
 def _refresh_icon_cache(theme: Path, run: Runner, force: bool = False) -> None:
-    """Rebuild the theme's icon cache, or, without the tool, mark the folder changed so GTK
-    ignores the old cache. ``force`` marks it after a removal too, which leaves no newer
-    icon to compare with."""
+    """Rebuild the theme's icon cache with ``gtk-update-icon-cache``, or
+    ``gtk4-update-icon-cache`` where only that exists. When neither is installed, or the run
+    fails, mark the folder changed instead, so GTK ignores the old cache. ``force`` does so
+    after a removal too, which leaves no newer icon to compare with."""
     tool = shutil.which("gtk-update-icon-cache") or shutil.which("gtk4-update-icon-cache")
-    if tool is not None:
-        run([tool, "--force", "--ignore-theme-index", "--quiet", str(theme)])
-    if force or _icon_cache_stale(theme):
+    rebuilt = tool is not None and _run(
+        run, [tool, "--force", "--ignore-theme-index", "--quiet", str(theme)]
+    )
+    if not rebuilt and (force or _icon_cache_stale(theme)):
         os.utime(theme)
