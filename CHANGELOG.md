@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-01)
+
+Projects become single `.rforge` files, and the AppImage now updates itself and integrates with the desktop. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).
+
+### Install
+
+- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.6.0-1.ubuntu-resolute_amd64.deb`.
+- **AppImage**: `chmod +x RigidForge-0.6.0-x86_64.AppImage` and run it. It needs FUSE (`sudo apt install libfuse2t64`), or `APPIMAGE_EXTRACT_AND_RUN=1`. Add it to the menu with Gear Lever or AppImageLauncher, which can also update it from now on.
+- **Flatpak**: `flatpak install --user RigidForge-0.6.0-x86_64.flatpak` (the first time, install Flatpak and add Flathub for its runtime, as described for 0.5.0 below).
+
+### Changes
 
 - **A project is now a single `.rforge` file** ([#9](https://github.com/sgstreet/RigidForge/issues/9)). It holds the model and the CAD copies, and opens in RigidForge on a double-click once the `.deb` or the Flatpak is installed. Your view, crash recovery and caches go in `~/.local/state/rigidforge` and `~/.cache/rigidforge`, and the default export folder is `name-export/` beside the file.
 - Project folders still open and save as folders, for version control. **File > Open Project** opens either kind (a file, or the project folder itself), and **File > Save As** offers both, starting from the project's own name. A folder is never given `.rforge`, even if you type it; folders saved by 0.5.0 (`name.rforge/`) still open, and Save keeps their name.

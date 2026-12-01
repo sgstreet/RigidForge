@@ -2,7 +2,7 @@
 
 RigidForge turns CAD assemblies (STEP) into robot models for simulators. You group parts into rigid **links**, connect the links with **joints** picked straight on the 3D model, check masses and inertia, and export **URDF**, **MJCF** (MuJoCo), **SDF** (Gazebo) and **USD** (Isaac Sim). Each format is written directly from the same model; none is converted from another.
 
-This guide covers version 0.5.0 on Linux.
+This guide covers version 0.6.0 on Linux.
 
 ## Install
 
@@ -10,9 +10,9 @@ Pick one package from the [release page](https://github.com/sgstreet/RigidForge/
 
 | Package | Install | Notes |
 | --- | --- | --- |
-| `.deb` (Ubuntu 26.04) | `sudo apt install ./rigidforge_0.5.0-1.ubuntu-resolute_amd64.deb` | Adds RigidForge to the Activities overview, with its icon. |
-| AppImage | `chmod +x RigidForge-0.5.0-x86_64.AppImage`, then run it | Needs FUSE (`sudo apt install libfuse2t64`), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. It does not add a menu entry by itself: use [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher for that, and the dock then shows RigidForge's icon. Once it is in the menu, it registers the `.rforge` file type for you when it starts; after you remove it, the next RigidForge start removes the file type again, and **Help > Remove .rforge File Type** removes it at once. Updates in place (see below). |
-| Flatpak | `flatpak install --user RigidForge-0.5.0-x86_64.flatpak` | First time only: `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo` (the runtime, freedesktop 26.08, comes from Flathub). Run with `flatpak run io.github.sgstreet.rigidforge`. |
+| `.deb` (Ubuntu 26.04) | `sudo apt install ./rigidforge_0.6.0-1.ubuntu-resolute_amd64.deb` | Adds RigidForge to the Activities overview, with its icon. |
+| AppImage | `chmod +x RigidForge-0.6.0-x86_64.AppImage`, then run it | Needs FUSE (`sudo apt install libfuse2t64`), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. It does not add a menu entry by itself: use [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher for that, and the dock then shows RigidForge's icon. Once it is in the menu, it registers the `.rforge` file type for you when it starts; after you remove it, the next RigidForge start removes the file type again, and **Help > Remove .rforge File Type** removes it at once. Updates in place (see below). |
+| Flatpak | `flatpak install --user RigidForge-0.6.0-x86_64.flatpak` | First time only: `sudo apt install flatpak` and `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo` (the runtime, freedesktop 26.08, comes from Flathub). Run with `flatpak run io.github.sgstreet.rigidforge`. |
 
 **Updating the AppImage.** From the release after 0.5.0, the AppImage knows where its updates come from (the latest GitHub release) and each release has a `.zsync` file beside it, so an update downloads only the blocks that changed. Use [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever), AppImageLauncher, or AppImageUpdate's command line: `appimageupdatetool RigidForge-<version>-x86_64.AppImage` writes the new version beside the old one. RigidForge 0.5.0 has no update information: replace it by hand once.
 
@@ -125,7 +125,7 @@ From a source checkout, `rforge pack` and `rforge unpack` convert between the tw
 
 ## Command line
 
-The `rforge` command works without a window. In 0.5.0 it comes with a source checkout (see the README's "Building from source"), run as `uv run rforge`; the packages install only the app.
+The `rforge` command works without a window. It comes with a source checkout (see the README's "Building from source"), run as `uv run rforge`; the packages install only the app.
 
 ```bash
 uv run rforge build robot.step --out out              # import, save out/robot.rforge, export

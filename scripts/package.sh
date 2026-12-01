@@ -168,6 +168,7 @@ deb_root() {
     for dir in build/rigidforge/*/*/rigidforge-"$VERSION"; do
         [ -d "$dir/usr/share/applications" ] && { echo "$dir"; return; }
     done
+    return 0  # none yet (a fresh build): empty, not a failure that set -e would stop on
 }
 
 DOCKERFILE_STAMP="build/rigidforge/linux/appimage/.rigidforge-dockerfile"
