@@ -192,16 +192,18 @@ def register_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bo
         target = home / "icons" / "hicolor" / icon.relative_to(icons)
         changed = _copy_if_changed(icon, target) or changed
     path = os.path.realpath(appimage)
-    before = _read_marker(env)
+    before = _read_marker(env) or {}  # unreadable: rewritten below
     refreshed = bool(before.get("refreshed")) and before.get("appimage") == path
     if changed or not refreshed:
         refreshed = _refresh_databases(home, run)
         changed = True
-    record = json.dumps({"appimage": path, "refreshed": refreshed}, sort_keys=True)
-    marker = marker_path(env)
-    if not marker.is_file() or marker.read_text(encoding="utf-8") != record:
+    record = {"appimage": path, "refreshed": refreshed}
+    if before != record:
+        marker = marker_path(env)
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(record, encoding="utf-8")
+        tmp = marker.with_name(marker.name + ".tmp")
+        tmp.write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
+        tmp.replace(marker)  # whole or not at all, so a reader never sees half a record
     theme = home / "icons" / "hicolor"
     if _icon_cache_stale(theme):
         _refresh_icon_cache(theme, run)
@@ -227,17 +229,17 @@ def remove_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bool
     return removed
 
 
-def _read_marker(env: Mapping[str, str]) -> dict[str, object]:
-    try:
-        data: object = json.loads(marker_path(env).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+def _read_marker(env: Mapping[str, str]) -> dict[str, object] | None:
+    """The marker's record: ``{}`` when there is none, ``None`` when one is there but cannot
+    be read (half written, say)."""
+    path = marker_path(env)
+    if not path.exists():
         return {}
-    return cast(dict[str, object], data) if isinstance(data, dict) else {}
-
-
-def _registered_by(env: Mapping[str, str]) -> Path | None:
-    appimage = _read_marker(env).get("appimage")
-    return Path(appimage) if isinstance(appimage, str) else None
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return cast(dict[str, object], data) if isinstance(data, dict) else None
 
 
 def sync_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> str | None:
@@ -250,8 +252,15 @@ def sync_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> str | 
         return "registered" if register_file_type(env, run) else None
     if not file_type_registered(env):
         return None
-    appimage = _registered_by(env)
-    if appimage is not None and appimage.is_file() and appimage_entry(appimage, env):
+    record = _read_marker(env)
+    if record is None:
+        return None  # unreadable: keep it; its AppImage rewrites the record when it starts
+    appimage = record.get("appimage")
+    if (
+        isinstance(appimage, str)
+        and Path(appimage).is_file()
+        and appimage_entry(Path(appimage), env)
+    ):
         return None
     return "removed" if remove_file_type(env, run) else None
 

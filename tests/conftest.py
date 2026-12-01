@@ -36,6 +36,9 @@ def _own_cache_key(
 ) -> None:
     """The geometry cache signs entries with a key in the user's cache directory, and
     single-file projects keep extracted assets, caches, locks and workspaces in XDG folders
-    (issue #9): tests get their own, never the user's ``~/.cache`` or ``~/.local/state``."""
+    (issue #9), and the AppImage's file type lives in the user's data folder (PR #12):
+    tests get their own, never the user's ``~/.cache``, ``~/.local/state`` or
+    ``~/.local/share``."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg-cache")))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("xdg-state")))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("xdg-data")))

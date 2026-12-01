@@ -212,7 +212,8 @@ appimage() {
     fi
     # The .rforge file type in the AppDir (PR #12): the desktop entry's MimeType=, which
     # linuxdeploy copies to the AppImage's own entry, and the MIME file and icons, which
-    # the app registers for the user when it runs (rigidforge.app.desktop).
+    # the app registers for the user when it starts from a menu entry that runs it
+    # (rigidforge.app.desktop.sync_file_type).
     [ -d "$APPDIR_BUILD" ] || $BRIEFCASE create linux appimage --no-input
     document_type "$APPDIR_BUILD/usr/share" "$APPDIR_BUILD/$APP_ID.desktop"
     $BRIEFCASE build linux appimage --update --update-requirements --no-input
