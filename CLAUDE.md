@@ -111,7 +111,7 @@ scripts/vm-test.sh user@host  # clean-machine test of all three packages over SS
 
 - Inertia against analytic box, cylinder and sphere.
 - Export round-trips: MJCF loaded in MuJoCo, URDF in yourdfpy, USD with `Usd.Stage.Open`, and `gz sdf -k` when available.
-- Persistence: save/load equality, one golden fixture per schema version (and per container version, `tests/data/golden/container-v<N>`), and byte-identical exports from a loaded project and from the in-memory model. `tests/conftest.py` points `XDG_CACHE_HOME` and `XDG_STATE_HOME` at temporary folders, so tests never touch the user's.
+- Persistence: save/load equality, one golden fixture per schema version (and per container version, `tests/data/golden/container-v<N>`), and byte-identical exports from a loaded project and from the in-memory model. `tests/conftest.py` points `XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` at temporary folders, so tests never touch the user's.
 - Markers skip environment-dependent tests cleanly (`tests/conftest.py`): `gui` needs PySide6, `gazebo` needs `gz` on PATH, `isaac` needs `ISAAC_PATH` or an importable `isaacsim`. Qt tests run headless with `QT_QPA_PLATFORM=offscreen`, where the viewport cannot render: never assert on its pixels, though geometric picking works.
 - Fix a regression with a test that fails before the fix.
 

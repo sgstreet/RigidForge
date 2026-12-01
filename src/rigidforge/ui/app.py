@@ -108,7 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _parser().error(f"not a project file or folder: {project}")
     os.environ.setdefault("QT_QPA_PLATFORMTHEME", PLATFORM_THEME)  # before QApplication
     install_logging_rules()
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
         sync_file_type(os.environ)  # an AppImage's .rforge type: registered, or removed once gone
     set_desktop_file_name()  # before QApplication: the portal registers the app ID then
     existing = QApplication.instance()

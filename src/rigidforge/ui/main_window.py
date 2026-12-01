@@ -553,7 +553,18 @@ class MainWindow(QMainWindow):
     def remove_file_type(self) -> bool:
         """Help > Remove .rforge File Type: undo what an AppImage registered for the user
         (``app.desktop``). Shown only while there is something to remove."""
-        removed = desktop.remove_file_type(os.environ)
+        try:
+            removed = desktop.remove_file_type(os.environ)
+        except OSError as error:  # a file the user cannot delete, say: tell, never crash
+            self.log(f"Could not remove the .rforge file type: {error}")
+            left = "still registered" if desktop.file_type_registered(os.environ) else "gone"
+            self.ask(
+                "Remove .rforge File Type",
+                f"The .rforge file type could not be removed completely:\n\n{error}\n\n"
+                f"Its files are {left}.",
+                ["OK"],
+            )
+            return False
         text = (
             "The .rforge file type and its icons are removed. They come back the next time "
             "RigidForge starts from its menu entry; remove the AppImage (for example in "

@@ -1,6 +1,7 @@
 """The app's desktop entry and an AppImage's .rforge file type (PR #12; issue #6), without
 Qt."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -211,3 +212,16 @@ def test_a_failed_database_refresh_is_retried(tmp_path: Path) -> None:
     assert register_file_type(env, retry) and retry.commands  # tried again
     again = Runs()
     assert not register_file_type(env, again) and not again.commands  # done
+
+
+def test_an_unreadable_record_keeps_the_file_type(tmp_path: Path) -> None:
+    """Review of PR #12: a record that is there but cannot be read (half written, not UTF-8)
+    is not taken as "no AppImage", so the file type stays; the AppImage rewrites it."""
+    env, _appimage = _integrated(tmp_path)
+    assert sync_file_type(env, Runs()) == "registered"
+    other = _env(tmp_path)
+    for junk in (b'{"appimage": "/x', b"\xff\xfe not utf-8"):
+        marker_path(env).write_bytes(junk)
+        assert sync_file_type(other, Runs()) is None and file_type_registered(other)
+        assert register_file_type(env, Runs())  # its AppImage writes a whole record again
+        assert json.loads(marker_path(env).read_text())["refreshed"] is True

@@ -152,3 +152,24 @@ def test_help_removes_the_file_type(
     assert not window.remove_file_type()  # nothing left
     assert "Removed the .rforge file type" in window.log_view.toPlainText()
     window.close()
+
+
+def test_help_tells_when_the_file_type_cannot_be_removed(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #12: a file the user cannot delete is reported, not raised from the
+    menu's slot."""
+    from rigidforge.app import desktop
+
+    def refuse(env: object) -> bool:
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(desktop, "remove_file_type", refuse)
+    window = MainWindow()
+    asked: list[str] = []
+    window.ask = lambda title, text, choices: (asked.append(text), choices[-1])[1]  # type: ignore[method-assign]
+    qtbot.addWidget(window)
+    assert not window.remove_file_type()
+    assert "read-only folder" in asked[0]
+    assert "Could not remove the .rforge file type" in window.log_view.toPlainText()
+    window.close()
