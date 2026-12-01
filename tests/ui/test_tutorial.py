@@ -47,7 +47,9 @@ def test_the_tutorial_builds_the_sample_leg(qtbot: QtBot, tmp_path: Path) -> Non
     script = _script()
     window = MainWindow()
     qtbot.addWidget(window)
-    window.show()
+    # Nothing here looks at the picture, and with software OpenGL (CI) every render of the
+    # 137-part scene costs seconds: the window stays hidden and the viewport never renders.
+    window.viewport.plotter.render = lambda *args, **kwargs: None  # type: ignore[method-assign]
     tutorial = script.Tutorial(
         window,
         project=tmp_path / "hexapod-leg-tutorial",
