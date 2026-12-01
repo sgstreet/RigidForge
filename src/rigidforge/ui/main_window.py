@@ -9,6 +9,7 @@ properties and the validation report recomputed after every edit), and the log.
 """
 
 import math
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from rigidforge.app import collision as collision_view
+from rigidforge.app import desktop
 from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
 from rigidforge.app.joints import JointSpec
@@ -530,12 +532,38 @@ class MainWindow(QMainWindow):
         sample.setToolTip("Copy the hexapod leg sample to your Documents folder and open it")
         sample.triggered.connect(lambda _=False: self.open_sample())
         help_menu.addAction(sample)
+        file_type = QAction("Remove .rforge &File Type", self)
+        file_type.setObjectName("action_remove_file_type")
+        file_type.setToolTip(
+            "Remove the .rforge file type and icons this AppImage registered for you"
+        )
+        file_type.triggered.connect(lambda _=False: self.remove_file_type())
+        help_menu.aboutToShow.connect(
+            lambda: file_type.setVisible(desktop.file_type_registered(os.environ))
+        )
+        file_type.setVisible(desktop.file_type_registered(os.environ))
+        help_menu.addAction(file_type)
         help_menu.addSeparator()
         about = QAction("&About RigidForge", self)
         about.setObjectName("action_about")
         about.triggered.connect(lambda _=False: self.show_about())
         help_menu.addAction(about)
         self._annotate_tooltips()
+
+    def remove_file_type(self) -> bool:
+        """Help > Remove .rforge File Type: undo what an AppImage registered for the user
+        (``app.desktop``). Shown only while there is something to remove."""
+        removed = desktop.remove_file_type(os.environ)
+        text = (
+            "The .rforge file type and its icons are removed. They come back the next time "
+            "RigidForge starts from its menu entry; remove the AppImage (for example in "
+            "Gear Lever) to remove them for good."
+            if removed
+            else "No .rforge file type was registered for you."
+        )
+        self.log("Removed the .rforge file type" if removed else "No .rforge file type to remove")
+        self.ask("Remove .rforge File Type", text, ["OK"])
+        return removed
 
     def _build_status_bar(self) -> None:
         self.progress_bar = QProgressBar()

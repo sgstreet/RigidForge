@@ -23,6 +23,7 @@ NO_KEY = {
     "Clear Recent",
     "About RigidForge",
     "Open Sample Project",
+    "Remove .rforge File Type",  # rare, and only shown for an AppImage (PR #12)
 }
 """Menu actions allowed without a key."""
 

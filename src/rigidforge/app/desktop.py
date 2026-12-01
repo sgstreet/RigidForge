@@ -9,17 +9,20 @@ whose ``Exec=`` runs the AppImage, so that entry is the app's when the AppImage 
 
 The ``.deb`` and the Flatpak also install the ``.rforge`` MIME type and its icons. An
 AppImage carries them in its ``usr/share`` (``scripts/package.sh``), and
-``register_file_type`` copies them into the user's data folder when they differ, so files
-get their type and icon, and rebuilds the user's GTK icon cache when it predates them.
+while a menu entry runs the AppImage, ``sync_file_type`` copies them into the user's data
+folder (rebuilding a GTK icon cache that predates them), and removes them again at a later
+start of any RigidForge once that AppImage or its entry is gone.
 Nothing here imports Qt.
 """
 
+import json
 import os
 import shlex
 import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 APP_ID = "io.github.sgstreet.rigidforge"
 """The bundle ID: the name of the desktop entry the packages install."""
@@ -104,34 +107,119 @@ def _run_quietly(command: Sequence[str]) -> object:
     return subprocess.run(command, check=False, capture_output=True, timeout=60)
 
 
+def _registered_files(home: Path) -> list[Path]:
+    """The file type's files in the user's data folder. Their names carry the app ID and the
+    packages install theirs elsewhere (``/usr/share``, the Flatpak's own folders), so files
+    under these names in the user's folder come from an AppImage."""
+    return [
+        home / "mime" / "packages" / MIME_FILE,
+        *sorted((home / "icons" / "hicolor").glob(f"*/mimetypes/{MIME_ICON}")),
+    ]
+
+
+def marker_path(env: Mapping[str, str]) -> Path:
+    """Which AppImage registered the file type (JSON: ``{"appimage": path}``)."""
+    return data_home(env) / "rigidforge" / "file-type.json"
+
+
+def file_type_registered(env: Mapping[str, str]) -> bool:
+    return any(f.is_file() for f in _registered_files(data_home(env)))
+
+
+def _integrated_appimage(env: Mapping[str, str]) -> tuple[Path, Path] | None:
+    """This AppImage and its MIME file, when it runs from a menu entry the user has (such
+    as Gear Lever's) and carries the file type."""
+    appimage, appdir = env.get("APPIMAGE"), env.get("APPDIR")
+    if not appimage or not appdir:
+        return None
+    mime = Path(appdir) / "usr" / "share" / "mime" / "packages" / MIME_FILE
+    if not mime.is_file() or appimage_entry(Path(appimage), env) is None:
+        return None
+    return Path(appimage), mime
+
+
+def _refresh_databases(home: Path, run: Runner) -> None:
+    if shutil.which("update-mime-database"):
+        run(["update-mime-database", str(home / "mime")])
+    applications = home / "applications"
+    if applications.is_dir() and shutil.which("update-desktop-database"):
+        run(["update-desktop-database", str(applications)])
+
+
 def register_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bool:
-    """In an AppImage (``$APPIMAGE`` and ``$APPDIR`` set), copy its ``.rforge`` MIME type
-    and icons into the user's data folder when they differ, and refresh the MIME and
-    application databases. Returns whether anything changed. Outside an AppImage, or for
-    an AppImage without them, nothing happens."""
-    if not env.get("APPIMAGE") or not env.get("APPDIR"):
+    """In an AppImage that the user has added to the applications menu (an entry runs
+    ``$APPIMAGE``, such as Gear Lever's), copy its ``.rforge`` MIME type and icons into the
+    user's data folder when they differ, record which AppImage did (``marker_path``), and
+    refresh the MIME, application and icon databases. Returns whether anything changed.
+    Otherwise nothing happens: an AppImage that is only run leaves nothing behind."""
+    found = _integrated_appimage(env)
+    if found is None:
         return False
-    share = Path(env["APPDIR"]) / "usr" / "share"
-    mime = share / "mime" / "packages" / MIME_FILE
-    if not mime.is_file():
-        return False
+    appimage, mime = found
+    share = mime.parents[2]
     home = data_home(env)
     changed = _copy_if_changed(mime, home / "mime" / "packages" / MIME_FILE)
     icons = share / "icons" / "hicolor"
     for icon in sorted(icons.glob(f"*/mimetypes/{MIME_ICON}")):
         target = home / "icons" / "hicolor" / icon.relative_to(icons)
         changed = _copy_if_changed(icon, target) or changed
+    marker = marker_path(env)
+    record = json.dumps({"appimage": os.path.realpath(appimage)}, sort_keys=True)
+    if not marker.is_file() or marker.read_text(encoding="utf-8") != record:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(record, encoding="utf-8")
     if changed:
-        if shutil.which("update-mime-database"):
-            run(["update-mime-database", str(home / "mime")])
-        applications = home / "applications"
-        if applications.is_dir() and shutil.which("update-desktop-database"):
-            run(["update-desktop-database", str(applications)])
+        _refresh_databases(home, run)
     theme = home / "icons" / "hicolor"
     if _icon_cache_stale(theme):
         _refresh_icon_cache(theme, run)
         changed = True
     return changed
+
+
+def remove_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> bool:
+    """Remove the file type's MIME file, icons and marker from the user's data folder, and
+    refresh the databases. Returns whether there was anything to remove."""
+    home = data_home(env)
+    removed = False
+    for path in _registered_files(home):
+        if path.is_file():
+            path.unlink()
+            removed = True
+    marker_path(env).unlink(missing_ok=True)
+    if removed:
+        _refresh_databases(home, run)
+        theme = home / "icons" / "hicolor"
+        if (theme / "icon-theme.cache").is_file():
+            _refresh_icon_cache(theme, run, force=True)
+    return removed
+
+
+def _registered_by(env: Mapping[str, str]) -> Path | None:
+    try:
+        data: object = json.loads(marker_path(env).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    appimage = cast(dict[str, object], data).get("appimage")
+    return Path(appimage) if isinstance(appimage, str) else None
+
+
+def sync_file_type(env: Mapping[str, str], run: Runner = _run_quietly) -> str | None:
+    """At start-up, from any RigidForge: register the file type from this AppImage if the
+    user has it in the applications menu, else remove one an AppImage registered that is
+    no longer there (its file or its menu entry gone: Gear Lever removed it), since
+    nothing of RigidForge's runs when an AppImage is removed (user request on PR #12).
+    Returns "registered", "removed" or ``None``."""
+    if _integrated_appimage(env) is not None:
+        return "registered" if register_file_type(env, run) else None
+    if not file_type_registered(env):
+        return None
+    appimage = _registered_by(env)
+    if appimage is not None and appimage.is_file() and appimage_entry(appimage, env):
+        return None
+    return "removed" if remove_file_type(env, run) else None
 
 
 def _icon_cache_stale(theme: Path) -> bool:
@@ -145,11 +233,12 @@ def _icon_cache_stale(theme: Path) -> bool:
     return any(icon.stat().st_mtime > built for icon in theme.glob(f"*/mimetypes/{MIME_ICON}"))
 
 
-def _refresh_icon_cache(theme: Path, run: Runner) -> None:
+def _refresh_icon_cache(theme: Path, run: Runner, force: bool = False) -> None:
     """Rebuild the theme's icon cache, or, without the tool, mark the folder changed so GTK
-    ignores the old cache."""
+    ignores the old cache. ``force`` marks it after a removal too, which leaves no newer
+    icon to compare with."""
     tool = shutil.which("gtk-update-icon-cache") or shutil.which("gtk4-update-icon-cache")
     if tool is not None:
         run([tool, "--force", "--ignore-theme-index", "--quiet", str(theme)])
-    if _icon_cache_stale(theme):
+    if force or _icon_cache_stale(theme):
         os.utime(theme)
