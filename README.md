@@ -41,19 +41,19 @@ Each format is written directly from one model, so none of them inherits another
 
 ## Install
 
-RigidForge 0.6.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a package from the [releases page](https://github.com/sgstreet/RigidForge/releases):
+RigidForge 0.6.1 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a package from the [releases page](https://github.com/sgstreet/RigidForge/releases):
 
 - **`.deb`** (Ubuntu 26.04):
 
   ```bash
-  sudo apt install ./rigidforge_0.6.0-1.ubuntu-resolute_amd64.deb
+  sudo apt install ./rigidforge_0.6.1-1.ubuntu-resolute_amd64.deb
   ```
 
 - **AppImage** (needs FUSE: `sudo apt install libfuse2t64`):
 
   ```bash
-  chmod +x RigidForge-0.6.0-x86_64.AppImage
-  ./RigidForge-0.6.0-x86_64.AppImage
+  chmod +x RigidForge-0.6.1-x86_64.AppImage
+  ./RigidForge-0.6.1-x86_64.AppImage
   ```
 
   Later releases update in place with Gear Lever, AppImageLauncher or AppImageUpdate (`appimageupdatetool`), downloading only what changed ([user guide](doc/user-guide.md#install)).
@@ -63,7 +63,7 @@ RigidForge 0.6.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a
   ```bash
   sudo apt install flatpak
   flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-  flatpak install --user RigidForge-0.6.0-x86_64.flatpak
+  flatpak install --user RigidForge-0.6.1-x86_64.flatpak
   flatpak run io.github.sgstreet.rigidforge
   ```
 

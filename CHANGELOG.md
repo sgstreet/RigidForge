@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-01)
+
+Documentation: screenshots and a step-by-step tutorial. No change to the app. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).
+
+### Install
+
+- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.6.1-1.ubuntu-resolute_amd64.deb`.
+- **AppImage**: `chmod +x RigidForge-0.6.1-x86_64.AppImage` and run it. It needs FUSE (`sudo apt install libfuse2t64`), or `APPIMAGE_EXTRACT_AND_RUN=1`. Add it to the menu with Gear Lever or AppImageLauncher, which can also update it.
+- **Flatpak**: `flatpak install --user RigidForge-0.6.1-x86_64.flatpak` (the first time, install Flatpak and add Flathub for its runtime, as described for 0.5.0 below).
+
+### Changes
 
 - **Screenshots and a tutorial** ([#10](https://github.com/sgstreet/RigidForge/issues/10)): the README and the user guide show the window, the joint dialog, the joint sliders, mass properties, collision shapes, the export dialog and the re-import report. The new [tutorial](https://github.com/sgstreet/RigidForge/blob/main/doc/tutorial.md) builds the hexapod leg from its CAD (four STEP files), with a picture at each step, and ends with it in MuJoCo.
 
