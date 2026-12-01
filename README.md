@@ -11,6 +11,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MPL--2.0-blue" alt="Licence: MPL-2.0"></a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/images/main-window-dark.png">
+    <img src="doc/images/main-window.png" alt="The RigidForge window with the hexapod leg sample open: the project tree, the 3D view, the Properties panel and the Validation tab" width="900">
+  </picture>
+</p>
+
 RigidForge is a desktop app that turns a STEP assembly into a simulation-ready robot. Group the parts into rigid links, connect the links with joints by clicking on the 3D model, check the masses and inertia, and export the same robot to:
 
 | Format | Simulator |
@@ -66,7 +73,7 @@ RigidForge 0.6.0 runs on Linux (tested on Ubuntu 26.04 with Wayland). Download a
 2. Move the sliders in the **Joints** tab to pose the leg, and look at each link's mass in the **Physics** tab.
 3. Choose **File > Export** and write all four formats.
 
-To build your own: **File > Import STEP**, select parts and **Make Link from Selection** (Ctrl+L), give them a material, then **Add Joint** (Ctrl+J) and click the parent and child sides. The [user guide](doc/user-guide.md) walks through every step.
+To build your own: **File > Import STEP**, select parts and **Make Link from Selection** (Ctrl+L), give them a material, then **Add Joint** (Ctrl+J) and click the parent and child sides. The [tutorial](doc/tutorial.md) builds that hexapod leg from its CAD, step by step with pictures, and ends with it falling under gravity in MuJoCo; the [user guide](doc/user-guide.md) describes every panel.
 
 ## Building from source
 
@@ -85,6 +92,7 @@ uv run pytest                             # the tests
 
 ## Documentation
 
+- [Tutorial: build the hexapod leg](doc/tutorial.md)
 - [User guide](doc/user-guide.md)
 - [Changelog](CHANGELOG.md)
 - [Design document](doc/rigid-forge-software-stack.md): architecture, file format and the reasons behind each choice

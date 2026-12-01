@@ -1,0 +1,8 @@
+# The GUI scripts (screenshots.py, tutorial_leg.py) drive the main window, so they may import
+# PySide6 like ui/ and the GUI tests do. This replaces the root banned-api table, keeping only
+# the PyQt bans.
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"PyQt5".msg = "PySide6 only: never use PyQt (use Signal/Slot, not pyqtSignal)."
+"PyQt6".msg = "PySide6 only: never use PyQt (use Signal/Slot, not pyqtSignal)."

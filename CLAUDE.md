@@ -11,7 +11,7 @@ RigidForge is a desktop app (PySide6 + VTK) that builds robot models from CAD (S
 | Document | Holds | Keep it current by |
 | --- | --- | --- |
 | `doc/rigid-forge-software-stack.md` | **The authority**: stack and versions, architecture, the file format, every settled decision and spike finding, open items (section 8). | Reading the relevant section before building, and updating it in the same change when a decision changes. |
-| `doc/user-guide.md`, `README.md` | What users see: install, workflow, menus, settings. | Updating them when a user-visible behaviour changes. |
+| `doc/user-guide.md`, `doc/tutorial.md`, `README.md` | What users see: install, workflow, menus, settings, and the hexapod-leg tutorial (its steps are run by `scripts/tutorial_leg.py` and `tests/ui/test_tutorial.py`, so a UI change that breaks them shows up). | Updating them when a user-visible behaviour changes; redoing `doc/images/` (below) when the UI looks different. |
 | `CHANGELOG.md` | Release notes. | An "Unreleased" entry for each user-visible change. |
 | `doc/milestones.md`, `doc/milestone-progress.md` | The plan and the `/milestone-step` loop's state, GUI checklists and run log. | The workflow below. |
 | `doc/claude-md-2026-11-29.md` | This file as it was through M4, with its dated history. | Nothing: an archive. |
@@ -93,6 +93,7 @@ uv run rforge-gui [path/to/project.rforge]   # the GUI
 uv run rforge --help                     # the command line: build, export, validate, licences
 uv run python scripts/make_sample.py     # rebuild the shipped sample project
 uv run python scripts/benchmark.py 100 50   # stage timings on a 5000-part assembly
+uv run python scripts/screenshots.py     # redo doc/images in a desktop session (needs OpenGL; not Xvfb); look at the PNGs after
 ```
 
 Packages (Briefcase 0.4.7 on the system Python; design doc section 6 item 17 and section 7). Output goes to `dist/`; `build/`, `logs/` and `.briefcase/` are gitignored.

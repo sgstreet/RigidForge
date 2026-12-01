@@ -2,7 +2,7 @@
 
 RigidForge turns CAD assemblies (STEP) into robot models for simulators. You group parts into rigid **links**, connect the links with **joints** picked straight on the 3D model, check masses and inertia, and export **URDF**, **MJCF** (MuJoCo), **SDF** (Gazebo) and **USD** (Isaac Sim). Each format is written directly from the same model; none is converted from another.
 
-This guide covers version 0.6.0 on Linux.
+This guide covers version 0.6.0 on Linux. To build a robot from CAD with every step shown, follow the [tutorial](tutorial.md).
 
 ## Install
 
@@ -22,6 +22,8 @@ The Flatpak can read and write your home folder and drives mounted under `/media
 
 Choose **Help > Open Sample Project**. RigidForge copies a hexapod leg to `hexapod-leg.rforge` in your Documents folder (your home folder if you have none) and opens the copy, so you can change it freely. If a copy is already there, it asks whether to open that copy or make a new one; it never overwrites your copy.
 
+![The main window with the sample open](images/main-window.png)
+
 The leg has four links (a base and the coxa, femur and tibia), three Dynamixel XL330 servos and three revolute joints. Try:
 
 - clicking parts in the viewport or the **Project** tree;
@@ -29,6 +31,8 @@ The leg has four links (a base and the coxa, femur and tibia), three Dynamixel X
 - the **Physics** tab: each link's mass, centre of mass and inertia;
 - **View > Show Mass Properties** (M): centres of mass and inertia ellipsoids;
 - **File > Export** (Ctrl+E): write all four formats.
+
+![The Joints tab posing the leg](images/joint-sliders.png)
 
 ## The window
 
@@ -61,6 +65,8 @@ Select a part or a link and choose its mass source in **Properties**:
 
 **Override mass properties** sets a known mass, centre of mass and inertia directly, for example from a datasheet. The **Physics** tab shows the results; the inertia is always about the centre of mass.
 
+![The Physics tab, with a link's centre of mass and inertia ellipsoid in the view](images/physics-mass.png)
+
 ### 4. Joint origins (optional)
 
 A joint origin is a named frame on a link that joints can be built from, like Fusion 360's joint origins. **Edit > Add Joint Origin** (Ctrl+Shift+J), then click a face: it snaps to the face's centre, a hole's axis or a shaft's axis. **Add Joint Origin Between Faces** (Ctrl+Alt+J) places one midway between two parallel faces. Turn and shift it in **Properties**; joints built on it follow. **View > Show Joint Origins** (J) shows them.
@@ -69,15 +75,21 @@ A joint origin is a named frame on a link that joints can be built from, like Fu
 
 **Edit > Add Joint** (Ctrl+J), then click the parent side and the child side. Each side can be a face (flat faces meet face to face, round ones line up on their axis), a joint origin, or a link origin (**View > Show Link Origins**, O). A link origin you pick becomes a joint origin at the link's frame, so it shows with the other joint origins. A dialog previews the result and sets the type (fixed, revolute, continuous or prismatic), the axis, the limits, and a flip, turn or offset. Esc cancels.
 
+![The Add Joint dialog, with the joint previewed in the view](images/tutorial-joint-dialog.png)
+
 Each link has at most one parent joint: the model is a tree. To close a loop (a four-bar linkage, for example), select two joint origins on different links and choose **Add Loop Constraint** (Ctrl+Alt+L). MJCF, SDF and USD keep loop constraints; URDF cannot.
 
 ### 6. Collision shapes
 
 Each part has a collision shape in **Properties**: a **convex hull** (the default for new parts), **convex pieces** (an approximate convex decomposition with a threshold), or the **mesh** itself. Hulls and pieces are computed when you export, or when you press **Compute**. **View > Show Collision Shapes** (C) draws them see-through. Computed hulls and pieces are derived data, so they are not saved in the project and computing them does not ask you to save: they are kept in a cache (`~/.cache/rigidforge/projects/`, or `cache/` inside a project folder) and come back when you reopen the project. Only the shape you choose and its threshold are saved; on another machine, or after the cache is cleared, they are computed again.
 
+![Collision hulls drawn over the leg](images/collision-shapes.png)
+
 ### 7. Check and export
 
 The **Validation** tab lists errors (which stop an export) and warnings. Select a row to select the item it is about. Then **File > Export** (Ctrl+E): tick the formats, choose whether to write meshes and how fine, and the folder (by default `export/` inside the project).
+
+![The Export dialog](images/export-dialog.png)
 
 | Format | For | Notes |
 | --- | --- | --- |
@@ -89,6 +101,8 @@ The **Validation** tab lists errors (which stop an export) and warnings. Select 
 ### Changed CAD
 
 If a STEP file changes, select its parts and choose **File > Re-import Source File** (Ctrl+Shift+I) to pick the new file, or **Refresh From Source File** (Ctrl+Alt+I) to re-read it from where it was imported. Links, joints and settings are kept; a report lists the parts that moved, changed, were removed or were added.
+
+![The re-import report for a tibia file whose foot moved 10 mm](images/reimport-report.png)
 
 ## Project files
 

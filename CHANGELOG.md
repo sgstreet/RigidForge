@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Screenshots and a tutorial** ([#10](https://github.com/sgstreet/RigidForge/issues/10)): the README and the user guide show the window, the joint dialog, the joint sliders, mass properties, collision shapes, the export dialog and the re-import report. The new [tutorial](https://github.com/sgstreet/RigidForge/blob/main/doc/tutorial.md) builds the hexapod leg from its CAD (four STEP files), with a picture at each step, and ends with it in MuJoCo.
+
 ## 0.6.0 (2026-12-01)
 
 Projects become single `.rforge` files, and the AppImage now updates itself and integrates with the desktop. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).
