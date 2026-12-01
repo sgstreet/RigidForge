@@ -1,5 +1,6 @@
 """Icon, splash screen and About box (M4 task 7), headless (pixels are not checked)."""
 
+import os
 import time
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -130,3 +131,24 @@ def test_a_click_on_the_splash_or_no_splash_shows_the_window_at_once(qtbot: QtBo
     other = MainWindow()
     qtbot.addWidget(other)
     assert branding.finish_splash(other, 30.0) == 0.0 and other.isVisible()  # no splash
+
+
+def test_help_removes_the_file_type(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Help > Remove .rforge File Type (PR #12), shown only while there is one to remove."""
+    from rigidforge.app.desktop import MIME_FILE, file_type_registered
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    window = MainWindow()
+    qtbot.addWidget(window)
+    action = window.findChild(QAction, "action_remove_file_type")
+    assert isinstance(action, QAction) and not action.isVisible()
+    mime = tmp_path / "home" / "mime" / "packages" / MIME_FILE
+    mime.parent.mkdir(parents=True)
+    mime.write_text("<mime-info/>")
+    assert file_type_registered(dict(os.environ))
+    assert window.remove_file_type() and not mime.exists()
+    assert not window.remove_file_type()  # nothing left
+    assert "Removed the .rforge file type" in window.log_view.toPlainText()
+    window.close()

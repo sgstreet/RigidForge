@@ -12,7 +12,7 @@
 - All file dialogs are now RigidForge's own, so they look the same everywhere. The Flatpak can also reach drives under `/media`, `/run/media` and `/mnt`.
 - After **Save As**, File > Export defaults to the new project's export folder, not the old project's.
 - **AppImage updates** (sgstreet/RigidForge#7): the AppImage carries update information, and each release has a `.zsync` file beside it, so Gear Lever, AppImageUpdate or AppImageLauncher can update it in place, downloading only the blocks that changed. 0.5.0 has no update information: replace it by hand once.
-- **AppImage desktop integration:** with Gear Lever (or another tool that adds the AppImage to the applications menu), the dock shows RigidForge's icon, and `.rforge` files get their type and icon and open in RigidForge.
+- **AppImage desktop integration:** with Gear Lever (or another tool that adds the AppImage to the applications menu), the dock shows RigidForge's icon, and `.rforge` files get their type and icon and open in RigidForge. Removing the AppImage removes the file type again the next time any RigidForge starts, and **Help > Remove .rforge File Type** removes it at once.
 
 ## 0.5.0 (2026-11-29)
 
