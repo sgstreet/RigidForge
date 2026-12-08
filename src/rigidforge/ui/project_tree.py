@@ -24,9 +24,24 @@ only because their link is hidden are drawn greyed.
 from pathlib import Path
 from uuid import UUID
 
-from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QModelIndex, Qt
-from PySide6.QtGui import QIcon, QPalette, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyle, QTreeView, QWidget
+from PySide6.QtCore import (
+    QEvent,
+    QItemSelection,
+    QItemSelectionModel,
+    QModelIndex,
+    QPoint,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QIcon, QMouseEvent, QPalette, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QStyle,
+    QStyleOptionViewItem,
+    QTreeView,
+    QWidget,
+)
 
 from rigidforge.app.text import cad_material_text
 from rigidforge.core.model import Link, Part
@@ -52,6 +67,10 @@ GROUP_LOOPS = "loops"
 
 
 class ProjectTree(QTreeView):
+    row_clicked = Signal(QModelIndex)
+    """A click on a row, but not on its visibility checkbox (PR 19 review: ticking a link's
+    checkbox while making a joint must not pick the link as a side)."""
+
     def __init__(
         self,
         document: ProjectDocument,
@@ -79,6 +98,7 @@ class ProjectTree(QTreeView):
         self._collapsed: set[str] = set()
         self._expanded: set[str] = set()
         self._syncing = False
+        self._release_pos: QPoint | None = None
         selection_model = self.selectionModel()
         selection_model.selectionChanged.connect(self._on_rows_selected)
         self.collapsed.connect(lambda index: self._remember(index, collapsed=True))
@@ -87,7 +107,31 @@ class ProjectTree(QTreeView):
         selection.changed.connect(self._select_ids)
         self.view_state.changed.connect(self._refresh_checks)
         self._model.itemChanged.connect(self._on_item_changed)
+        self.clicked.connect(self._on_clicked)
         self.rebuild()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        # Qt's clicked signal does not say where in the row the click was: keep it.
+        self._release_pos = event.position().toPoint()
+        super().mouseReleaseEvent(event)
+
+    def _on_clicked(self, index: QModelIndex) -> None:
+        pos = self._release_pos
+        if pos is None or not self.on_check_indicator(index, pos):
+            self.row_clicked.emit(index)
+
+    def on_check_indicator(self, index: QModelIndex, pos: QPoint) -> bool:
+        """Whether ``pos`` (viewport coordinates) is on the checkbox of the row ``index``."""
+        if not index.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+            return False
+        option = QStyleOptionViewItem()
+        self.initViewItemOption(option)
+        option.rect = self.visualRect(index)
+        option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+        rect = self.style().subElementRect(
+            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, self
+        )
+        return rect.contains(pos)
 
     def changeEvent(self, event: QEvent) -> None:
         """The desktop switched light/dark: greyed rows take the new palette's grey (shown
