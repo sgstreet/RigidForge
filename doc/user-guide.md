@@ -80,7 +80,7 @@ A joint origin is a named frame on a link that joints can be built from, like Fu
 
 ![The Add Joint dialog, with the joint previewed in the view](images/tutorial-joint-dialog.png)
 
-**View > Show Joint Lengths** (L) draws a line between the frames of each link's parent joint and each of its child joints, labelled with the straight-line distance in millimetres, to check link lengths against CAD or to use in kinematics. The lines follow the joint sliders, and the root and leaf links, which have only one joint, have none.
+**View > Show Joint Lengths** (L) draws a line between the frames of each link's parent joint and each of its child joints, labelled with the straight-line distance in millimetres, to check link lengths against CAD or to use in kinematics. The lines follow the joint sliders; a link with no parent joint (the root) or no child joints (a leaf) has none.
 
 Each link has at most one parent joint: the model is a tree. To close a loop (a four-bar linkage, for example), select two joint origins on different links and choose **Add Loop Constraint** (Ctrl+Alt+L). MJCF, SDF and USD keep loop constraints; URDF cannot.
 

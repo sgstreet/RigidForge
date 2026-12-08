@@ -94,6 +94,7 @@ from rigidforge.ui.file_dialogs import (
 from rigidforge.ui.joint_dialog import JointDialog
 from rigidforge.ui.joint_sliders import JointSliders
 from rigidforge.ui.materials_dialog import MaterialsDialog
+from rigidforge.ui.menus import popup
 from rigidforge.ui.physics_panel import PhysicsPanel
 from rigidforge.ui.project_files import ProjectFiles
 from rigidforge.ui.project_tree import (
@@ -140,6 +141,15 @@ APP_NAME = "RigidForge"
 
 
 STEP_FILTER = "STEP files (*.step *.stp *.STEP *.STP);;All files (*)"
+
+
+def _row_uuid(value: object) -> UUID | None:
+    """A tree row's item id, or ``None`` for a row whose id is a key rather than a UUID:
+    headings, and file and sub-assembly rows (PR 19 review)."""
+    try:
+        return UUID(str(value)) if value is not None else None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -263,7 +273,7 @@ class MainWindow(QMainWindow):
         self.tree = ProjectTree(self.document, self.selection, self.view_state)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
-        self.tree.clicked.connect(self._tree_clicked)
+        self.tree.row_clicked.connect(self._tree_clicked)
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
         self.files = ProjectFiles(self)
         self.exporter = Exporter(self)
@@ -727,7 +737,7 @@ class MainWindow(QMainWindow):
             # menu, for adding to it and hiding or showing all of it (user report).
             self.selection.clear()
             menu = self.group_menu(str(index.data(ID_ROLE)))
-            menu.popup(self.tree.viewport().mapToGlobal(position))
+            popup(menu, self.tree.viewport().mapToGlobal(position))
             return
         if not index.isValid():  # empty space: what does not need a selection
             self.selection.clear()
@@ -742,7 +752,7 @@ class MainWindow(QMainWindow):
             )
             self.tree.setCurrentIndex(index)
         menu = self.context_menu("tree")
-        menu.popup(self.tree.viewport().mapToGlobal(position))
+        popup(menu, self.tree.viewport().mapToGlobal(position))
 
     def _viewport_menu(self, pick: object) -> None:
         """Right click in the viewport: select the part or origin under the cursor (unless
@@ -751,7 +761,7 @@ class MainWindow(QMainWindow):
         if self.joint_mode or self.origin_mode is not None:
             menu = QMenu(self)
             menu.addAction(self.cancel_joint_action)
-            menu.popup(QCursor.pos())
+            popup(menu, QCursor.pos())
             return
         if isinstance(pick, OriginPick):
             if pick.origin_id not in self.selection.ids:
@@ -764,7 +774,7 @@ class MainWindow(QMainWindow):
                 self.selection.set({pick.part_id})
         else:
             self.selection.clear()
-        self.context_menu("viewport").popup(QCursor.pos())
+        popup(self.context_menu("viewport"), QCursor.pos())
 
     def _selected_part_ids(self) -> set[UUID]:
         """Parts selected directly or through a selected link."""
@@ -1151,6 +1161,7 @@ class MainWindow(QMainWindow):
         self.selection.prune(self.document.all_ids())
         self.view_state.prune(self.document.all_ids())
         self._on_view_state_changed()
+        self._update_always_links()
         self._update_link_origins()
         self._sync_joint_origins()
         self._on_selection_changed(self.selection.ids)  # names in the status bar may change
@@ -1430,6 +1441,12 @@ class MainWindow(QMainWindow):
             self._isolation = self.view_state.hidden
             self._update_visibility_actions()
 
+    def _update_always_links(self) -> None:
+        """While making a joint, empty links' origins are drawn (and pickable) even with link
+        origins hidden (issue 16); kept current as edits run (PR 19 review)."""
+        model = self.document.model
+        self.viewport.set_always_links(empty_links(model) if self.joint_mode else ())
+
     def _update_link_origins(self) -> None:
         """Link frames for the origin triads: links not hidden; selected ones thicker."""
         hidden = self.view_state.hidden
@@ -1493,7 +1510,7 @@ class MainWindow(QMainWindow):
         self.joint_mode = on
         self._mate_parent = None
         # An empty link has only its origin to pick: draw it even with O off (issue 16).
-        self.viewport.set_always_links(empty_links(self.document.model) if on else ())
+        self._update_always_links()
         self.cancel_joint_action.setEnabled(on or self.origin_mode is not None)
         self._update_hover()
 
@@ -1555,9 +1572,7 @@ class MainWindow(QMainWindow):
         stands for its link origin; issue 16), as if clicked in the view."""
         if not self.joint_mode:
             return
-        value = index.data(ID_ROLE)
-        heading = index.data(KIND_ROLE) == "group"  # its id is a key, not a UUID
-        item = UUID(str(value)) if value is not None and not heading else None
+        item = _row_uuid(index.data(ID_ROLE))
         side = tree_side(self.document, item) if item is not None else None
         if not isinstance(side, MatePick):
             self.log(f"Add joint: {side or NOT_A_TREE_SIDE}")

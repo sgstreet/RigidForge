@@ -456,3 +456,73 @@ def test_an_empty_link_is_jointed_from_the_tree(
     # outside joint mode, a tree click only selects
     window._tree_clicked(row(tool))  # type: ignore[arg-type]
     assert len(calls) == 1
+
+
+def test_tree_picks_ignore_file_rows_and_checkboxes(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PR 19 review: while making a joint, a file or sub-assembly row is not a side (it used
+    to raise), a click on a row's checkbox only hides or shows it, and an empty link added
+    meanwhile has its origin drawn."""
+    from PySide6.QtCore import QModelIndex, QPoint
+    from PySide6.QtTest import QTest
+
+    from rigidforge.ui.project_tree import ASSEMBLY, ID_ROLE, KIND_ROLE
+
+    window = _window(qtbot)
+    tree = window.tree
+    model = tree.model()
+    tree.expandAll()
+    calls: list[object] = []
+    monkeypatch.setattr(window, "_joint_click", lambda pick: calls.append(pick))
+    window.start_joint()
+
+    def rows(parent: QModelIndex) -> list[QModelIndex]:
+        found = []
+        for r in range(model.rowCount(parent)):
+            index = model.index(r, 0, parent)
+            found += [index, *rows(index)]
+        return found
+
+    files = [i for i in rows(QModelIndex()) if i.data(KIND_ROLE) == ASSEMBLY]
+    assert files
+    window._tree_clicked(files[0])  # a key such as link:<uuid>:file:<sha>:xl330-Body.step
+    assert not calls and window.joint_mode
+
+    link = window.document.model.links[0].id
+    (index,) = [i for i in rows(QModelIndex()) if i.data(ID_ROLE) == str(link)]
+    tree.scrollTo(index)
+    rect = tree.visualRect(index)
+    box = next(
+        QPoint(x, rect.center().y())
+        for x in range(rect.left(), rect.right())
+        if tree.on_check_indicator(index, QPoint(x, rect.center().y()))
+    )
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=box)
+    assert link in window.view_state.hidden and not calls  # hidden, not picked
+    text = QPoint(rect.right() - 2, rect.center().y())
+    assert not tree.on_check_indicator(index, text)
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=text)
+    assert len(calls) == 1
+
+    tool = window.edit_actions.do_add_link()
+    assert tool is not None and window.joint_mode
+    assert tool in window.viewport.link_spheres
+    window.document.undo_stack.undo()
+    assert tool not in window.viewport.link_spheres
+
+
+def test_right_click_menus_are_deleted_when_closed(qtbot: QtBot) -> None:
+    """PR 19 review: a menu built for one right click goes once it closes."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint
+
+    from rigidforge.ui.menus import popup
+
+    window = _window(qtbot)
+    menu = window.context_menu("tree")
+    popup(menu, QPoint(0, 0))
+    menu.hide()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert not shiboken6.isValid(menu)
+    assert window.edit_actions.add_link.parent() is not None  # shared actions survive

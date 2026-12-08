@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from rigidforge.app.physics_view import Group, Row, copy_all_text, physics_groups, selected_link
 from rigidforge.physics.live import ModelMass
 from rigidforge.ui.document import ProjectDocument
+from rigidforge.ui.menus import popup
 from rigidforge.ui.selection import SelectionModel
 
 
@@ -51,7 +52,7 @@ class PhysicsPanel(QScrollArea):
         self.rows: dict[str, Row] = {}
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(
-            lambda pos: self.context_menu(None).popup(self.mapToGlobal(pos))
+            lambda pos: popup(self.context_menu(None), self.mapToGlobal(pos))
         )
         self.refresh()
 
@@ -99,7 +100,7 @@ class PhysicsPanel(QScrollArea):
         self.rows[row.key] = row
 
     def _value_menu(self, key: str, label: QLabel, pos: QPoint) -> None:
-        self.context_menu(key).popup(label.mapToGlobal(pos))
+        popup(self.context_menu(key), label.mapToGlobal(pos))
 
     def context_menu(self, key: str | None) -> QMenu:
         """Copy Value (for the row ``key``, if any) and Copy All."""
