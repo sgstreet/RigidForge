@@ -193,6 +193,13 @@ class SettingsDialog(QDialog):
         self.density.setDecimals(1)
         self.density.setObjectName("settings_density")
         form.addRow("Default density", self.density)
+        self.copy_matching_mass = QCheckBox("Copy mass settings to matching parts")
+        self.copy_matching_mass.setObjectName("settings_copy_matching_mass")
+        self.copy_matching_mass.setToolTip(
+            "When parts are put in a link, each part with no mass setting takes the one of "
+            "parts with the same name and geometry (a servo repeated in every leg)"
+        )
+        form.addRow("", self.copy_matching_mass)
         note = QLabel(
             "New joints start with these limits, and so does a joint whose type changes "
             "(it keeps its own effort and velocity limits). A part switched to Density "
@@ -331,6 +338,7 @@ class SettingsDialog(QDialog):
         self.effort.setValue(joints.effort)
         self.velocity.setValue(joints.velocity)
         self.density.setValue(settings.density)
+        self.copy_matching_mass.setChecked(settings.copy_matching_mass)
         self.workers.setValue(settings.workers)
         self.recent.setValue(settings.recent_count)
         self.look.setCurrentIndex(max(0, self.look.findData(settings.look)))
@@ -374,6 +382,7 @@ class SettingsDialog(QDialog):
             export_urdf_visual_format=self.urdf_mesh.currentData(),
             joints=joints,
             density=self.density.value(),
+            copy_matching_mass=self.copy_matching_mass.isChecked(),
             workers=self.workers.value(),
             recent_count=self.recent.value(),
             look=self.look.currentData(),

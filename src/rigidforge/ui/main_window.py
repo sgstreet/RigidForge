@@ -676,6 +676,7 @@ class MainWindow(QMainWindow):
         self.files.set_autosave_interval(settings.autosave_seconds)
         self.properties.joint_defaults = settings.joints
         self.properties.default_density = settings.density
+        self.edit_actions.copy_matching_mass = settings.copy_matching_mass
         self.worker.set_max_workers(settings.workers)
         app = QApplication.instance()
         if isinstance(app, QApplication):

@@ -235,6 +235,70 @@ def assign_parts(model: RobotModel, part_ids: Iterable[UUID], link_id: UUID | No
 
 _INSTANCE_SUFFIX = re.compile(r":\d+$")
 _ASSET_HASH = re.compile(r"-[0-9a-f]{12}$")
+_COPY_SUFFIX = re.compile(r"_\d+$")
+
+
+def _repeat_key(part: Part) -> tuple[str, ...]:
+    """What makes two parts repeats of one another (issue 15): the same name, ignoring a
+    ``_2`` copy suffix, and the same geometry, read as the same file content, the same STEP
+    product (the last assembly level, ignoring its ``:n`` instance), scale and mirror.
+
+    The geometry has to match because an inertial override is in the part file frame, and
+    so is only right for identical geometry; a name alone could join two different parts.
+    """
+    source = part.source
+    product = _INSTANCE_SUFFIX.sub("", source.assembly_path[-1]) if source.assembly_path else ""
+    mirror = part.mirror.model_dump_json() if part.mirror is not None else ""
+    return (
+        _COPY_SUFFIX.sub("", part.name),
+        source.sha256,
+        product,
+        repr(source.scale_to_si),
+        mirror,
+    )
+
+
+def copy_matching_mass(model: RobotModel, part_ids: Iterable[UUID]) -> list[UUID]:
+    """Give these parts the mass settings of their repeats elsewhere in the model (issue 15).
+
+    A part gets a setting only if it has none of its own (no mass source, no inertial
+    override, not in a measured group), and only from repeats (``_repeat_key``) whose
+    settings all agree: its mass source (with its material) and its inertial override.
+    Measured groups are not joined, since a group is weighed as one. Returns the ids of the
+    parts that changed, in model order.
+    """
+    targets = set(part_ids)
+    grouped = {pid for group in model.mass_groups for pid in group.parts}
+    settings: dict[tuple[str, ...], set[str]] = {}
+    examples: dict[tuple[str, ...], Part] = {}
+    for part in model.parts:
+        if part.mass is None and part.inertial_override is None:
+            continue
+        key = _repeat_key(part)
+        mass = part.mass.model_dump_json() if part.mass is not None else ""
+        override = (
+            part.inertial_override.model_dump_json() if part.inertial_override is not None else ""
+        )
+        settings.setdefault(key, set()).add(mass + "|" + override)
+        examples.setdefault(key, part)
+    changed: list[UUID] = []
+    for part in model.parts:
+        if part.id not in targets or part.id in grouped:
+            continue
+        if part.mass is not None or part.inertial_override is not None:
+            continue
+        key = _repeat_key(part)
+        if len(settings.get(key, ())) != 1:
+            continue  # no repeat with a setting, or repeats that disagree
+        source = examples[key]
+        part.mass = source.mass.model_copy(deep=True) if source.mass is not None else None
+        part.inertial_override = (
+            source.inertial_override.model_copy(deep=True)
+            if source.inertial_override is not None
+            else None
+        )
+        changed.append(part.id)
+    return changed
 
 
 def suggest_link_name(parts: Sequence[Part]) -> str:

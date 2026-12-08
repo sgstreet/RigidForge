@@ -197,3 +197,44 @@ def test_a_link_origin_side_becomes_a_joint_origin_in_one_undo_step(
     assert origins[0].name == f"{doc.display_name(servo)}_origin"
     doc.undo_stack.undo()  # the joint and its new joint origin go together
     assert doc.model.joints == [] and doc.link(servo).joint_origins == []  # type: ignore[union-attr]
+
+
+def test_putting_parts_in_a_link_copies_matching_mass_settings() -> None:
+    """Issue 15: a repeated servo's parts take the settings of the first one's, in the
+    same undo step as the link, and not when the setting is off."""
+    from rigidforge.core.model import Density, Part, PartSource, SourceKind
+
+    doc = Document()
+    reports: list[str] = []
+    selection = Selection()
+    commands = EditCommands(doc, selection, reports.append)
+
+    def part(leg: int, density: float | None = None) -> Part:
+        path = [f"leg:{leg}", "servo:1", "horn:1"]
+        source = PartSource(
+            kind=SourceKind.STEP, asset="s.step", sha256="1" * 64, assembly_path=path
+        )
+        mass = Density(density=density) if density is not None else None
+        return Part(name="horn", source=source, mass=mass)
+
+    doc.model.parts = [part(1, 1200.0), part(2), part(3), part(4)]
+    first, second, third, fourth = doc.model.parts
+    selection.set({second.id})
+    link = commands.do_make_link()
+    assert link is not None
+    assert doc.model.part(second.id).mass == Density(density=1200.0)
+    assert reports and "Copied mass settings to 1 part " in reports[-1]
+    doc.undo_stack.undo()  # one step: the link and the copy go together
+    assert not doc.model.links and doc.model.part(second.id).mass is None
+    doc.undo_stack.redo()
+
+    selection.set({third.id})
+    commands.do_move_to_link(link)
+    assert doc.model.part(third.id).mass == Density(density=1200.0)
+
+    commands.copy_matching_mass = False
+    reports.clear()
+    selection.set({fourth.id})
+    commands.do_move_to_link(link)
+    assert doc.model.part(fourth.id).mass is None and not reports
+    assert first.mass == Density(density=1200.0)

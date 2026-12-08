@@ -21,7 +21,7 @@ from rigidforge.app.document import Document, ItemKind
 from rigidforge.app.selection import Selection
 from rigidforge.core import edits
 from rigidforge.core.duplicate import RenameRule, duplicate_links
-from rigidforge.core.model import RobotModel
+from rigidforge.core.model import Link, RobotModel
 
 
 @dataclass(frozen=True)
@@ -155,6 +155,9 @@ class EditCommands:
         self.report = report
         self.choose_duplicate: ChooseDuplicate = choose_duplicate or (lambda _m, _l: None)
         self.ask_name: AskName = ask_name or (lambda _old: None)
+        self.copy_matching_mass = True
+        """Give parts put in a link the mass settings of their repeats (issue 15; the
+        ``copy_matching_mass`` setting)."""
 
     # -- selection helpers ---------------------------------------------------------------
 
@@ -269,18 +272,45 @@ class EditCommands:
         parts = self.selected(ItemKind.PART)
         if self._refuse_mixed("Make link", self._files_of(parts)):
             return None
-        link = self._run("Make link from selection", lambda m: edits.make_link_from_parts(m, parts))
+        copied: list[UUID] = []
+
+        def edit(model: RobotModel) -> Link:
+            link = edits.make_link_from_parts(model, parts)
+            copied[:] = self._copy_mass(model, parts)
+            return link
+
+        link = self._run("Make link from selection", edit)
         if link is not None:
+            self._report_copied(copied)
             self.selection.set({link.id})
             return link.id
         return None
+
+    def _copy_mass(self, model: RobotModel, parts: list[UUID]) -> list[UUID]:
+        """Inside the same edit, so one undo takes back the link and the copied settings."""
+        return edits.copy_matching_mass(model, parts) if self.copy_matching_mass else []
+
+    def _report_copied(self, copied: list[UUID]) -> None:
+        if copied:
+            n = len(copied)
+            self.report(
+                f"Copied mass settings to {n} part{'s' * (n != 1)} from matching parts "
+                "(turn this off in Edit > Settings > Modelling)"
+            )
 
     def do_move_to_link(self, link_id: UUID) -> None:
         parts = self.selected(ItemKind.PART)
         name = self.document.display_name(link_id)
         if self._refuse_mixed(f"Move to {name}", self._files_of(parts, link_id)):
             return
-        self._run(f"Move to {name}", lambda m: edits.assign_parts(m, parts, link_id))
+        copied: list[UUID] = []
+
+        def edit(model: RobotModel) -> None:
+            edits.assign_parts(model, parts, link_id)
+            copied[:] = self._copy_mass(model, parts)
+
+        self._run(f"Move to {name}", edit)
+        self._report_copied(copied)  # empty if the edit was refused
 
     def do_unassign(self) -> None:
         parts = self.selected(ItemKind.PART)
