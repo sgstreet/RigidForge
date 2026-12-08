@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Mass settings follow repeated parts** ([#15](https://github.com/sgstreet/RigidForge/issues/15)): parts put in a link take the mass source and inertial override of parts with the same name and geometry, such as the same servo in every leg, in the same undo step. Edit > Settings > Modelling turns it off.
+
 ## 0.6.1 (2026-12-01)
 
 Documentation: screenshots and a step-by-step tutorial. No change to the app. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).

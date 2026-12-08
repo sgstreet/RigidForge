@@ -63,7 +63,9 @@ Select a part or a link and choose its mass source in **Properties**:
 - **Measured mass, each part**: each part weighs the given mass.
 - **Massless**.
 
-**Override mass properties** sets a known mass, centre of mass and inertia directly, for example from a datasheet. The **Physics** tab shows the results; the inertia is always about the centre of mass.
+**Override mass properties** sets a known mass, centre of mass and inertia directly, for example from a datasheet.
+
+Repeated parts need their mass set once. When parts go into a link (**Make Link from Selection** or **Move to Link**), each part with no mass setting takes the mass source and override of parts with the same name and the same geometry that have one, for example the same servo in every leg; the status bar says how many. Undo takes back the link and the copied settings together. Parts in a measured group, parts that already have a setting, and parts whose matches disagree are left alone. Turn it off in **Edit > Settings > Modelling**. The **Physics** tab shows the results; the inertia is always about the centre of mass.
 
 ![The Physics tab, with a link's centre of mass and inertia ellipsoid in the view](images/physics-mass.png)
 
@@ -133,7 +135,7 @@ From a source checkout, `rforge pack` and `rforge unpack` convert between the tw
 **Edit > Settings** (Ctrl+,) holds your preferences, stored in `~/.config/RigidForge/rigidforge.ini` and never in a project:
 
 - **Viewport**: face edges, the headlight, how the selection shows and its colour, perspective or orthographic view, and the rotate style.
-- **Modelling**: default joint limits, effort and velocity, and the density of a part switched to Density.
+- **Modelling**: default joint limits, effort and velocity, the density of a part switched to Density, and whether parts put in a link copy the mass settings of matching parts.
 - **Projects and export**: autosave interval, export defaults, the number of background workers, and how many recent projects to list.
 - **Appearance**: the GNOME-like or plain Fusion look, the interface font, and the splash screen (on or off, and how long it stays up).
 

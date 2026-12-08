@@ -292,3 +292,76 @@ def test_mass_groups_form_update_regroup_and_shrink() -> None:
     second.mass = -1.0  # a hand-edited file
     second.parts.append(a)  # a removed part
     assert IssueCode.BAD_MASS_GROUP in validate(model).codes()
+
+
+# --- copying mass settings to repeated parts (issue 15) ------------------------------------
+
+
+def _servo_parts() -> RobotModel:
+    """Two instances of a servo's horn and case in one file, and a different file's horn."""
+    from rigidforge.core.geometry import InertiaTensor
+    from rigidforge.core.model import Density, InertialOverride, MeasuredMass
+
+    def part(name: str, path: list[str], sha: str = "1" * 64, **kw: object) -> Part:
+        source = PartSource(kind=SourceKind.STEP, asset="s.step", sha256=sha, assembly_path=path)
+        return Part.model_validate({"name": name, "source": source, **kw})
+
+    override = InertialOverride(
+        mass=0.01, com=(0.0, 0.0, 0.0), inertia=InertiaTensor(ixx=1e-6, iyy=1e-6, izz=1e-6)
+    )
+    return RobotModel(
+        name="m",
+        parts=[
+            part("horn", ["leg:1", "servo:1", "horn:1"], mass=Density(density=1200.0)),
+            part("case", ["leg:1", "servo:1", "case:1"], mass=MeasuredMass(mass=0.05)),
+            part("pcb", ["leg:1", "servo:1", "pcb:1"], inertial_override=override),
+            part("horn", ["leg:2", "servo:1", "horn:1"]),
+            part("case_2", ["leg:2", "servo:1", "case:1"]),
+            part("pcb", ["leg:2", "servo:1", "pcb:1"]),
+            part("horn", ["horn:1"], sha="2" * 64),  # same name, other geometry
+        ],
+    )
+
+
+def test_copy_matching_mass_fills_repeats() -> None:
+    model = _servo_parts()
+    first, second = model.parts[:3], model.parts[3:6]
+    link = edits.make_link_from_parts(model, [p.id for p in second])
+    changed = edits.copy_matching_mass(model, [p.id for p in second])
+    assert changed == [p.id for p in second]
+    for original, repeat in zip(first, second, strict=True):
+        assert repeat.mass == original.mass
+        assert repeat.inertial_override == original.inertial_override
+        assert repeat.link == link.id
+    assert second[0].mass is not first[0].mass  # copied, not shared
+    assert model.parts[6].mass is None  # not asked for
+
+
+def test_copy_matching_mass_needs_same_geometry() -> None:
+    model = _servo_parts()
+    other = model.parts[6]
+    assert edits.copy_matching_mass(model, [other.id]) == []
+    assert other.mass is None
+
+
+def test_copy_matching_mass_keeps_own_settings_and_skips_disagreement() -> None:
+    from rigidforge.core.model import Density, Massless
+
+    model = _servo_parts()
+    horn2 = model.parts[3]
+    horn2.mass = Massless()
+    assert edits.copy_matching_mass(model, [horn2.id]) == []
+    assert horn2.mass == Massless()
+    # A third horn: the two with settings disagree, so it is left alone.
+    third = model.parts[0].model_copy(update={"id": uuid.uuid4(), "mass": None})
+    model.parts.append(third)
+    assert edits.copy_matching_mass(model, [third.id]) == []
+    horn2.mass = Density(density=1200.0)
+    assert edits.copy_matching_mass(model, [third.id]) == [third.id]
+
+
+def test_copy_matching_mass_skips_measured_group_members() -> None:
+    model = _servo_parts()
+    second = model.parts[3:6]
+    edits.set_mass_group(model, [p.id for p in second[:2]], 0.1)
+    assert edits.copy_matching_mass(model, [p.id for p in second]) == [second[2].id]

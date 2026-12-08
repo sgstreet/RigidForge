@@ -144,6 +144,9 @@ class Settings:
     """Limits for a new joint, or one whose type changes."""
     density: float = DEFAULT_DENSITY
     """kg/m³ for a part switched to Density."""
+    copy_matching_mass: bool = True
+    """Parts put in a link take the mass settings of matching parts (same name and
+    geometry) that have them (issue 15)."""
     workers: int = 0
     """Background worker processes (0: automatic, ``default_worker_count``)."""
     recent_count: int = RECENT_COUNT
@@ -250,6 +253,7 @@ def load_settings(store: SettingsStore) -> Settings:
         ),
         joints=joints,
         density=_float(store.value("density"), d.density, 1.0, 30_000.0),
+        copy_matching_mass=_bool(store.value("copy_matching_mass"), d.copy_matching_mass),
         workers=int(_float(store.value("workers"), d.workers, 0, MAX_WORKERS)),
         recent_count=int(_float(store.value("recent_count"), d.recent_count, 1, MAX_RECENT)),
         look=_choice(store.value("look"), LOOK_LABELS, d.look),
@@ -304,6 +308,7 @@ def save_settings(settings: Settings, store: SettingsStore) -> None:
     store.setValue("joints/effort", joints.effort)
     store.setValue("joints/velocity", joints.velocity)
     store.setValue("density", settings.density)
+    store.setValue("copy_matching_mass", settings.copy_matching_mass)
     store.setValue("workers", settings.workers)
     store.setValue("recent_count", settings.recent_count)
     store.setValue("look", settings.look)
