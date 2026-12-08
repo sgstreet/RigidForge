@@ -39,7 +39,7 @@ from rigidforge.app import collision as collision_view
 from rigidforge.app import desktop
 from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
-from rigidforge.app.joints import JointSpec
+from rigidforge.app.joints import JointSpec, length_marks
 from rigidforge.app.mating import (
     NOT_A_TREE_SIDE,
     NOT_IN_LINK,
@@ -512,6 +512,16 @@ class MainWindow(QMainWindow):
         )
         self.collision_action.toggled.connect(lambda _on: self.update_collision_shapes())
         view_menu.addAction(self.collision_action)
+        self.lengths_action = QAction("Show Joint &Lengths", self)
+        self.lengths_action.setObjectName("action_joint_lengths")
+        self.lengths_action.setCheckable(True)
+        self.lengths_action.setShortcut(QKeySequence("L"))
+        self.lengths_action.setToolTip(
+            "A line from each link's parent joint to each of its child joints, labelled with "
+            "its length"
+        )
+        self.lengths_action.toggled.connect(lambda _on: self._update_joint_lengths())
+        view_menu.addAction(self.lengths_action)
         view_menu.addSeparator()
         self.reset_camera_action = QAction("Reset &Camera", self)
         self.reset_camera_action.setObjectName("action_reset_camera")
@@ -799,6 +809,7 @@ class MainWindow(QMainWindow):
                     self.link_origins_action,
                     self.mass_action,
                     self.collision_action,
+                    self.lengths_action,
                 ):
                     show.addAction(item)
             section(self.unhide_action)
@@ -1158,6 +1169,18 @@ class MainWindow(QMainWindow):
                 ends.append((a[:3, 3], b[:3, 3], loop.id in self.selection.ids))
         self.viewport.set_loops(ends)
 
+    def _update_joint_lengths(self) -> None:
+        """View > Show Joint Lengths (issue 17): lines between joint frames at the pose
+        shown, for the links and joints not hidden."""
+        if not hasattr(self, "lengths_action"):
+            return
+        marks: list[tuple[Sequence[float], Sequence[float], str]] = []
+        if self.lengths_action.isChecked():
+            doc = self.document
+            found = length_marks(doc.model, doc.joint_positions, self.view_state.hidden)
+            marks = [(m.start, m.end, m.label) for m in found]
+        self.viewport.set_joint_lengths(marks)
+
     def update_collision_shapes(self) -> None:
         """View > Show Collision Shapes: draw the parts' computed hulls or pieces."""
         show = self.collision_action.isChecked()
@@ -1427,6 +1450,7 @@ class MainWindow(QMainWindow):
             [d for d in self.document.joint_displays() if d.joint_id not in hidden]
         )
         self._update_link_origins()
+        self._update_joint_lengths()  # also after edits and pose changes, which come here
         if self.picked_face is not None and self.picked_face[0] not in visible:
             self._set_picked_face(None)
 
@@ -1780,6 +1804,7 @@ class MainWindow(QMainWindow):
                 "show_joint_origins": self.joint_origins_action.isChecked(),
                 "show_mass_properties": self.mass_action.isChecked(),
                 "show_collision_shapes": self.collision_action.isChecked(),
+                "show_joint_lengths": self.lengths_action.isChecked(),
                 "joint_sliders": dict(self.document.joint_positions),
             }
         )
@@ -1800,6 +1825,7 @@ class MainWindow(QMainWindow):
         self.joint_origins_action.setChecked(workspace.show_joint_origins)
         self.mass_action.setChecked(workspace.show_mass_properties)
         self.collision_action.setChecked(workspace.show_collision_shapes)
+        self.lengths_action.setChecked(workspace.show_joint_lengths)
         self.document.set_joint_positions(dict(workspace.joint_sliders))
         if workspace.camera is not None and not self.viewport.set_camera_state(workspace.camera):
             self.log("Saved camera was not usable; using the default view")

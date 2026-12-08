@@ -17,6 +17,7 @@ parent joints are placed at their placement or at the first path found, and neve
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from uuid import UUID
 
 import numpy as np
@@ -97,3 +98,55 @@ def part_world_transform(part: Part, link_world: Mapping[UUID, Matrix4]) -> Matr
     if part.link is None:
         return placement
     return link_world.get(part.link, np.eye(4)) @ placement
+
+
+@dataclass(frozen=True)
+class JointSegment:
+    """A straight line from a link's parent joint to one of its child joints (issue 17).
+
+    ``start`` and ``end`` are the joint frames' origins in the world at the pose given; both
+    move with ``link``, so ``length`` (metres) does not change with the pose.
+    """
+
+    link: UUID
+    parent_joint: UUID
+    child_joint: UUID
+    start: tuple[float, float, float]
+    end: tuple[float, float, float]
+    length: float
+
+
+def joint_segments(
+    model: RobotModel, positions: Mapping[UUID, float] | None = None
+) -> list[JointSegment]:
+    """For each link with a parent joint, a segment to each of its child joints: the link
+    lengths (coxa, femur, tibia) that kinematics uses. The root link has no parent joint and
+    a leaf link no child joint, so neither gives one; loop constraints are not joints.
+
+    The parent joint's frame is taken on the child's side (``child_anchor``), so it follows
+    the joint's motion with the link. A link with several parent joints (a model that does
+    not validate) uses the first.
+    """
+    world = link_world_transforms(model, positions)
+    parent_of: dict[UUID, Joint] = {}
+    for joint in model.joints:
+        parent_of.setdefault(joint.child, joint)
+    segments: list[JointSegment] = []
+    for joint in model.joints:
+        parent = parent_of.get(joint.parent)
+        frame = world.get(joint.parent)
+        if parent is None or frame is None or parent.id == joint.id:
+            continue
+        start = (frame @ matrix_from_pose(parent.child_anchor))[:3, 3]
+        end = (frame @ matrix_from_pose(joint.origin))[:3, 3]
+        segments.append(
+            JointSegment(
+                joint.parent,
+                parent.id,
+                joint.id,
+                (float(start[0]), float(start[1]), float(start[2])),
+                (float(end[0]), float(end[1]), float(end[2])),
+                float(np.linalg.norm(end - start)),
+            )
+        )
+    return segments

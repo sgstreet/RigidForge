@@ -29,6 +29,7 @@ from uuid import UUID
 
 import numpy as np
 import pyvista as pv
+import vtkmodules.vtkRenderingFreeType  # noqa: F401  (text rendering for the length labels)
 from numpy.typing import NDArray
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -37,6 +38,7 @@ from vtkmodules.vtkCommonCore import vtkLogger
 from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
 from vtkmodules.vtkRenderingCore import (
     vtkActor,
+    vtkBillboardTextActor3D,
     vtkCellPicker,
     vtkCoordinate,
     vtkPolyDataMapper,
@@ -52,6 +54,7 @@ from rigidforge.app.theme import (
     HINT_TEXT_COLOUR,
     HOVER_EDGE_COLOUR,
     JOINT_AXIS_COLOUR,
+    JOINT_LENGTH_COLOUR,
     JOINT_ORIGIN_COLOUR,
     LINK_ORIGIN_COLOUR,
     LOOP_COLOUR,
@@ -348,6 +351,10 @@ class Viewport(QWidget):
         """The outline of the face under the cursor (main layer, drawn over its face)."""
         self.mass_actors: list[vtkActor] = []
         """Inertia ellipsoids (main layer, translucent) and CoM markers (overlay)."""
+        self.length_actors: list[Any] = []
+        """Lines between joint frames and their length labels (overlay; issue 17)."""
+        self.length_labels: list[str] = []
+        """The labels drawn, for tests (the view cannot be read back headless)."""
         self.snap_actors: list[vtkActor] = []
         """Snap point dots (overlay layer); the active one larger, in its own colour."""
         self.hint = EMPTY_HINT
@@ -495,6 +502,36 @@ class Viewport(QWidget):
                 self.origin_count += len(frames)
 
     # -- loop constraints (M3 task 8) ---------------------------------------------------
+
+    def set_joint_lengths(
+        self, marks: Sequence[tuple[Sequence[float], Sequence[float], str]]
+    ) -> None:
+        """Draw a line between each pair of joint frame origins (world points), labelled at
+        its middle with ``label``, on top of the geometry (issue 17). Empty clears them."""
+        for actor in self.length_actors:
+            self._overlay.RemoveActor(actor)
+        self.length_actors = []
+        self.length_labels = []
+        for start, end, text in marks:
+            points = np.array([start, end], dtype=np.float64)
+            line = _lines_actor_between(points, JOINT_LENGTH_COLOUR, 2.0)
+            self._overlay.AddActor(line)
+            self.length_actors.append(line)
+            label = vtkBillboardTextActor3D()
+            label.SetInput(text)
+            label.SetPosition(*points.mean(axis=0))
+            prop = label.GetTextProperty()
+            prop.SetColor(*JOINT_LENGTH_COLOUR)
+            prop.SetFontSize(13)
+            prop.BoldOn()
+            prop.ShadowOn()
+            prop.SetJustificationToCentered()
+            prop.SetVerticalJustificationToBottom()
+            label.PickableOff()
+            self._overlay.AddActor(label)
+            self.length_actors.append(label)
+            self.length_labels.append(text)
+        self.plotter.render()
 
     def set_loops(
         self, ends: Sequence[tuple[NDArray[np.float64], NDArray[np.float64], bool]]

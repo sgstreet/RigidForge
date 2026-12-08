@@ -106,3 +106,39 @@ def test_part_world_transform() -> None:
     loose = Part(name="q", source=source, placement=placement)
     assert np.allclose(part_world_transform(attached, world)[:3, 3], (0.21, 0.0, 0.1))
     assert np.allclose(part_world_transform(loose, world), matrix_from_pose(placement))
+
+
+def test_joint_segments_join_each_link_s_parent_and_child_joints() -> None:
+    """Issue 17: one segment per (parent joint, child joint) of a link, at the pose given,
+    with a length that the pose does not change."""
+    from rigidforge.core.kinematics import joint_segments
+
+    model, links, joints = _chain()
+    # A second child joint on the upper link, with a child anchor offset on the lower link's
+    # sibling, and the shoulder's child anchor away from the upper link's frame.
+    tip = Link(name="tip")
+    model.links.append(tip)
+    model.joints.append(
+        Joint(
+            name="wrist",
+            type=JointType.FIXED,
+            parent=links[1].id,
+            child=tip.id,
+            origin=Pose(xyz=(0.0, 0.3, 0.0)),
+        )
+    )
+    model.joints[0] = joints[0].model_copy(update={"child_anchor": Pose(xyz=(0.0, 0.0, -0.05))})
+    segments = joint_segments(model)
+    assert [(s.parent_joint, s.child_joint) for s in segments] == [
+        (model.joints[0].id, joints[1].id),
+        (model.joints[0].id, model.joints[2].id),
+    ]
+    assert all(s.link == links[1].id for s in segments)
+    assert math.isclose(segments[0].length, math.hypot(0.2, 0.05))
+    assert math.isclose(segments[1].length, math.hypot(0.3, 0.05))
+    assert np.allclose(segments[0].start, (0.0, 0.0, 0.1))  # the shoulder joint frame
+    posed = joint_segments(model, {joints[0].id: math.pi / 2, joints[1].id: 0.04})
+    assert [s.length for s in posed] == pytest.approx([s.length for s in segments])
+    # turned a quarter about z; the anchor puts the upper link 0.05 above the joint frame
+    assert np.allclose(posed[0].end, (0.0, 0.2, 0.15))
+    assert joint_segments(RobotModel(name="empty")) == []

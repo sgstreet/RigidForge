@@ -43,6 +43,9 @@ COLLISION_OPACITY = 0.35
 """sRGB 0..1, a link's centre of mass marker (View > Show Mass Properties)."""
 MASS_ELLIPSOID_COLOUR = (0.95, 0.45, 0.88)
 """sRGB 0..1, a link's inertia ellipsoid (translucent)."""
+JOINT_LENGTH_COLOUR = (0.45, 0.7, 1.0)
+"""sRGB 0..1, the lines between joint frames and their length labels (View > Show Joint
+Lengths, issue 17)."""
 EDGE_WIDTH = 1.0
 """Pixels, the face edges drawn on every part."""
 SILHOUETTE_WIDTH = 3.0
