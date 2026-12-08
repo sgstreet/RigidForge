@@ -30,6 +30,7 @@ The leg has four links (a base and the coxa, femur and tibia), three Dynamixel X
 - the **Joints** tab: move the sliders to pose the leg;
 - the **Physics** tab: each link's mass, centre of mass and inertia;
 - **View > Show Mass Properties** (M): centres of mass and inertia ellipsoids;
+- **View > Show Joint Lengths** (L): a line from each link's parent joint to each of its child joints, labelled with its length (the coxa, femur and tibia lengths);
 - **File > Export** (Ctrl+E): write all four formats.
 
 ![The Joints tab posing the leg](images/joint-sliders.png)
@@ -78,6 +79,8 @@ A joint origin is a named frame on a link that joints can be built from, like Fu
 **Edit > Add Joint** (Ctrl+J), then click the parent side and the child side. Each side can be a face (flat faces meet face to face, round ones line up on their axis), a joint origin, or a link origin (**View > Show Link Origins**, O). A link origin you pick becomes a joint origin at the link's frame, so it shows with the other joint origins. A side can also be picked in the project tree: click a link (it stands for its link origin) or a joint origin. While you make a joint, the origins of empty links (those with no parts, such as a tool or sensor frame) are drawn even with O off, since their origin is all there is to pick. **Add Joint Origin at Link Frame** (Ctrl+Alt+O, or right-click a link) puts a joint origin at each selected link's frame without making a joint. A dialog previews the result and sets the type (fixed, revolute, continuous or prismatic), the axis, the limits, and a flip, turn or offset. Esc cancels.
 
 ![The Add Joint dialog, with the joint previewed in the view](images/tutorial-joint-dialog.png)
+
+**View > Show Joint Lengths** (L) draws a line between the frames of each link's parent joint and each of its child joints, labelled with the straight-line distance in millimetres, to check link lengths against CAD or to use in kinematics. The lines follow the joint sliders, and the root and leaf links, which have only one joint, have none.
 
 Each link has at most one parent joint: the model is a tree. To close a loop (a four-bar linkage, for example), select two joint origins on different links and choose **Add Loop Constraint** (Ctrl+Alt+L). MJCF, SDF and USD keep loop constraints; URDF cannot.
 

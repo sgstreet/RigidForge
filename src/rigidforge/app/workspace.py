@@ -45,6 +45,8 @@ class Workspace(BaseModel):
     """View option: draw links' CoM markers and inertia ellipsoids (task 11)."""
     show_collision_shapes: bool = False
     """View option: draw parts' computed collision hulls or pieces (M3 task 4)."""
+    show_joint_lengths: bool = False
+    """View option: draw a line between joint frames, labelled with its length (issue 17)."""
     export: dict[str, Any] | None = None
     """Last export settings (task 14): ``out``, ``formats``, ``meshes``,
     ``urdf_visual_format``."""

@@ -269,3 +269,37 @@ def test_tree_sides_and_joint_origins_at_link_frames() -> None:
     assert doc.undo_stack.count() == steps
     doc.undo_stack.undo()
     assert all(not lk.joint_origins for lk in doc.model.links)
+
+
+def test_length_marks_follow_the_pose_and_skip_hidden_items() -> None:
+    """Issue 17: View > Show Joint Lengths draws these, labelled in mm with one decimal."""
+    from rigidforge.app.joints import length_label, length_marks
+    from rigidforge.core.geometry import Pose
+    from rigidforge.core.model import Joint, JointLimits, Link
+
+    links = [Link(name=n) for n in ("body", "coxa", "femur")]
+    limits = JointLimits(lower=-1.0, upper=1.0, effort=1.0, velocity=1.0)
+    hip = Joint(
+        name="hip",
+        type=JointType.REVOLUTE,
+        parent=links[0].id,
+        child=links[1].id,
+        origin=Pose(xyz=(0.1, 0.0, 0.0)),
+        limits=limits,
+    )
+    knee = Joint(
+        name="knee",
+        type=JointType.REVOLUTE,
+        parent=links[1].id,
+        child=links[2].id,
+        origin=Pose(xyz=(0.05276, 0.0, 0.0)),
+        limits=limits,
+    )
+    model = RobotModel(name="leg", links=links, joints=[hip, knee])
+    (mark,) = length_marks(model, {})
+    assert mark.label == "52.8 mm" and np.allclose(mark.start, (0.1, 0.0, 0.0))
+    (posed,) = length_marks(model, {hip.id: np.pi / 2})
+    assert posed.label == mark.label and np.allclose(posed.end, (0.1, 0.05276, 0.0))
+    assert length_marks(model, {}, hidden={links[1].id}) == []
+    assert length_marks(model, {}, hidden={knee.id}) == []
+    assert length_label(0.0) == "0.0 mm" and length_label(-1e-9) == "0.0 mm"

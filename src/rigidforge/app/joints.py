@@ -1,12 +1,43 @@
 """Joint settings shared by every front end: default limits (Edit > Settings), what the
-joint dialog asks for (``JointSpec``), and limits in dialog units (degrees or millimetres).
+joint dialog asks for (``JointSpec``), limits in dialog units (degrees or millimetres), and
+the lines between joint frames that View > Show Joint Lengths draws (``length_marks``).
 """
 
 import math
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
-from rigidforge.core.model import JointLimits, JointType
+from rigidforge.core.kinematics import joint_segments
+from rigidforge.core.model import JointLimits, JointType, RobotModel
+
+type Point = tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class LengthMark:
+    """A line between two joint frames (world points, metres) and its label."""
+
+    start: Point
+    end: Point
+    label: str
+
+
+def length_label(length: float) -> str:
+    """A length in metres as the panels show lengths: millimetres, one decimal."""
+    return f"{round(length * 1000.0, 1) + 0.0:.1f} mm"
+
+
+def length_marks(
+    model: RobotModel, positions: Mapping[UUID, float], hidden: Collection[UUID] = ()
+) -> list[LengthMark]:
+    """A mark from each link's parent joint to each of its child joints at the pose shown
+    (issue 17), leaving out links and joints that are hidden."""
+    return [
+        LengthMark(s.start, s.end, length_label(s.length))
+        for s in joint_segments(model, positions)
+        if not {s.link, s.parent_joint, s.child_joint} & set(hidden)
+    ]
 
 
 @dataclass(frozen=True)
