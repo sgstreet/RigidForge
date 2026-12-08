@@ -7,6 +7,7 @@ these functions; the maths is in ``core.mating`` and the edits in ``core.edits``
 - ``mate_problem``: why two sides cannot be joined, if they cannot.
 - ``mate_rule``: how the child will meet the parent, as the joint dialog says it.
 - ``mate_edit``: the undoable edit that adds the joint (both anchors; nothing rewritten).
+- ``tree_side``: a side picked in the project tree (a link's origin or a joint origin).
 - ``face_origin`` / ``between_faces_origin``: where a joint origin goes for a face pick, or
   midway between two parallel flat faces; ``add_joint_origin`` adds it.
 
@@ -210,15 +211,45 @@ def mate_edit(
 # -- joint origins ---------------------------------------------------------------------------
 
 
-def link_frame_origin(model: RobotModel, link_id: UUID) -> UUID:
-    """The joint origin at a link's own frame: one already there (snapped and adjusted to
-    the identity), or a new one named after the link. Used when a link origin is a joint's
-    side, so the joint links to a joint origin like any other."""
+def existing_link_frame_origin(model: RobotModel, link_id: UUID) -> UUID | None:
+    """A joint origin already at a link's own frame (snapped and adjusted to the identity)."""
     links = [lk for lk in model.links if lk.id == link_id]
     for origin in links[0].joint_origins if links else []:
         if np.allclose(joint_origin_frame(origin), np.eye(4), atol=1e-12):
             return origin.id
-    return edits.add_joint_origin(model, link_id, np.eye(4)).id
+    return None
+
+
+def link_frame_origin(model: RobotModel, link_id: UUID) -> UUID:
+    """The joint origin at a link's own frame: one already there, or a new one named after
+    the link. Used when a link origin is a joint's side, so the joint links to a joint
+    origin like any other, and by Add Joint Origin at Link Frame (issue 16)."""
+    found = existing_link_frame_origin(model, link_id)
+    return found if found is not None else edits.add_joint_origin(model, link_id, np.eye(4)).id
+
+
+NOT_A_TREE_SIDE = "pick a link or a joint origin in the tree, or a face in the view"
+
+
+def tree_side(doc: Document, item_id: UUID) -> MatePick | str:
+    """A joint side picked in the project tree (issue 16): a link stands for its link
+    origin, a joint origin for its frame. So an empty link, which has no faces and whose
+    origin may sit hidden at the world origin, can be jointed without finding it in the
+    view."""
+    if doc.link(item_id) is not None:
+        side = pick_origin(doc, item_id, link=True)
+    elif doc.joint_origin(item_id) is not None:
+        side = pick_origin(doc, item_id)
+    else:
+        return NOT_A_TREE_SIDE
+    return side if side is not None else NOT_A_TREE_SIDE
+
+
+def empty_links(model: RobotModel) -> set[UUID]:
+    """Links with no parts: their origin is all there is to pick, so the view draws it while
+    a joint is being made even with link origins hidden (issue 16)."""
+    full = {p.link for p in model.parts}
+    return {lk.id for lk in model.links if lk.id not in full}
 
 
 @dataclass(frozen=True)

@@ -238,3 +238,34 @@ def test_putting_parts_in_a_link_copies_matching_mass_settings() -> None:
     commands.do_move_to_link(link)
     assert doc.model.part(fourth.id).mass is None and not reports
     assert first.mass == Density(density=1200.0)
+
+
+def test_tree_sides_and_joint_origins_at_link_frames() -> None:
+    """Issue 16: a link or joint origin picked in the tree is a joint side; Add Joint Origin
+    at Link Frame makes one per selected link in one undo step, and keeps one already
+    there."""
+    from rigidforge.app.mating import NOT_A_TREE_SIDE, empty_links, tree_side
+
+    doc = Document()
+    selection = Selection()
+    commands = EditCommands(doc, selection, [].append)
+    first = commands.do_add_link()
+    second = commands.do_add_link()
+    assert first is not None and second is not None
+    assert empty_links(doc.model) == {first, second}
+    side = tree_side(doc, first)
+    assert isinstance(side, MatePick) and side.is_link_origin and side.link == first
+    assert tree_side(doc, UUID(int=1)) == NOT_A_TREE_SIDE
+
+    selection.set({first, second})
+    assert commands.enabled()["link_frame_origin"]
+    made = commands.do_link_frame_origin()
+    assert len(made) == 2 and selection.ids == set(made)
+    origin = tree_side(doc, made[0])
+    assert isinstance(origin, MatePick) and origin.origin == made[0] and origin.link == first
+    steps = doc.undo_stack.count()
+    selection.set({first})
+    assert commands.do_link_frame_origin() == [made[0]]  # kept, no new edit
+    assert doc.undo_stack.count() == steps
+    doc.undo_stack.undo()
+    assert all(not lk.joint_origins for lk in doc.model.links)

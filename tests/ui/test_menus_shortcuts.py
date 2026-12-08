@@ -86,6 +86,7 @@ def test_context_menus_are_short_and_specific(qtbot: QtBot) -> None:
     assert _texts(window.context_menu("tree")) == [
         "Duplicate...",
         "Group Links",
+        "Add Joint Origin at Link Frame",  # issue 16
         "Hide Selected",
         "Isolate Selected",
         "Rename...",
