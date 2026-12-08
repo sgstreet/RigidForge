@@ -75,7 +75,7 @@ A joint origin is a named frame on a link that joints can be built from, like Fu
 
 ### 5. Add joints
 
-**Edit > Add Joint** (Ctrl+J), then click the parent side and the child side. Each side can be a face (flat faces meet face to face, round ones line up on their axis), a joint origin, or a link origin (**View > Show Link Origins**, O). A link origin you pick becomes a joint origin at the link's frame, so it shows with the other joint origins. A dialog previews the result and sets the type (fixed, revolute, continuous or prismatic), the axis, the limits, and a flip, turn or offset. Esc cancels.
+**Edit > Add Joint** (Ctrl+J), then click the parent side and the child side. Each side can be a face (flat faces meet face to face, round ones line up on their axis), a joint origin, or a link origin (**View > Show Link Origins**, O). A link origin you pick becomes a joint origin at the link's frame, so it shows with the other joint origins. A side can also be picked in the project tree: click a link (it stands for its link origin) or a joint origin. While you make a joint, the origins of empty links (those with no parts, such as a tool or sensor frame) are drawn even with O off, since their origin is all there is to pick. **Add Joint Origin at Link Frame** (Ctrl+Alt+O, or right-click a link) puts a joint origin at each selected link's frame without making a joint. A dialog previews the result and sets the type (fixed, revolute, continuous or prismatic), the axis, the limits, and a flip, turn or offset. Esc cancels.
 
 ![The Add Joint dialog, with the joint previewed in the view](images/tutorial-joint-dialog.png)
 

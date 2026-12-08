@@ -43,6 +43,7 @@ class EditActions(EditCommands):
     duplicate: QAction
     group_links: QAction
     ungroup: QAction
+    link_frame_origin: QAction
 
     def __init__(
         self,

@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QPushButton
 from pytestqt.qtbot import QtBot
 
@@ -415,3 +416,43 @@ def test_hovering_outlines_the_face_and_a_click_uses_the_snap_point(
     (origin_id,) = window.selection.ids
     assert bore.origin is not None
     assert _world(window, origin_id)[:3, 3] == pytest.approx(bore.origin, abs=1e-9)
+
+
+def test_an_empty_link_is_jointed_from_the_tree(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 16: while making a joint, a link or joint origin clicked in the project tree is a
+    side, and an empty link's origin is drawn even with link origins hidden."""
+    from rigidforge.app.mating import MatePick
+    from rigidforge.ui.project_tree import ID_ROLE
+
+    window = _window(qtbot)
+    doc = window.document
+    servo_link = doc.model.links[0].id
+    shaft = _place(window, _flat_pick(window, "xl330"))
+    tool = window.edit_actions.do_add_link()
+    assert tool is not None
+    calls: list[tuple[MatePick, MatePick]] = []
+    monkeypatch.setattr(window, "add_joint_by_mate", lambda p, c, spec=None: calls.append((p, c)))
+
+    def row(item_id: uuid.UUID) -> object:
+        model = window.tree.model()
+        found = model.match(
+            model.index(0, 0), ID_ROLE, str(item_id), 1, Qt.MatchFlag.MatchRecursive
+        )
+        assert found, item_id
+        return found[0]
+
+    assert not window.link_origins_action.isChecked()
+    window.start_joint()
+    assert tool in window.viewport.link_spheres and servo_link not in window.viewport.link_spheres
+    window._tree_clicked(row(shaft))  # type: ignore[arg-type]
+    assert "child" in window.statusBar().currentMessage()
+    window._tree_clicked(row(tool))  # type: ignore[arg-type]
+    assert not window.joint_mode and len(calls) == 1
+    parent, child = calls[0]
+    assert parent.origin == shaft and child.link == tool and child.is_link_origin
+    assert tool not in window.viewport.link_spheres  # drawn only while making a joint
+    # outside joint mode, a tree click only selects
+    window._tree_clicked(row(tool))  # type: ignore[arg-type]
+    assert len(calls) == 1

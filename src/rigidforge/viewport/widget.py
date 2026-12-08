@@ -315,6 +315,8 @@ class Viewport(QWidget):
         self.joint_axes: dict[UUID, vtkActor] = {}
         """Each moving joint's white motion axis line, in the top layer."""
         self._show_origins = False
+        self._always_links: frozenset[UUID] = frozenset()
+        """Links whose origin is drawn even with link origins hidden (``set_always_links``)."""
         self._link_frames: dict[UUID, NDArray[np.float64]] = {}
         self._selected_links: frozenset[UUID] = frozenset()
         self._origin_actors: list[vtkActor] = []
@@ -442,6 +444,13 @@ class Viewport(QWidget):
         self._update_origins()
         self.plotter.render()
 
+    def set_always_links(self, links: Iterable[UUID]) -> None:
+        """Draw these links' origins even while link origins are hidden: empty links while a
+        joint is being made, since their origin is their only pickable side (issue 16)."""
+        self._always_links = frozenset(links)
+        self._update_origins()
+        self.plotter.render()
+
     def set_link_origins(
         self, frames: Mapping[UUID, NDArray[np.float64]], selected: Iterable[UUID] = ()
     ) -> None:
@@ -459,11 +468,16 @@ class Viewport(QWidget):
         self._origin_actors = []
         self.link_spheres = {}
         self.origin_count = 0
-        if not self._show_origins or not self._link_frames:
+        shown = (
+            self._link_frames
+            if self._show_origins
+            else {k: v for k, v in self._link_frames.items() if k in self._always_links}
+        )
+        if not shown:
             return
         scene = self._scene_size()
         size = max(0.05 * scene, 1e-3)
-        for link_id, frame in self._link_frames.items():
+        for link_id, frame in shown.items():
             colour = (
                 SELECTED_MARKER_COLOUR if link_id in self._selected_links else LINK_ORIGIN_COLOUR
             )
@@ -471,7 +485,7 @@ class Viewport(QWidget):
             self._overlay.AddActor(actor)
             self.link_spheres[link_id] = actor
         groups: dict[bool, list[NDArray[np.float64]]] = {False: [], True: []}
-        for link_id, frame in self._link_frames.items():
+        for link_id, frame in shown.items():
             groups[link_id in self._selected_links].append(frame)
         for selected, frames in groups.items():
             if frames:

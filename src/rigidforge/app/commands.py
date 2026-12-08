@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from rigidforge.app.document import Document, ItemKind
+from rigidforge.app.mating import existing_link_frame_origin, link_frame_origin
 from rigidforge.app.selection import Selection
 from rigidforge.core import edits
 from rigidforge.core.duplicate import RenameRule, duplicate_links
@@ -56,6 +57,13 @@ EDIT_COMMANDS: tuple[CommandSpec, ...] = (
         tooltip="Close a kinematic loop between the two selected joint origins (on different "
         "links); MJCF, SDF and USD keep it, URDF cannot",
     ),
+    CommandSpec(
+        "link_frame_origin",
+        "Add Joint Origin at Lin&k Frame",
+        "Ctrl+Alt+O",
+        tooltip="A joint origin at each selected link's own frame, to joint an empty link "
+        "from (one already there is kept)",
+    ),
     CommandSpec("rename", "Re&name...", "F2"),
     CommandSpec("remove", "&Delete", standard_key="Delete"),
     CommandSpec(
@@ -88,6 +96,7 @@ EDIT_MENU: tuple[str | None, ...] = (
     "make_link",
     "unassign",
     "add_loop",
+    "link_frame_origin",
     None,
     "duplicate",
     "group_links",
@@ -196,6 +205,7 @@ class EditCommands:
             "group_links": bool(self.selected(ItemKind.LINK)),
             "ungroup": bool(self.selected(ItemKind.LINK_GROUP) or self.grouped_links()),
             "add_loop": self._loop_origins() is not None,
+            "link_frame_origin": bool(self.selected(ItemKind.LINK)),
         }
 
     def _loop_origins(self) -> tuple[UUID, UUID] | None:
@@ -241,6 +251,26 @@ class EditCommands:
             return None
         self.selection.set({made.id})
         return made.id
+
+    def do_link_frame_origin(self) -> list[UUID]:
+        """A joint origin at each selected link's frame (issue 16), in one undo step; links
+        that have one already keep it. Selects them all."""
+        links = self.selected(ItemKind.LINK)
+        if not links:
+            return []
+        model = self.document.model
+        if all(existing_link_frame_origin(model, lk) is not None for lk in links):
+            origins = [o for lk in links if (o := existing_link_frame_origin(model, lk))]
+        else:
+            made = self._run(
+                "Add joint origin at link frame",
+                lambda m: [link_frame_origin(m, lk) for lk in links],
+            )
+            if made is None:
+                return []
+            origins = made
+        self.selection.set(set(origins))
+        return origins
 
     def do_add_link(self) -> UUID | None:
         link = self._run("Add link", lambda m: edits.add_link(m))

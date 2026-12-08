@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from PySide6.QtCore import QByteArray, QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QByteArray, QItemSelectionModel, QModelIndex, QPoint, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QCursor, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -41,11 +41,13 @@ from rigidforge.app import reimport as reimport_view
 from rigidforge.app.action_log import action
 from rigidforge.app.joints import JointSpec
 from rigidforge.app.mating import (
+    NOT_A_TREE_SIDE,
     NOT_IN_LINK,
     MatePick,
     PlannedOrigin,
     add_joint_origin,
     between_faces_origin,
+    empty_links,
     face_origin,
     is_flat_face,
     mate_edit,
@@ -53,6 +55,7 @@ from rigidforge.app.mating import (
     mate_rule,
     pick_face,
     pick_origin,
+    tree_side,
 )
 from rigidforge.app.reimport import ReimportPlan
 from rigidforge.app.text import describe_face, geometry_failures, import_failure
@@ -260,6 +263,7 @@ class MainWindow(QMainWindow):
         self.tree = ProjectTree(self.document, self.selection, self.view_state)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
+        self.tree.clicked.connect(self._tree_clicked)
         self.edit_actions = EditActions(self.document, self.selection, self.log, self)
         self.files = ProjectFiles(self)
         self.exporter = Exporter(self)
@@ -818,6 +822,7 @@ class MainWindow(QMainWindow):
                     item = move.addAction(group.name)
                     item.triggered.connect(lambda _=False, gid=group.id: e.do_move_to_group(gid))
             section(e.ungroup)
+            section(e.link_frame_origin)
         elif kinds == {ItemKind.LINK_GROUP}:
             section(e.duplicate, e.ungroup)
         visible = kinds & {
@@ -1442,8 +1447,8 @@ class MainWindow(QMainWindow):
             if self._mate_parent is not None:
                 return
         self.statusBar().showMessage(
-            "Add joint: pick a joint origin, link origin (O shows them) or a face on the parent "
-            "link (Esc cancels)"
+            "Add joint: pick a joint origin, link origin or a face on the parent link, in the "
+            "view or the tree (Esc cancels)"
         )
 
     def cancel_joint(self) -> None:
@@ -1463,6 +1468,8 @@ class MainWindow(QMainWindow):
     def _set_joint_mode(self, on: bool) -> None:
         self.joint_mode = on
         self._mate_parent = None
+        # An empty link has only its origin to pick: draw it even with O off (issue 16).
+        self.viewport.set_always_links(empty_links(self.document.model) if on else ())
         self.cancel_joint_action.setEnabled(on or self.origin_mode is not None)
         self._update_hover()
 
@@ -1518,6 +1525,23 @@ class MainWindow(QMainWindow):
             self.log(f"Add joint: {chosen}")
             return None
         return chosen
+
+    def _tree_clicked(self, index: QModelIndex) -> None:
+        """While making a joint, a link or joint origin clicked in the tree is a side (a link
+        stands for its link origin; issue 16), as if clicked in the view."""
+        if not self.joint_mode:
+            return
+        value = index.data(ID_ROLE)
+        heading = index.data(KIND_ROLE) == "group"  # its id is a key, not a UUID
+        item = UUID(str(value)) if value is not None and not heading else None
+        side = tree_side(self.document, item) if item is not None else None
+        if not isinstance(side, MatePick):
+            self.log(f"Add joint: {side or NOT_A_TREE_SIDE}")
+            return
+        if side.is_link_origin:
+            self._joint_click(OriginPick(side.link, link=True))
+        elif side.origin is not None:
+            self._joint_click(OriginPick(side.origin))
 
     def _joint_click(self, pick: Pick | OriginPick) -> None:
         chosen = self.mate_pick(pick)
