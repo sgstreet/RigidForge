@@ -7,6 +7,7 @@
 - **Mass settings follow repeated parts** ([#15](https://github.com/sgstreet/RigidForge/issues/15)): parts put in a link take the mass source and inertial override of parts with the same name and geometry, such as the same servo in every leg, in the same undo step. Edit > Settings > Modelling turns it off.
 - **Jointing an empty link** ([#16](https://github.com/sgstreet/RigidForge/issues/16)): while making a joint, click a link or joint origin in the project tree to pick it as a side, and empty links' origins are drawn even with link origins hidden. **Edit > Add Joint Origin at Link Frame** (Ctrl+Alt+O, or a link's right-click menu) adds a joint origin at a link's frame.
 - **Joint lengths** ([#17](https://github.com/sgstreet/RigidForge/issues/17)): **View > Show Joint Lengths** (L) draws a line from each link's parent joint to each child joint, labelled with its length in mm, following the joint sliders.
+- **Copy from the Physics tab** ([#18](https://github.com/sgstreet/RigidForge/issues/18)): right-click a value for **Copy Value** or **Copy All**; Copy All gives tab-separated lines that paste into a spreadsheet.
 
 ## 0.6.1 (2026-12-01)
 

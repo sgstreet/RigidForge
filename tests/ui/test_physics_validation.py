@@ -118,3 +118,30 @@ def test_mass_marks_for_selected_or_all_links(qtbot: QtBot) -> None:
     window.mass_action.setChecked(False)
     assert window.viewport.mass_actors == []
     assert window.capture_workspace().show_mass_properties is False
+
+
+def test_values_can_be_copied(qtbot: QtBot) -> None:
+    """Issue 18: right-click a value for Copy Value and Copy All; elsewhere, Copy All."""
+    from PySide6.QtGui import QGuiApplication
+
+    window = _window(qtbot)
+    _set_density(window, PETG)
+    doc = window.document
+    coxa = next(p for p in doc.model.parts if "coxa" in p.source.asset)
+    window.selection.set({coxa.id})
+    panel = window.physics
+    menu = panel.context_menu("link.com")
+    names = [a.objectName() for a in menu.actions()]
+    assert names == ["action_copy_value", "action_copy_all"]
+    menu.actions()[0].trigger()
+    clipboard = QGuiApplication.clipboard()
+    com = panel.fields["link.com"].text().split(", ")
+    assert clipboard.text() == "\t".join(com)
+    panel.context_menu(None).actions()[0].trigger()  # off a value: Copy All only
+    text = clipboard.text()
+    lines = text.splitlines()
+    assert lines[0] == "Model" and lines[1].startswith("Total mass (g)\t")
+    assert f"Mass (g)\t{panel.fields['part.mass'].text()}" in lines
+    assert any(line.startswith(f"Part {coxa.name}") for line in lines)
+    principal = panel.fields["part.principal"].text().splitlines()
+    assert "Principal (g·mm²)\t" + "\t".join(principal) in lines
