@@ -509,10 +509,10 @@ def test_tree_picks_ignore_file_rows_and_checkboxes(
     # a press on the checkbox that drifts off it before release toggles nothing in Qt, and
     # is not a pick either
     off = QPoint(box.x() + rect.height(), box.y())
-    assert not tree.on_check_indicator(index, off)
+    assert not tree.on_check_indicator(index, off) and rect.contains(off)
     QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=box)
     QTest.mouseRelease(tree.viewport(), Qt.MouseButton.LeftButton, pos=off)
-    assert not calls
+    assert not calls and link in window.view_state.hidden  # still hidden: no toggle
     text = QPoint(rect.right() - 2, rect.center().y())
     assert not tree.on_check_indicator(index, text)
     QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=text)
