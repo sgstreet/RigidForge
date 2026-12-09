@@ -500,6 +500,19 @@ def test_tree_picks_ignore_file_rows_and_checkboxes(
     )
     QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=box)
     assert link in window.view_state.hidden and not calls  # hidden, not picked
+    # the expand arrow (left of the row's rect) only collapses or expands the row
+    assert tree.isExpanded(index)
+    arrow = QPoint(rect.left() - tree.indentation() // 2, rect.center().y())
+    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=arrow)
+    assert not tree.isExpanded(index) and not calls
+    tree.expand(index)
+    # a press on the checkbox that drifts off it before release toggles nothing in Qt, and
+    # is not a pick either
+    off = QPoint(box.x() + rect.height(), box.y())
+    assert not tree.on_check_indicator(index, off)
+    QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=box)
+    QTest.mouseRelease(tree.viewport(), Qt.MouseButton.LeftButton, pos=off)
+    assert not calls
     text = QPoint(rect.right() - 2, rect.center().y())
     assert not tree.on_check_indicator(index, text)
     QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=text)

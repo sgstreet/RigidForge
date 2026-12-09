@@ -98,6 +98,7 @@ class ProjectTree(QTreeView):
         self._collapsed: set[str] = set()
         self._expanded: set[str] = set()
         self._syncing = False
+        self._press_pos: QPoint | None = None
         self._release_pos: QPoint | None = None
         selection_model = self.selectionModel()
         selection_model.selectionChanged.connect(self._on_rows_selected)
@@ -110,14 +111,22 @@ class ProjectTree(QTreeView):
         self.clicked.connect(self._on_clicked)
         self.rebuild()
 
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # Qt's clicked signal does not say where in the row the click was: keep the press
+        # and release points.
+        self._press_pos = event.position().toPoint()
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        # Qt's clicked signal does not say where in the row the click was: keep it.
         self._release_pos = event.position().toPoint()
         super().mouseReleaseEvent(event)
 
     def _on_clicked(self, index: QModelIndex) -> None:
-        pos = self._release_pos
-        if pos is None or not self.on_check_indicator(index, pos):
+        """A click that starts or ends on the checkbox was aimed at it, even if it drifted
+        off before release and so toggled nothing (PR 19 review): not a row click. Clicks
+        on the expand arrow never reach here, as QTreeView emits no clicked for them."""
+        points = (self._press_pos, self._release_pos)
+        if not any(p is not None and self.on_check_indicator(index, p) for p in points):
             self.row_clicked.emit(index)
 
     def on_check_indicator(self, index: QModelIndex, pos: QPoint) -> bool:
