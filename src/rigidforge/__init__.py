@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-__version__ = "0.6.1"
+__version__ = "0.7.0"
 
 
 def _point_usd_at_its_plugins() -> None:

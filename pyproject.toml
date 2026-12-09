@@ -1,6 +1,6 @@
 [project]
 name = "rigidforge"
-version = "0.6.1"
+version = "0.7.0"
 description = "Build robot models from CAD (STEP) and meshes and export URDF, MJCF, SDF and USD."
 readme = "README.md"
 license = "MPL-2.0"
@@ -59,7 +59,7 @@ build-backend = "uv_build"
 [tool.briefcase]
 project_name = "RigidForge"
 bundle = "io.github.sgstreet"
-version = "0.6.1"
+version = "0.7.0"
 url = "https://github.com/sgstreet/RigidForge"
 author = "Stephen Street"
 author_email = "sgstreet@users.noreply.github.com"

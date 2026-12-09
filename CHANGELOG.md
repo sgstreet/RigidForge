@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-09)
+
+Four modelling aids: mass settings that follow repeated parts, jointing empty links from the project tree, joint lengths in the view, and copying from the Physics tab. See the [user guide](https://github.com/sgstreet/RigidForge/blob/main/doc/user-guide.md).
+
+### Install
+
+- **`.deb`** for Ubuntu 26.04: `sudo apt install ./rigidforge_0.7.0-1.ubuntu-resolute_amd64.deb`.
+- **AppImage**: `chmod +x RigidForge-0.7.0-x86_64.AppImage` and run it. It needs FUSE (`sudo apt install libfuse2t64`), or `APPIMAGE_EXTRACT_AND_RUN=1`. Add it to the menu with Gear Lever or AppImageLauncher, which can also update it.
+- **Flatpak**: `flatpak install --user RigidForge-0.7.0-x86_64.flatpak` (the first time, install Flatpak and add Flathub for its runtime, as described for 0.5.0 below).
 
 ### Changes
 
